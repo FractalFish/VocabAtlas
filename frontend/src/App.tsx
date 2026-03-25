@@ -1,0 +1,114 @@
+import { useState, useEffect } from 'react'
+import { Toaster, toast } from 'react-hot-toast'
+import LatentSpaceViewer from './components/LatentSpaceViewer'
+import ControlPanel from './components/ControlPanel'
+import { useStore } from './hooks/useStore'
+import { api } from './services/api'
+import './App.css'
+
+function App() {
+  const { 
+    embeddings, 
+    setEmbeddings, 
+    clusters, 
+    setClusters,
+    modelProvider,
+    setModelProvider 
+  } = useStore()
+  const [loading, setLoading] = useState(false)
+  const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
+
+  useEffect(() => {
+    api.health().then(setHealth).catch(console.error)
+  }, [])
+
+  const handleGenerate = async (prompt: string) => {
+    setLoading(true)
+    toast.loading('Generating embedding...', { id: 'generate' })
+    try {
+      const response = await api.embed(prompt, modelProvider)
+      setEmbeddings(prev => [...prev, {
+        id: Date.now(),
+        position: [0, 0, 0],
+        label: prompt.substring(0, 30),
+        text: prompt,
+        vector: response.embedding
+      }])
+      toast.success('Embedding generated!', { id: 'generate' })
+    } catch (error) {
+      console.error('Failed to generate embedding:', error)
+      toast.error('Failed to generate embedding', { id: 'generate' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleCluster = async () => {
+    if (embeddings.length === 0) return
+    setLoading(true)
+    toast.loading('Clustering...', { id: 'cluster' })
+    try {
+      const vectors = embeddings.map(e => e.vector)
+      const response = await api.cluster(vectors)
+      setClusters(response.labels)
+      toast.success(`Found ${response.num_clusters} clusters`, { id: 'cluster' })
+    } catch (error) {
+      console.error('Failed to cluster:', error)
+      toast.error('Clustering failed', { id: 'cluster' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleReduceDimensions = async () => {
+    if (embeddings.length === 0) return
+    setLoading(true)
+    toast.loading('Reducing dimensions...', { id: 'reduce' })
+    try {
+      const vectors = embeddings.map(e => e.vector)
+      const response = await api.reduce(vectors)
+      setEmbeddings(prev => prev.map((e, i) => ({
+        ...e,
+        position: response.coordinates[i] as [number, number, number]
+      })))
+      toast.success('Dimensions reduced!', { id: 'reduce' })
+    } catch (error) {
+      console.error('Failed to reduce dimensions:', error)
+      toast.error('Dimensionality reduction failed', { id: 'reduce' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="app">
+      <Toaster position="top-right" />
+      <header className="app-header">
+        <h1>Latent Lens</h1>
+        <div className="status">
+          <span className={`status-dot ${health?.status === 'healthy' ? 'active' : ''}`} />
+          <span>{health?.model_loaded ? 'Model Ready' : 'Model Not Loaded'}</span>
+        </div>
+      </header>
+      
+      <main className="app-main">
+        <aside className="sidebar">
+          <ControlPanel
+            onGenerate={handleGenerate}
+            onCluster={handleCluster}
+            onReduce={handleReduceDimensions}
+            loading={loading}
+            provider={modelProvider}
+            onProviderChange={setModelProvider}
+          />
+        </aside>
+        
+        <div className="viewer-container">
+          <LatentSpaceViewer />
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export default App

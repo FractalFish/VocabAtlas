@@ -1,0 +1,86 @@
+"""
+Model Provider Abstract Interface
+Defines the contract for all LLM backends (llama.cpp, Hugging Face, etc.)
+"""
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import List, Dict, Any, Optional
+
+
+@dataclass
+class TokenInfo:
+    """Information about a single token."""
+    id: int
+    text: str
+    logit: float
+    probability: float
+
+
+@dataclass
+class GenerationStep:
+    """Single step in the generation process."""
+    step: int
+    token: TokenInfo
+    top_k_tokens: List[TokenInfo]
+    embedding: Optional[List[float]] = None
+
+
+class ModelProvider(ABC):
+    """Abstract base class for model providers."""
+
+    def __init__(self):
+        self._model = None
+        self._tokenizer = None
+        self._model_loaded = False
+
+    @abstractmethod
+    def load_model(self, model_path: str, **kwargs) -> None:
+        """Load the model from the given path."""
+        pass
+
+    def is_ready(self) -> bool:
+        """Check if the model is loaded and ready."""
+        # For mock provider, _model_loaded is sufficient
+        return self._model_loaded and (self._model is not None or type(self).__name__ == "MockProvider")
+
+    @abstractmethod
+    def embed(self, text: str) -> List[float]:
+        """Generate embedding for input text."""
+        pass
+
+    @abstractmethod
+    def get_vocab_embeddings(self) -> Dict[str, List[float]]:
+        """Get embeddings for all tokens in the vocabulary."""
+        pass
+
+    @abstractmethod
+    def generate(
+        self,
+        prompt: str,
+        max_tokens: int = 100,
+        temperature: float = 0.7,
+        top_k: int = 20,
+    ) -> List[GenerationStep]:
+        """Generate text and return trajectory with top-k logits at each step."""
+        pass
+
+    @abstractmethod
+    def get_tokenizer(self) -> Dict[int, str]:
+        """Get the tokenizer for this model."""
+        pass
+
+    @property
+    @abstractmethod
+    def vocab_size(self) -> int:
+        """Return vocabulary size."""
+        pass
+
+    @property
+    @abstractmethod
+    def model_name(self) -> str:
+        """Return model name/identifier."""
+        pass
+
+
+# Export for convenience
+__all__ = ["ModelProvider", "TokenInfo", "GenerationStep"]

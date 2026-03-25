@@ -1,0 +1,87 @@
+.control-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.control-section {
+  background: #222;
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.control-section h3 {
+  margin: 0 0 0.75rem 0;
+  font-size: 0.9rem;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.provider-select {
+  width: 100%;
+  padding: 0.5rem;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 1rem;
+}
+
+.provider-select:focus {
+  outline: 2px solid #646cff;
+}
+
+.hint {
+  margin: 0.5rem 0 0 0;
+  font-size: 0.75rem;
+  color: #666;
+}
+
+.generate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.generate-form textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 60px;
+}
+
+.generate-form button {
+  width: 100%;
+}
+
+.button-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.action-btn {
+  width: 100%;
+  background: #2a2a2a;
+}
+
+.action-btn:hover:not(:disabled) {
+  background: #333;
+}
+
+.action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.instructions {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.85rem;
+  color: #888;
+  line-height: 1.6;
+}
+
+.instructions li {
+  margin-bottom: 0.25rem;
+}

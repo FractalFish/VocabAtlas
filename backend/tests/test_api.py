@@ -1,0 +1,128 @@
+"""
+Tests for API endpoints.
+"""
+import sys
+sys.path.insert(0, '/app')
+
+import pytest
+from fastapi.testclient import TestClient
+from main import app
+
+client = TestClient(app)
+
+
+def test_root_endpoint():
+    """Test root endpoint returns API info."""
+    response = client.get("/")
+    assert response.status_code == 200
+    data = response.json()
+    assert "name" in data
+    assert "version" in data
+    assert data["name"] == "Latent_Lens API"
+
+
+def test_health_endpoint():
+    """Test health check endpoint."""
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert "status" in data
+    assert "model_loaded" in data
+
+
+def test_embed_endpoint():
+    """Test embedding generation endpoint."""
+    response = client.post("/api/embed", json={
+        "text": "Hello, world!",
+        "model_provider": "mock"
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert "embedding" in data
+    assert "model" in data
+    assert "provider" in data
+    assert "dimensions" in data
+    assert isinstance(data["embedding"], list)
+    assert len(data["embedding"]) > 0
+
+
+def test_embed_batch_endpoint():
+    """Test batch embedding endpoint."""
+    response = client.post("/api/embed/batch", json=[
+        {"text": "Hello", "model_provider": "mock"},
+        {"text": "World", "model_provider": "mock"}
+    ])
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data, list)
+    assert len(data) == 2
+
+
+def test_cluster_endpoint():
+    """Test clustering endpoint."""
+    # Create sample embeddings (3 points in 3D)
+    embeddings = [
+        [1.0, 1.0, 1.0],
+        [1.1, 1.1, 1.1],
+        [-1.0, -1.0, -1.0]
+    ]
+    
+    response = client.post("/api/cluster", json={
+        "embeddings": embeddings,
+        "min_cluster_size": 2,
+        "min_samples": 1
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert "labels" in data
+    assert "num_clusters" in data
+    assert "num_noise" in data
+    assert len(data["labels"]) == 3
+
+
+def test_reduce_endpoint():
+    """Test dimensionality reduction endpoint."""
+    # Create sample embeddings (5 points in 10D)
+    embeddings = [
+        [1.0] * 10,
+        [1.1] * 10,
+        [1.2] * 10,
+        [-1.0] * 10,
+        [-1.1] * 10
+    ]
+    
+    response = client.post("/api/reduce", json={
+        "embeddings": embeddings,
+        "n_components": 3,
+        "n_neighbors": 3
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert "coordinates" in data
+    assert "n_components" in data
+    assert "original_dimensions" in data
+    assert len(data["coordinates"]) == 5
+    assert all(len(coord) == 3 for coord in data["coordinates"])
+
+
+def test_load_model_endpoint():
+    """Test model loading endpoint."""
+    response = client.post("/api/load-model?provider_name=mock")
+    assert response.status_code == 200
+    data = response.json()
+    assert "status" in data
+    assert "provider" in data
+
+
+def test_embed_invalid_provider():
+    """Test embedding with invalid provider."""
+    response = client.post("/api/embed", json={
+        "text": "test",
+        "model_provider": "nonexistent"
+    })
+    # Should fail with invalid provider
+    assert response.status_code == 500
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
