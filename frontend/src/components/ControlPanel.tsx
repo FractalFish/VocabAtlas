@@ -3,6 +3,7 @@ import './ControlPanel.css'
 
 interface ControlPanelProps {
   onGenerate: (prompt: string) => void
+  onGenerateBatch: (prompts: string[]) => void
   onCluster: () => void
   onReduce: () => void
   loading: boolean
@@ -10,8 +11,19 @@ interface ControlPanelProps {
   onProviderChange: (provider: string) => void
 }
 
+// Preset prompts for quick testing
+const PRESET_PROMPTS = [
+  "Hello world",
+  "The capital of France is",
+  "machine learning",
+  "artificial intelligence",
+  "What is the meaning of life?",
+  "The quick brown fox jumps over the lazy dog"
+]
+
 export default function ControlPanel({
   onGenerate,
+  onGenerateBatch,
   onCluster,
   onReduce,
   loading,
@@ -28,6 +40,25 @@ export default function ControlPanel({
     }
   }
   
+  const handleBatchSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const lines = prompt.split('\n').filter(line => line.trim())
+    if (lines.length > 0) {
+      onGenerateBatch(lines)
+      setPrompt('')
+    }
+  }
+  
+  const handlePresetClick = (preset: string) => {
+    setPrompt(preset)
+  }
+  
+  const handlePresetSubmit = (preset: string) => {
+    onGenerate(preset)
+  }
+  
+  const isBatchMode = prompt.includes('\n')
+
   return (
     <div className="control-panel">
       <section className="control-section">
@@ -52,16 +83,42 @@ export default function ControlPanel({
       
       <section className="control-section">
         <h3>Generate Embedding</h3>
-        <form onSubmit={handleSubmit} className="generate-form">
+        
+        {/* Preset Examples */}
+        <div className="preset-buttons">
+          <span className="preset-label">Try:</span>
+          {PRESET_PROMPTS.slice(0, 4).map((preset, idx) => (
+            <button 
+              key={idx}
+              type="button"
+              className="preset-btn"
+              onClick={() => handlePresetSubmit(preset)}
+              disabled={loading}
+              title={preset}
+            >
+              {preset.length > 15 ? preset.substring(0, 15) + '...' : preset}
+            </button>
+          ))}
+        </div>
+        
+        <form onSubmit={isBatchMode ? handleBatchSubmit : handleSubmit} className="generate-form">
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Enter text to embed..."
-            rows={3}
+            placeholder={isBatchMode 
+              ? "Multiple lines detected - will process all\nOne text per line" 
+              : "Enter text to embed...\n(Use multiple lines for batch)"}
+            rows={isBatchMode ? 5 : 3}
           />
-          <button type="submit" disabled={loading || !prompt.trim()}>
-            {loading ? 'Generating...' : 'Generate'}
-          </button>
+          {isBatchMode ? (
+            <button type="submit" disabled={loading || !prompt.trim()} className="batch-submit">
+              {loading ? 'Processing...' : `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`}
+            </button>
+          ) : (
+            <button type="submit" disabled={loading || !prompt.trim()}>
+              {loading ? 'Generating...' : 'Generate'}
+            </button>
+          )}
         </form>
       </section>
       
@@ -88,10 +145,11 @@ export default function ControlPanel({
       <section className="control-section">
         <h3>Instructions</h3>
         <ol className="instructions">
-          <li>Select a model provider</li>
-          <li>Enter text and generate embeddings</li>
+          <li>Select Hugging Face provider for real embeddings</li>
+          <li>Click preset buttons or enter custom text</li>
+          <li>For multiple: enter one text per line</li>
           <li>Click "Reduce Dimensions" to visualize</li>
-          <li>Click "Cluster" to find groups</li>
+          <li>Click "Cluster" to find semantic groups</li>
         </ol>
       </section>
     </div>

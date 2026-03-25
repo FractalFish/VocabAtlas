@@ -44,6 +44,29 @@ function App() {
     }
   }
 
+  const handleGenerateBatch = async (prompts: string[]) => {
+    setLoading(true)
+    toast.loading(`Generating ${prompts.length} embeddings...`, { id: 'batch' })
+    try {
+      const response = await api.embedBatch(prompts, modelProvider)
+      response.forEach((res, idx) => {
+        addEmbedding({
+          id: Date.now() + idx,
+          position: [0, 0, 0],
+          label: prompts[idx].substring(0, 30),
+          text: prompts[idx],
+          vector: res.embedding
+        })
+      })
+      toast.success(`Generated ${response.length} embeddings!`, { id: 'batch' })
+    } catch (error) {
+      console.error('Failed to generate batch:', error)
+      toast.error('Batch generation failed', { id: 'batch' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const handleCluster = async () => {
     if (embeddings.length === 0) return
     setLoading(true)
@@ -99,6 +122,7 @@ function App() {
         <aside className="sidebar">
           <ControlPanel
             onGenerate={handleGenerate}
+            onGenerateBatch={handleGenerateBatch}
             onCluster={handleCluster}
             onReduce={handleReduceDimensions}
             loading={loading}
