@@ -9,7 +9,8 @@ import './App.css'
 function App() {
   const { 
     embeddings, 
-    setEmbeddings, 
+    addEmbedding, 
+    setEmbeddings,
     clusters, 
     setClusters,
     modelProvider,
@@ -27,13 +28,13 @@ function App() {
     toast.loading('Generating embedding...', { id: 'generate' })
     try {
       const response = await api.embed(prompt, modelProvider)
-      setEmbeddings(prev => [...prev, {
+      addEmbedding({
         id: Date.now(),
         position: [0, 0, 0],
         label: prompt.substring(0, 30),
         text: prompt,
         vector: response.embedding
-      }])
+      })
       toast.success('Embedding generated!', { id: 'generate' })
     } catch (error) {
       console.error('Failed to generate embedding:', error)
@@ -67,10 +68,13 @@ function App() {
     try {
       const vectors = embeddings.map(e => e.vector)
       const response = await api.reduce(vectors)
-      setEmbeddings(prev => prev.map((e, i) => ({
+      
+      // We need to use setEmbeddings here because we're updating all elements
+      setEmbeddings(embeddings.map((e, i) => ({
         ...e,
         position: response.coordinates[i] as [number, number, number]
       })))
+      
       toast.success('Dimensions reduced!', { id: 'reduce' })
     } catch (error) {
       console.error('Failed to reduce dimensions:', error)
