@@ -21,11 +21,11 @@ _model_registry: dict[str, ModelProvider] = {}
 DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "/models/ggml-gpt2.bin")
 
 
-def get_model(provider_name: str = "mock") -> ModelProvider:
+def get_model(provider_name: str = "huggingface") -> ModelProvider:
     """Get or initialize a model provider.
     
-    Default is 'mock' for testing without real models.
-    Set MODEL_PROVIDER env var to 'llama-cpp' or 'huggingface' for real models.
+    Default is 'huggingface' for real semantic embeddings.
+    Set MODEL_PROVIDER env var to override, or use 'mock' for testing.
     """
     if provider_name not in _model_registry:
         provider = get_provider(provider_name)
@@ -64,7 +64,7 @@ async def health_check():
 async def generate_embedding(request: EmbeddingRequest):
     """Generate embedding for input text."""
     try:
-        provider = get_model(request.model_provider or "mock")
+        provider = get_model(request.model_provider or "huggingface")
         
         # Generate embedding
         embedding = provider.embed(request.text)
@@ -72,7 +72,7 @@ async def generate_embedding(request: EmbeddingRequest):
         return EmbeddingResponse(
             embedding=embedding,
             model=provider.model_name,
-            provider=request.model_provider or "mock",
+            provider=request.model_provider or "huggingface",
             dimensions=len(embedding)
         )
     except Exception as e:
@@ -86,13 +86,13 @@ async def generate_embeddings_batch(requests: list[EmbeddingRequest]):
     
     for req in requests:
         try:
-            provider = get_model(req.model_provider or "mock")
+            provider = get_model(req.model_provider or "huggingface")
             embedding = provider.embed(req.text)
             
             responses.append(EmbeddingResponse(
                 embedding=embedding,
                 model=provider.model_name,
-                provider=req.model_provider or "mock",
+                provider=req.model_provider or "huggingface",
                 dimensions=len(embedding)
             ))
         except Exception as e:

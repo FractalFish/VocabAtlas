@@ -37,16 +37,16 @@ export default function ControlPanel({
           onChange={(e) => onProviderChange(e.target.value)}
           className="provider-select"
         >
-          <option value="mock">Mock (Testing - No Models Needed)</option>
-          <option value="llama-cpp">llama.cpp (Local GGUF)</option>
           <option value="huggingface">Hugging Face (Transformers)</option>
+          <option value="llama-cpp">llama.cpp (Local GGUF)</option>
+          <option value="mock">Mock (Testing - No Models Needed)</option>
         </select>
         <p className="hint">
-          {provider === 'mock' 
-            ? 'Random embeddings for testing - no model download needed'
+          {provider === 'huggingface' 
+            ? 'Uses Hugging Face transformers - downloads GPT-2 on first use'
             : provider === 'llama-cpp' 
               ? 'Runs locally using GGUF models' 
-              : 'Uses Hugging Face transformers'}
+              : 'Random embeddings for testing - no model download needed'}
         </p>
       </section>
       

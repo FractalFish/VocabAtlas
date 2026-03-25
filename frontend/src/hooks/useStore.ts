@@ -19,7 +19,7 @@ interface AppState {
 export const useStore = create<AppState>((set) => ({
   embeddings: [],
   clusters: [],
-  modelProvider: 'mock',
+  modelProvider: 'huggingface',
   selectedEmbedding: null,
   
   setEmbeddings: (embeddings) => set({ embeddings }),
