@@ -28,10 +28,18 @@ class GenerationStep:
 class ModelProvider(ABC):
     """Abstract base class for model providers."""
 
+    # Default model for this provider (override in subclasses)
+    DEFAULT_MODEL: str = ""
+
     def __init__(self):
         self._model = None
         self._tokenizer = None
         self._model_loaded = False
+
+    @classmethod
+    def get_default_model(cls) -> str:
+        """Return the default model path/name for this provider."""
+        return cls.DEFAULT_MODEL
 
     @abstractmethod
     def load_model(self, model_path: str, **kwargs) -> None:

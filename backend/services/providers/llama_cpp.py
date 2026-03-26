@@ -9,6 +9,8 @@ from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 class LlamaCppProvider(ModelProvider):
     """Model provider using llama-cpp-python."""
 
+    DEFAULT_MODEL = ""  # Requires user-provided .gguf file path
+
     def __init__(
         self,
         model_path: str = "",

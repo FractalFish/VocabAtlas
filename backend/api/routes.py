@@ -30,9 +30,9 @@ _model_registry: dict[str, ModelProvider] = {}
 _registry_lock = threading.Lock()
 
 # Default model path from environment or placeholder
-# sentence-transformers uses model names like "all-MiniLM-L6-v2"
-# HuggingFace uses model names like "gpt2", llama-cpp uses local .bin files
-DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "all-MiniLM-L6-v2")
+# Each provider has its own DEFAULT_MODEL class attribute
+# Environment variable MODEL_PATH overrides provider defaults
+DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
 DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "sentence-transformers")
 
 
@@ -41,6 +41,10 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
     
     Default is 'sentence-transformers' for lightweight semantic embeddings.
     Set MODEL_PROVIDER env var to override, or use 'mock' for testing.
+    
+    Model resolution order:
+    1. MODEL_PATH environment variable (if set)
+    2. Provider's DEFAULT_MODEL class attribute
     
     Thread-safe: Uses _registry_lock to protect registry access.
     """
@@ -53,9 +57,16 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
             provider = get_provider(provider_name)
             # Try to load the model (except for mock which doesn't need it)
             if provider_name != "mock":
+                # Use env var if set, otherwise use provider's default model
+                model_path = DEFAULT_MODEL_PATH or provider.get_default_model()
+                if not model_path:
+                    raise RuntimeError(
+                        f"No model path configured for provider '{provider_name}'. "
+                        f"Set MODEL_PATH environment variable or use a provider with a default model."
+                    )
                 try:
-                    provider.load_model(DEFAULT_MODEL_PATH)
-                    logger.info("Successfully loaded model for provider: %s", provider_name)
+                    provider.load_model(model_path)
+                    logger.info("Successfully loaded model '%s' for provider: %s", model_path, provider_name)
                 except Exception as e:
                     logger.exception("Failed to load model for %s", provider_name)
                     # Don't register failed providers
