@@ -43,6 +43,8 @@ class SentenceTransformerProvider(ModelProvider):
         
         # Use provided model_path as model_name if different from default
         model_to_load = model_path if model_path else self._model_id
+        # Keep internal model identifier in sync with the loaded model
+        self._model_id = model_to_load
         
         self._model = SentenceTransformer(
             model_to_load,

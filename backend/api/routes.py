@@ -229,7 +229,8 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: Optional
                 model_path = DEFAULT_MODEL_PATH
                 
         provider.load_model(model_path)
-        _model_registry[provider_name] = provider
+        with _registry_lock:
+            _model_registry[provider_name] = provider
         
         return {"status": "loaded", "provider": provider_name, "model": provider.model_name}
     except ValueError as e:
@@ -267,7 +268,7 @@ def _compute_trajectory_positions(
     n_neighbors: int = 5,
     min_dist: float = 0.1,
 ) -> list[list[float] | None]:
-    """Compute 3D positions for trajectory steps using UMAP.
+    """Compute 3D positions for trajectory steps using UMAP (or PCA for <5 embeddings).
     
     Args:
         steps: List of GenerationStep objects with embeddings

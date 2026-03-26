@@ -91,6 +91,27 @@ def test_dim_reduction_preserves_structure():
         assert np.linalg.norm(point - center2) < np.linalg.norm(point - center1), "Cluster 2 structure not preserved"
 
 
+def test_dim_reduction_small_dataset_fallback():
+    """Test fallback to PCA when there are fewer than 5 samples."""
+    service = DimReductionService(n_components=3, n_neighbors=5)
+    
+    # 1 sample (returns zero vector)
+    data_1 = np.random.randn(1, 50)
+    reduced_1 = service.fit_transform(data_1)
+    assert reduced_1.shape == (1, 3)
+    assert np.all(reduced_1 == 0)
+    
+    # 2 samples
+    data_2 = np.random.randn(2, 50)
+    reduced_2 = service.fit_transform(data_2)
+    assert reduced_2.shape == (2, 3)
+    
+    # 4 samples
+    data_4 = np.random.randn(4, 50)
+    reduced_4 = service.fit_transform(data_4)
+    assert reduced_4.shape == (4, 3)
+
+
 def test_reduce_dimensions_list_input():
     """Test function accepts list input."""
     embeddings = [[1.0, 2.0, 3.0, 4.0, 5.0]] * 5
