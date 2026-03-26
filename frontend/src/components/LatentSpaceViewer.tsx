@@ -1,11 +1,12 @@
-import { Canvas } from '@react-three/fiber'
+import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei'
 import { useStore } from '../hooks/useStore'
-import { useMemo } from 'react'
+import { useMemo, useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { LODPointCloud } from './LODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
 import { ErrorBoundary } from './ErrorBoundary'
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 
 function DataPoints() {
   const { embeddings, clusters, selectedEmbedding, setSelectedEmbedding, trajectory } = useStore()
@@ -130,7 +131,116 @@ function Axes() {
   )
 }
 
+interface CameraControllerProps {
+  controlsRef: React.RefObject<OrbitControlsImpl | null>
+}
+
+function CameraController({ controlsRef }: CameraControllerProps) {
+  const { camera } = useThree()
+  const { trajectory, embeddings } = useStore()
+  const hasFocusedThisGeneration = useRef(false)
+  const prevIsGenerating = useRef(false)
+  
+  // Compute focus target from trajectory or embeddings
+  const focusTarget = useMemo(() => {
+    // Priority: trajectory steps > embeddings > origin
+    const points: [number, number, number][] = []
+    
+    if (trajectory.steps.length > 0) {
+      trajectory.steps.forEach(step => {
+        if (step.position3d) {
+          points.push(step.position3d)
+        }
+      })
+    } else if (embeddings.length > 0) {
+      embeddings.forEach(emb => {
+        points.push(emb.position)
+      })
+    }
+    
+    if (points.length === 0) {
+      return null
+    }
+    
+    // Compute centroid
+    const centroid: [number, number, number] = [0, 0, 0]
+    points.forEach(p => {
+      centroid[0] += p[0]
+      centroid[1] += p[1]
+      centroid[2] += p[2]
+    })
+    centroid[0] /= points.length
+    centroid[1] /= points.length
+    centroid[2] /= points.length
+    
+    // Compute bounding sphere radius for camera distance
+    let maxDist = 0
+    points.forEach(p => {
+      const dist = Math.sqrt(
+        Math.pow(p[0] - centroid[0], 2) +
+        Math.pow(p[1] - centroid[1], 2) +
+        Math.pow(p[2] - centroid[2], 2)
+      )
+      maxDist = Math.max(maxDist, dist)
+    })
+    
+    return { centroid, radius: Math.max(maxDist, 2), pointCount: points.length }
+  }, [trajectory.steps, embeddings])
+  
+  useEffect(() => {
+    const { isGenerating } = trajectory
+    const stepCount = trajectory.steps.length
+    
+    // Detect generation completion: was generating, now not generating, have steps
+    const justFinishedGenerating = prevIsGenerating.current && !isGenerating && stepCount > 0
+    
+    // Reset flag when new generation starts
+    if (isGenerating && !prevIsGenerating.current) {
+      hasFocusedThisGeneration.current = false
+    }
+    
+    prevIsGenerating.current = isGenerating
+    
+    // Reset when trajectory clears
+    if (stepCount === 0) {
+      hasFocusedThisGeneration.current = false
+      return
+    }
+    
+    if (!focusTarget || !controlsRef.current) {
+      return
+    }
+    
+    // Focus camera when generation finishes (not during)
+    const shouldFocus = justFinishedGenerating && !hasFocusedThisGeneration.current
+    
+    if (shouldFocus) {
+      hasFocusedThisGeneration.current = true
+      
+      const { centroid, radius } = focusTarget
+      const controls = controlsRef.current
+      
+      // Update OrbitControls target to centroid
+      controls.target.set(centroid[0], centroid[1], centroid[2])
+      
+      // Position camera at a good viewing distance
+      const distance = radius * 2.5
+      camera.position.set(
+        centroid[0] + distance,
+        centroid[1] + distance,
+        centroid[2] + distance
+      )
+      
+      controls.update()
+    }
+  }, [focusTarget, camera, controlsRef, trajectory.steps.length, trajectory.isGenerating])
+  
+  return null
+}
+
 export default function LatentSpaceViewer() {
+  const controlsRef = useRef<OrbitControlsImpl | null>(null)
+  
   return (
     <ErrorBoundary>
       <Canvas camera={{ position: [5, 5, 5], fov: 50 }}>
@@ -138,7 +248,8 @@ export default function LatentSpaceViewer() {
         <PerformanceMonitor>
           <ambientLight intensity={0.5} />
           <pointLight position={[10, 10, 10]} intensity={1} />
-          <OrbitControls enableDamping />
+          <OrbitControls ref={controlsRef} enableDamping />
+          <CameraController controlsRef={controlsRef} />
           <Axes />
           <DataPoints />
           <gridHelper args={[10, 10, '#333', '#222']} position={[0, -0.01, 0]} />

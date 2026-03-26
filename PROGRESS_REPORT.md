@@ -3,19 +3,20 @@
 **Project:** A 3D Visualization System for LLM Generation Trajectories in Latent Space  
 **Students:** Ante Abdullahi, Khalil Khalil  
 **Supervisor:** Zhenyu Li  
-**Date:** 2026-03-25
+**Date:** 2026-03-26
 
 ---
 
 ## Executive Summary
 
-The foundational infrastructure is complete. A working full-stack prototype has been built with:
-- Backend API (FastAPI) with model abstraction layer
-- Frontend (React + R3F) with 3D visualization
-- Docker multi-container setup
-- 24 passing tests (1 skipped)
+The foundational infrastructure is complete and real LLM integration is working. Current state:
+- Backend API (FastAPI) with GPT-2 via HuggingFace Transformers
+- Frontend (React + R3F) with 3D trajectory visualization
+- Generation streaming with UMAP-reduced 3D positions
+- Interactive trajectory with token labels and top-k tooltips
+- Docker multi-container setup with model caching
 
-**Status:** Ready for Phase 2 - Real LLM integration and evaluation.
+**Status:** Phase 2 in progress - Enhancing visualization meaningfulness.
 
 ---
 
@@ -25,15 +26,20 @@ The foundational infrastructure is complete. A working full-stack prototype has 
 
 | Requirement | Status | Notes |
 |-------------|--------|-------|
-| Backend data pipeline | ✅ Complete | FastAPI with mock provider working |
-| Vocabulary embeddings | ✅ Complete | Model abstraction supports embeddings |
-| Dimensionality reduction (UMAP) | ✅ Complete | sklearn-based UMAP implemented |
-| Clustering (HDBSCAN) | ⚠️ Modified | Used sklearn DBSCAN instead (compilation issues) |
-| 3D Frontend | ✅ Complete | React Three Fiber with LOD-ready architecture |
-| Dynamic LOD | 🔲 Pending | Architecture ready, not yet implemented |
-| Generation trajectory tracking | 🔲 Pending | Need real model integration |
-| NMI/ARI evaluation | 🔲 Pending | Pipeline ready, needs real data |
-| Pre-Study Report | 🔲 Pending | Literature review needed |
+| Backend data pipeline | ✅ Complete | FastAPI with HuggingFace provider |
+| Vocabulary embeddings | ✅ Complete | Token embedding matrix extraction |
+| Dimensionality reduction (UMAP) | ✅ Complete | Per-generation UMAP working |
+| Clustering (HDBSCAN) | ⚠️ Modified | Used sklearn DBSCAN instead |
+| 3D Frontend | ✅ Complete | React Three Fiber with LOD |
+| Dynamic LOD | ✅ Complete | LODPointCloud component |
+| Generation trajectory tracking | ✅ Complete | Streaming with 3D positions |
+| Camera auto-centering | ✅ Complete | Focuses on trajectory bounds |
+| Token labels | ✅ Complete | Persistent labels after generation |
+| Top-k visualization | ✅ Complete | Click-to-show probability bars |
+| Consistent vocabulary space | 🔲 Pending | Issue #8 |
+| Probability visual encoding | 🔲 Pending | Issue #9 |
+| Decision branching | 🔲 Pending | Issue #10 |
+| NMI/ARI evaluation | 🔲 Pending | Pipeline ready, needs labels |
 
 ### Tech Stack (As Proposed)
 
@@ -86,32 +92,39 @@ Latent_Lens/
 
 ## What Works
 
-1. **Mock Model Provider** - Generates random embeddings for testing
-2. **Embedding API** - POST /api/embed returns vectors
-3. **Clustering API** - POST /api/cluster with DBSCAN
-4. **UMAP API** - POST /api/reduce to 3D
-5. **Frontend 3D Viewer** - Interactive point cloud with orbit controls
-6. **Docker Setup** - Multi-container with hot reload
+1. **GPT-2 Model Integration** - HuggingFace provider with token embeddings
+2. **Generation Streaming** - SSE-based trajectory streaming to frontend
+3. **UMAP Reduction** - 3D positions computed per generation
+4. **Trajectory Visualization** - Connected path with node markers
+5. **Camera Auto-Centering** - Focuses on trajectory bounds after generation
+6. **Token Labels** - Persistent labels showing token text
+7. **Top-k Tooltips** - Click node to see alternatives with probability bars
+8. **LOD Point Cloud** - Efficient rendering for large point sets
+9. **Docker Setup** - Multi-container with model caching volume
 
 ---
 
 ## What Needs Work
 
-### Immediate Priorities (Week 3-4)
+### Visualization Meaningfulness (Current Focus)
 
-1. **Real LLM Integration**
-   - Add GPT-2 or smaller model weights
-   - Test with actual embeddings
-   - Verify UMAP clustering produces semantic groups
+The current visualization shows WHERE tokens land but not WHY. Three enhancements planned:
 
-2. **Generation Trajectory**
-   - Implement `/generate` endpoint
-   - Extract top-k logits at each step
-   - Stream trajectory to frontend
+1. **Consistent Vocabulary Coordinate Space** (Issue #8) - FOUNDATION
+   - Pre-fit UMAP on full vocabulary (50,257 tokens)
+   - Cache fitted UMAP for reuse across generations
+   - Tokens always land at same position → comparable trajectories
+   - Render vocabulary as background semantic landscape
 
-3. **LOD Architecture**
-   - Design attention window mechanism
-   - Implement micro-node unpacking
+2. **Probability-based Visual Encoding** (Issue #9)
+   - Color gradient: green (confident) → red (uncertain)
+   - Node size based on logit magnitude
+   - Shows model's certainty at each step
+
+3. **Decision Branching Visualization** (Issue #10)
+   - Show top-k alternatives as branches at each step
+   - Alternatives positioned at their vocabulary coordinates
+   - Visualize "roads not taken"
 
 ### Evaluation Setup (Week 5-6)
 
@@ -170,11 +183,11 @@ docker-compose exec backend pytest tests/ -v
 
 ## Next Steps
 
-1. **Push to GitHub** - Commit and push current state
-2. **Integrate Real Model** - Add GPT-2 for actual embeddings
-3. **Generate Trajectories** - Implement generation endpoint
-4. **Test Visualization** - Verify semantic clustering
-5. **Begin Evaluation** - NMI/ARI metrics
+1. **Merge current PR** - Camera centering, token labels, top-k tooltips
+2. **Implement #8** - Vocabulary UMAP (foundation for meaningful visualization)
+3. **Implement #9** - Probability encoding
+4. **Implement #10** - Decision branching
+5. **Begin Evaluation** - NMI/ARI metrics with semantic labels
 
 ---
 
