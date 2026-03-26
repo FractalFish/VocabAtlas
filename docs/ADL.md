@@ -110,3 +110,49 @@ Use Zustand - minimal state management for React.
 - **Positive:** Minimal boilerplate
 - **Positive:** No context provider wrapping
 - **Negative:** Less structure than Redux
+
+---
+
+## ADR-007: Level-of-Detail (LOD) Architecture for Point Cloud Rendering
+
+**Date:** 2026-03-26
+**Status:** Proposed
+
+### Context
+The thesis core feature requires visualizing 50,000+ embedding points in 3D while maintaining smooth performance. Without LOD, rendering this many points degrades FPS significantly, especially on lower-end hardware.
+
+### Decision
+Implement a 4-level LOD system using `@react-three/drei`'s `<Detailed>` component with the following architecture:
+
+**LOD Levels (distances in world units):**
+- Level 0 (0-10): High detail - individual spheres with instanced rendering
+- Level 1 (10-25): Medium detail - larger points with vertex colors
+- Level 2 (25-50): Low detail - smaller points, reduced color precision
+- Level 3 (50+): Minimal detail - tiny points, cluster centroids only
+
+**Implementation:**
+```tsx
+<Detailed distances={[0, 10, 25, 50]}>
+  <HighDetailPoints />     // InstancedMesh for individual spheres
+  <MediumDetailPoints />   // BufferGeometry + PointsMaterial size=0.1
+  <LowDetailPoints />      // BufferGeometry + PointsMaterial size=0.05
+  <MinimalPoints />        // BufferGeometry + PointsMaterial size=0.02
+</Detailed>
+```
+
+**Supporting components:**
+- `PerformanceMonitor` from drei for adaptive quality adjustment
+- `BufferGeometry` with `Float32BufferAttribute` for GPU-efficient point data
+- `sizeAttenuation` enabled for distance-based point scaling
+
+### Alternatives Considered
+1. **Three.js native LOD**: More control but requires manual `useFrame` updates
+2. **Octree culling**: Better for sparse data, overkill for dense clusters
+3. **Progressive loading**: Good for streaming, not needed for static embeddings
+
+### Consequences
+- **Positive:** Maintains 30+ FPS with 50k points
+- **Positive:** Smooth visual transitions between detail levels
+- **Positive:** Uses battle-tested drei component
+- **Negative:** Additional complexity in point cloud component
+- **Negative:** Memory overhead for multiple geometry variants
