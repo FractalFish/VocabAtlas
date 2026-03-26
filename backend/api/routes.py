@@ -54,7 +54,17 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
             # Try to load the model (except for mock which doesn't need it)
             if provider_name != "mock":
                 try:
-                    provider.load_model(DEFAULT_MODEL_PATH)
+                    # Select default path based on provider
+                    if provider_name == DEFAULT_PROVIDER:
+                        model_path = DEFAULT_MODEL_PATH
+                    elif provider_name == "huggingface":
+                        model_path = "gpt2"
+                    elif provider_name == "llama-cpp":
+                        model_path = "models/llama-2-7b.Q4_K_M.gguf"
+                    else:
+                        model_path = DEFAULT_MODEL_PATH
+                        
+                    provider.load_model(model_path)
                     logger.info("Successfully loaded model for provider: %s", provider_name)
                 except Exception as e:
                     logger.exception("Failed to load model for %s", provider_name)
