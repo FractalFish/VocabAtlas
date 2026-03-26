@@ -41,3 +41,25 @@ export interface LODConfig {
   adaptiveQuality: boolean
 }
 
+export interface TokenInfo {
+  id: number
+  text: string
+  logit: number
+  probability: number
+}
+
+export interface TrajectoryStep {
+  step: number
+  token: TokenInfo
+  topKTokens: TokenInfo[]
+  embedding: number[] | null
+  position3d: [number, number, number] | null
+}
+
+export interface TrajectoryState {
+  steps: TrajectoryStep[]
+  isGenerating: boolean
+  currentStep: number
+  prompt: string
+}
+
