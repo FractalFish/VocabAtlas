@@ -4,9 +4,10 @@ import { useStore } from '../hooks/useStore'
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { LODPointCloud } from './LODPointCloud'
+import { TrajectoryPath } from './TrajectoryPath'
 
 function DataPoints() {
-  const { embeddings, clusters, selectedEmbedding, setSelectedEmbedding, lodConfig } = useStore()
+  const { embeddings, clusters, selectedEmbedding, setSelectedEmbedding, lodConfig, trajectory } = useStore()
   
   const colors = useMemo(() => {
     const palette = ['#ff6b6b', '#4ecdc4', '#45b7d1', '#f9ca24', '#6c5ce7', '#a29bfe']
@@ -39,7 +40,7 @@ function DataPoints() {
     return { positions: pos, colorData: col }
   }, [embeddings, clusters, colors])
   
-  if (embeddings.length === 0) {
+  if (embeddings.length === 0 && trajectory.steps.length === 0) {
     return (
       <Html center>
         <div style={{ color: '#888', textAlign: 'center' }}>
@@ -57,17 +58,19 @@ function DataPoints() {
 
   return (
     <group>
-      <LODPointCloud 
-        positions={positions} 
-        colors={colorData} 
-        count={embeddings.length}
-        onPointClick={(index) => {
-          const emb = embeddings[index];
-          if (emb) {
-            setSelectedEmbedding(selectedEmbedding === emb.id ? null : emb.id);
-          }
-        }}
-      />
+      {embeddings.length > 0 && (
+        <LODPointCloud 
+          positions={positions} 
+          colors={colorData} 
+          count={embeddings.length}
+          onPointClick={(index) => {
+            const emb = embeddings[index];
+            if (emb) {
+              setSelectedEmbedding(selectedEmbedding === emb.id ? null : emb.id);
+            }
+          }}
+        />
+      )}
       {selectedEmb && (
         <group position={selectedEmb.position}>
           <mesh
@@ -99,6 +102,7 @@ function DataPoints() {
           </Html>
         </group>
       )}
+      <TrajectoryPath />
     </group>
   )
 }
