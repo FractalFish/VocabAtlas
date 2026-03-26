@@ -3,7 +3,6 @@ Llama.cpp Model Provider
 Implementation using llama-cpp-python bindings.
 """
 from typing import List, Dict, Optional
-import numpy as np
 from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 
 
@@ -36,7 +35,7 @@ class LlamaCppProvider(ModelProvider):
     def load_model(self, model_path: str, **kwargs) -> None:
         """Load the llama.cpp model."""
         try:
-            from llama_cpp import Llama
+            from llama_cpp import Llama  # type: ignore[reportMissingImports, reportAttributeAccessIssue]
         except ImportError:
             raise ImportError(
                 "llama-cpp-python not installed. "
@@ -94,21 +93,23 @@ class LlamaCppProvider(ModelProvider):
 
     def get_vocab_embeddings(self) -> Dict[str, List[float]]:
         """Get embeddings for all tokens.
+
+        llama-cpp-python does not expose token-level embeddings directly in a
+        stable, model-agnostic way. Producing vocabulary embeddings would
+        require access to internal forward-pass activations or a separate
+        embedding model, which is outside the current llama-cpp-python API
+        surface used here.
         
-        Note: llama.cpp doesn't expose embeddings directly in the same way.
-        For full embeddings, this would need to use model internals or 
-        an auxiliary embedding model.
+        Raises:
+            NotImplementedError: Vocabulary embeddings are not available via
+                llama-cpp-python in this provider.
         """
         if self._model is None:
             raise RuntimeError("Model not loaded")
-        
-        # TODO: Implement proper embedding extraction
-        # For now, return token strings as placeholders
-        # In production, use model.lm_head output or separate embedding model
-        return {
-            token: []  # Placeholder - actual embeddings need model forward pass
-            for token in self._tokenizer.values()
-        }
+
+        raise NotImplementedError(
+            "Vocabulary embeddings not available in llama-cpp-python. Use an embedding model like sentence-transformers for token-level embeddings."
+        )
 
     def generate(
         self,
@@ -117,7 +118,11 @@ class LlamaCppProvider(ModelProvider):
         temperature: float = 0.7,
         top_k: int = 20,
     ) -> List[GenerationStep]:
-        """Generate text and return trajectory with top-k logits."""
+        """Generate text and return trajectory with top-k logits.
+
+        Note: This is a simplified implementation. Accurate logit extraction
+        requires llama-cpp-python with logits_all=True support.
+        """
         if self._model is None:
             raise RuntimeError("Model not loaded")
 
@@ -126,6 +131,8 @@ class LlamaCppProvider(ModelProvider):
         # Use llama.cpp's generation with logits output
         # Note: Full logits access requires specific llama-cpp-python version
         # This is a simplified implementation
+        # TODO(thesis limitation): replace placeholder logit/probability values
+        # with real per-token logits once logits_all=True support is available.
         output = self._model(
             prompt,
             max_tokens=max_tokens,
@@ -160,11 +167,14 @@ class LlamaCppProvider(ModelProvider):
 
     def _get_top_k_logits(self, k: int) -> List[TokenInfo]:
         """Get top-k tokens with their logits.
-        
-        This is a placeholder - actual implementation depends on
-        llama-cpp-python's logit access API.
+
+        Returns placeholder token data only. Real logits are not exposed by the
+        current llama-cpp-python usage in this provider.
         """
         # Placeholder implementation
+        import logging
+
+        logging.warning("Using placeholder logits - production implementation pending")
         return [
             TokenInfo(
                 id=i,
