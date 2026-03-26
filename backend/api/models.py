@@ -84,3 +84,46 @@ class LODConfig(BaseModel):
     )
     max_points: int = Field(default=50000, description="Maximum points supported with LOD")
     adaptive_quality: bool = Field(default=True, description="Enable PerformanceMonitor adaptive quality")
+
+
+# ==================== Generation Trajectory Models ====================
+
+class TokenInfoModel(BaseModel):
+    """Information about a single token in the generation trajectory."""
+    id: int = Field(..., description="Token ID in vocabulary")
+    text: str = Field(..., description="Token text representation")
+    logit: float = Field(..., description="Raw logit score before softmax")
+    probability: float = Field(..., description="Probability after softmax")
+
+
+class TrajectoryStep(BaseModel):
+    """Single step in the generation trajectory.
+    
+    Each step represents one token generation with its top-k alternatives.
+    """
+    step: int = Field(..., description="Step index in generation (0-indexed)")
+    token: TokenInfoModel = Field(..., description="The token selected at this step")
+    top_k_tokens: list[TokenInfoModel] = Field(..., description="Top-k token alternatives at this step")
+    embedding: Optional[list[float]] = Field(default=None, description="Token embedding vector if available")
+    position_3d: Optional[list[float]] = Field(default=None, description="3D position after UMAP reduction")
+
+
+class GenerateRequest(BaseModel):
+    """Request model for generation with trajectory streaming.
+    
+    Generates text token-by-token while streaming position in latent space.
+    """
+    prompt: str = Field(..., description="Input prompt to generate from")
+    model_provider: Optional[str] = Field(default="huggingface", description="Model provider for generation")
+    max_tokens: int = Field(default=50, ge=1, le=500, description="Maximum tokens to generate")
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
+    top_k: int = Field(default=10, ge=1, le=100, description="Number of top tokens to return at each step")
+
+
+class GenerateResponse(BaseModel):
+    """Non-streaming response for generation (full trajectory at once)."""
+    prompt: str
+    generated_text: str
+    trajectory: list[TrajectoryStep]
+    model: str
+    provider: str
