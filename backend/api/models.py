@@ -52,3 +52,35 @@ class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
     provider: Optional[str]
+
+
+# ==================== LOD (Level-of-Detail) Models ====================
+
+class LODLevel(BaseModel):
+    """Configuration for a single LOD level."""
+    distance: float = Field(..., description="Camera distance threshold in world units")
+    point_size: float = Field(..., description="Point/sphere size at this detail level")
+    segments: Optional[int] = Field(default=None, description="Sphere segments (high detail only)")
+    use_instancing: bool = Field(default=False, description="Use instanced rendering at this level")
+
+
+class LODConfig(BaseModel):
+    """Full LOD configuration response.
+    
+    Based on ADR-007: 4-level LOD system with distances [0, 10, 25, 50].
+    """
+    distances: list[float] = Field(
+        default=[0, 10, 25, 50],
+        description="Camera distance thresholds for LOD switching"
+    )
+    levels: list[LODLevel] = Field(
+        default_factory=lambda: [
+            LODLevel(distance=0, point_size=0.08, segments=16, use_instancing=True),
+            LODLevel(distance=10, point_size=0.1, segments=None, use_instancing=False),
+            LODLevel(distance=25, point_size=0.05, segments=None, use_instancing=False),
+            LODLevel(distance=50, point_size=0.02, segments=None, use_instancing=False),
+        ],
+        description="Detail levels from highest to lowest"
+    )
+    max_points: int = Field(default=50000, description="Maximum points supported with LOD")
+    adaptive_quality: bool = Field(default=True, description="Enable PerformanceMonitor adaptive quality")
