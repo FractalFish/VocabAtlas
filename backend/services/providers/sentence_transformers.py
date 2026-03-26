@@ -33,7 +33,7 @@ class SentenceTransformerProvider(ModelProvider):
             device: Device to run on ('cuda' or 'cpu')
         """
         super().__init__()
-        self.model_name = model_name
+        self._model_id = model_name
         self.device = device
         self._model = None
 
@@ -42,7 +42,7 @@ class SentenceTransformerProvider(ModelProvider):
         SentenceTransformer = _import_sentence_transformers()
         
         # Use provided model_path as model_name if different from default
-        model_to_load = model_path if model_path else self.model_name
+        model_to_load = model_path if model_path else self._model_id
         
         self._model = SentenceTransformer(
             model_to_load,
@@ -58,7 +58,7 @@ class SentenceTransformerProvider(ModelProvider):
 
     @property
     def model_name(self) -> str:
-        return f"st:{self._model or self.model_name}"
+        return f"st:{self._model_id}"
 
     def embed(self, text: str) -> List[float]:
         """Generate embedding for input text."""

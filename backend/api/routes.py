@@ -213,11 +213,22 @@ async def reduce_dimensions_endpoint(request: DimensionalityReductionRequest):
 
 
 @router.post("/load-model")
-async def load_model(provider_name: str = "llama-cpp"):
+async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: Optional[str] = None):
     """Explicitly load a model provider."""
     try:
         provider = get_provider(provider_name)
-        provider.load_model(DEFAULT_MODEL_PATH)
+        
+        if not model_path:
+            if provider_name == DEFAULT_PROVIDER:
+                model_path = DEFAULT_MODEL_PATH
+            elif provider_name == "huggingface":
+                model_path = "gpt2"
+            elif provider_name == "llama-cpp":
+                model_path = "models/llama-2-7b.Q4_K_M.gguf"
+            else:
+                model_path = DEFAULT_MODEL_PATH
+                
+        provider.load_model(model_path)
         _model_registry[provider_name] = provider
         
         return {"status": "loaded", "provider": provider_name, "model": provider.model_name}

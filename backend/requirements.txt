@@ -4,11 +4,11 @@ uvicorn[standard]==0.27.0
 # Lightweight embedding provider - sentence-transformers (~100MB total)
 # Much lighter than full torch+transformers (~2.5GB)
 sentence-transformers>=2.2.0
+accelerate>=0.20.0
 
 # Optional - uncomment for full torch/transformers if needed:
 # torch==2.1.2
 # transformers==4.36.2
-accelerate>=0.20.0
 
 # Optional - uncomment for llama.cpp support:
 # llama-cpp-python==0.2.90
