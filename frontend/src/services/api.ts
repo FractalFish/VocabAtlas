@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
@@ -45,5 +45,15 @@ export const api = {
   loadModel: async (provider: string) => {
     const { data } = await client.post('/load-model', null, { params: { provider_name: provider } })
     return data
+  },
+
+  getLODConfig: async (): Promise<LODConfig> => {
+    const { data } = await client.get('/lod/config')
+    return data
   }
+}
+
+export const getLODConfig = async (): Promise<LODConfig> => {
+  const { data } = await client.get('/lod/config')
+  return data
 }
