@@ -1,6 +1,8 @@
 """
 Mock Model Provider
 Provides random embeddings for testing without requiring actual models.
+
+Thread-safe: Uses random.Random instances instead of global random state.
 """
 import random
 from typing import List, Dict
@@ -8,7 +10,10 @@ from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 
 
 class MockProvider(ModelProvider):
-    """Mock provider that generates random embeddings for testing."""
+    """Mock provider that generates random embeddings for testing.
+    
+    Thread-safe: Each method uses its own Random instance seeded deterministically.
+    """
 
     def __init__(
         self,
@@ -32,16 +37,22 @@ class MockProvider(ModelProvider):
         self._model_loaded = True
 
     def embed(self, text: str) -> List[float]:
-        """Generate random embedding for testing."""
+        """Generate random embedding for testing.
+        
+        Thread-safe: Uses local Random instance.
+        """
         # Generate deterministic random embedding based on text hash
-        random.seed(hash(text) % (2**32))
-        return [random.gauss(0, 1) for _ in range(self.embedding_dim)]
+        rng = random.Random(hash(text) % (2**32))
+        return [rng.gauss(0, 1) for _ in range(self.embedding_dim)]
 
     def get_vocab_embeddings(self) -> Dict[str, List[float]]:
-        """Get random embeddings for vocabulary tokens."""
-        random.seed(42)
+        """Get random embeddings for vocabulary tokens.
+        
+        Thread-safe: Uses local Random instance.
+        """
+        rng = random.Random(42)
         return {
-            token: [random.gauss(0, 1) for _ in range(self.embedding_dim)]
+            token: [rng.gauss(0, 1) for _ in range(self.embedding_dim)]
             for token in self._mock_vocab.values()
         }
 
@@ -52,18 +63,21 @@ class MockProvider(ModelProvider):
         temperature: float = 0.7,
         top_k: int = 20,
     ) -> List[GenerationStep]:
-        """Generate mock token sequence."""
-        random.seed(hash(prompt) % (2**32))
+        """Generate mock token sequence.
+        
+        Thread-safe: Uses local Random instance.
+        """
+        rng = random.Random(hash(prompt) % (2**32))
         steps = []
         
         for i in range(max_tokens):
-            token_id = random.randint(0, self._vocab_size - 1)
+            token_id = rng.randint(0, self._vocab_size - 1)
             top_k_tokens = [
                 TokenInfo(
-                    id=random.randint(0, self._vocab_size - 1),
-                    text=f"<token_{random.randint(0, 100)}>",
-                    logit=random.gauss(0, 1),
-                    probability=random.random()
+                    id=rng.randint(0, self._vocab_size - 1),
+                    text=f"<token_{rng.randint(0, 100)}>",
+                    logit=rng.gauss(0, 1),
+                    probability=rng.random()
                 )
                 for _ in range(top_k)
             ]
@@ -73,15 +87,19 @@ class MockProvider(ModelProvider):
                 token=TokenInfo(
                     id=token_id,
                     text=f"<token_{token_id}>",
-                    logit=random.gauss(0, 1),
-                    probability=random.random()
+                    logit=rng.gauss(0, 1),
+                    probability=rng.random()
                 ),
                 top_k_tokens=top_k_tokens,
-                embedding=self.embed(""),
+                embedding=self._embed_with_rng(rng),
             )
             steps.append(step)
         
         return steps
+
+    def _embed_with_rng(self, rng: random.Random) -> List[float]:
+        """Generate embedding using provided RNG for thread safety."""
+        return [rng.gauss(0, 1) for _ in range(self.embedding_dim)]
 
     def get_tokenizer(self) -> Dict[int, str]:
         """Get mock tokenizer."""

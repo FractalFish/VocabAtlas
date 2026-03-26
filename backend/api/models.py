@@ -5,7 +5,7 @@ from typing import Optional
 class EmbeddingRequest(BaseModel):
     """Request model for generating embeddings."""
     text: str = Field(..., description="Text to embed")
-    model_provider: Optional[str] = Field(default="llama-cpp", description="Model provider: 'llama-cpp' or 'huggingface'")
+    model_provider: Optional[str] = Field(default="sentence-transformers", description="Model provider: 'sentence-transformers', 'huggingface', 'llama-cpp', or 'mock'")
 
 
 class EmbeddingResponse(BaseModel):
@@ -52,3 +52,90 @@ class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
     provider: Optional[str]
+
+
+# ==================== LOD (Level-of-Detail) Models ====================
+
+class LODLevel(BaseModel):
+    """Configuration for a single LOD level."""
+    distance: float = Field(..., description="Camera distance threshold in world units")
+    point_size: float = Field(..., description="Point/sphere size at this detail level")
+    segments: Optional[int] = Field(default=None, description="Sphere segments (high detail only)")
+    use_instancing: bool = Field(default=False, description="Use instanced rendering at this level")
+
+
+class LODConfig(BaseModel):
+    """Full LOD configuration response.
+    
+    Based on ADR-007: 4-level LOD system with distances [0, 10, 25, 50].
+    """
+    distances: list[float] = Field(
+        default=[0, 10, 25, 50],
+        description="Camera distance thresholds for LOD switching"
+    )
+    levels: list[LODLevel] = Field(
+        default_factory=lambda: [
+            LODLevel(distance=0, point_size=0.08, segments=16, use_instancing=True),
+            LODLevel(distance=10, point_size=0.1, segments=None, use_instancing=False),
+            LODLevel(distance=25, point_size=0.05, segments=None, use_instancing=False),
+            LODLevel(distance=50, point_size=0.02, segments=None, use_instancing=False),
+        ],
+        description="Detail levels from highest to lowest"
+    )
+    max_points: int = Field(default=50000, description="Maximum points supported with LOD")
+    adaptive_quality: bool = Field(default=True, description="Enable PerformanceMonitor adaptive quality")
+
+
+# ==================== Generation Trajectory Models ====================
+
+class TokenInfoModel(BaseModel):
+    """Information about a single token in the generation trajectory."""
+    id: int = Field(..., description="Token ID in vocabulary")
+    text: str = Field(..., description="Token text representation")
+    logit: float = Field(..., description="Raw logit score before softmax")
+    probability: float = Field(..., description="Probability after softmax")
+
+
+class TrajectoryStep(BaseModel):
+    """Single step in the generation trajectory.
+    
+    Each step represents one token generation with its top-k alternatives.
+    """
+    step: int = Field(..., description="Step index in generation (0-indexed)")
+    token: TokenInfoModel = Field(..., description="The token selected at this step")
+    top_k_tokens: list[TokenInfoModel] = Field(..., description="Top-k token alternatives at this step")
+    embedding: Optional[list[float]] = Field(default=None, description="Token embedding vector if available")
+    position_3d: Optional[list[float]] = Field(default=None, description="3D position after UMAP reduction")
+
+
+class GenerateRequest(BaseModel):
+    """Request model for generation with trajectory streaming.
+    
+    Generates text token-by-token while streaming position in latent space.
+    """
+    prompt: str = Field(..., description="Input prompt to generate from")
+    model_provider: Optional[str] = Field(default="huggingface", description="Model provider for generation")
+    max_tokens: int = Field(default=50, ge=1, le=500, description="Maximum tokens to generate")
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
+    top_k: int = Field(default=10, ge=1, le=100, description="Number of top tokens to return at each step")
+
+
+class GenerateResponse(BaseModel):
+    """Non-streaming response for generation (full trajectory at once)."""
+    prompt: str
+    generated_text: str
+    trajectory: list[TrajectoryStep]
+    model: str
+    provider: str
+
+
+class EvaluationRequest(BaseModel):
+    """Request model for clustering quality evaluation."""
+    predicted_labels: list[int]
+    ground_truth_labels: list[int]
+
+
+class EvaluationResponse(BaseModel):
+    """Response model for clustering quality metrics."""
+    nmi: float  # Normalized Mutual Information [0, 1]
+    ari: float  # Adjusted Rand Index [-1, 1]

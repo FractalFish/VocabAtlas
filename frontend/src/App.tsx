@@ -11,7 +11,6 @@ function App() {
     embeddings, 
     addEmbedding, 
     setEmbeddings,
-    clusters, 
     setClusters,
     modelProvider,
     setModelProvider 
@@ -44,6 +43,29 @@ function App() {
     }
   }
 
+  const handleGenerateBatch = async (prompts: string[]) => {
+    setLoading(true)
+    toast.loading(`Generating ${prompts.length} embeddings...`, { id: 'batch' })
+    try {
+      const response = await api.embedBatch(prompts, modelProvider)
+      response.forEach((res, idx) => {
+        addEmbedding({
+          id: Date.now() + idx,
+          position: [0, 0, 0],
+          label: prompts[idx].substring(0, 30),
+          text: prompts[idx],
+          vector: res.embedding
+        })
+      })
+      toast.success(`Generated ${response.length} embeddings!`, { id: 'batch' })
+    } catch (error) {
+      console.error('Failed to generate batch:', error)
+      toast.error('Batch generation failed', { id: 'batch' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const handleCluster = async () => {
     if (embeddings.length === 0) return
     setLoading(true)
@@ -69,11 +91,22 @@ function App() {
       const vectors = embeddings.map(e => e.vector)
       const response = await api.reduce(vectors)
       
-      // We need to use setEmbeddings here because we're updating all elements
-      setEmbeddings(embeddings.map((e, i) => ({
-        ...e,
-        position: response.coordinates[i] as [number, number, number]
-      })))
+      // Use functional update to work with latest state and guard against length mismatches
+      setEmbeddings(prevEmbeddings => {
+        if (!response.coordinates || response.coordinates.length !== prevEmbeddings.length) {
+          console.warn(
+            'Dimensionality reduction response mismatch: expected',
+            prevEmbeddings.length,
+            'coordinates but received',
+            response.coordinates ? response.coordinates.length : 0
+          )
+          return prevEmbeddings
+        }
+        return prevEmbeddings.map((e, i) => ({
+          ...e,
+          position: response.coordinates[i] as [number, number, number]
+        }))
+      })
       
       toast.success('Dimensions reduced!', { id: 'reduce' })
     } catch (error) {
@@ -99,6 +132,7 @@ function App() {
         <aside className="sidebar">
           <ControlPanel
             onGenerate={handleGenerate}
+            onGenerateBatch={handleGenerateBatch}
             onCluster={handleCluster}
             onReduce={handleReduceDimensions}
             loading={loading}

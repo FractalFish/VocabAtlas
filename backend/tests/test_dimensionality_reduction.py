@@ -4,8 +4,8 @@ Tests for the dimensionality reduction service.
 import sys
 sys.path.insert(0, '/app')
 
-import pytest
-import numpy as np
+import pytest  # type: ignore[reportMissingImports]
+import numpy as np  # type: ignore[reportMissingImports]
 from services.dimensionality_reduction import DimReductionService, reduce_dimensions
 
 
@@ -57,11 +57,38 @@ def test_dim_reduction_2d():
     assert reduced.shape == (8, 2)
 
 
-@pytest.mark.skip(reason="UMAP requires more data points for reliable test")
 def test_dim_reduction_preserves_structure():
     """Test that similar points stay close after reduction."""
-    # Skipped - UMAP fails with only 3 points due to spectral initialization
-    pass
+    # Build two clearly separated clusters with deterministic structure.
+    base1 = np.full(50, 5.0)
+    base2 = np.full(50, -5.0)
+    offsets = np.linspace(-0.4, 0.4, 10)
+
+    cluster1 = np.array([base1 + np.r_[o, o, o, np.zeros(47)] for o in offsets])
+    cluster2 = np.array([base2 + np.r_[o, -o, o, np.zeros(47)] for o in offsets])
+
+    data = np.vstack([cluster1, cluster2])
+    embeddings = data.tolist()
+
+    reduced = np.asarray(reduce_dimensions(embeddings, n_components=3, n_neighbors=5))
+
+    cluster1_reduced = reduced[:10]
+    cluster2_reduced = reduced[10:]
+
+    center1 = cluster1_reduced.mean(axis=0)
+    center2 = cluster2_reduced.mean(axis=0)
+
+    center_distance = np.linalg.norm(center1 - center2)
+    intra1 = np.mean(np.linalg.norm(cluster1_reduced - center1, axis=1))
+    intra2 = np.mean(np.linalg.norm(cluster2_reduced - center2, axis=1))
+
+    assert center_distance > max(intra1, intra2), "Clusters should remain separable after reduction"
+
+    for point in cluster1_reduced:
+        assert np.linalg.norm(point - center1) < np.linalg.norm(point - center2), "Cluster 1 structure not preserved"
+
+    for point in cluster2_reduced:
+        assert np.linalg.norm(point - center2) < np.linalg.norm(point - center1), "Cluster 2 structure not preserved"
 
 
 def test_reduce_dimensions_list_input():

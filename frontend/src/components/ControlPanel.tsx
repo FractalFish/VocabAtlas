@@ -3,6 +3,7 @@ import './ControlPanel.css'
 
 interface ControlPanelProps {
   onGenerate: (prompt: string) => void
+  onGenerateBatch: (prompts: string[]) => void
   onCluster: () => void
   onReduce: () => void
   loading: boolean
@@ -10,8 +11,19 @@ interface ControlPanelProps {
   onProviderChange: (provider: string) => void
 }
 
+// Preset prompts for quick testing
+const PRESET_PROMPTS = [
+  "Hello world",
+  "The capital of France is",
+  "machine learning",
+  "artificial intelligence",
+  "What is the meaning of life?",
+  "The quick brown fox jumps over the lazy dog"
+]
+
 export default function ControlPanel({
   onGenerate,
+  onGenerateBatch,
   onCluster,
   onReduce,
   loading,
@@ -28,40 +40,89 @@ export default function ControlPanel({
     }
   }
   
+  const handleBatchSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const lines = prompt.split('\n').filter(line => line.trim())
+    if (lines.length > 0) {
+      onGenerateBatch(lines)
+      setPrompt('')
+    }
+  }
+  
+  const handlePresetSubmit = (preset: string) => {
+    onGenerate(preset)
+  }
+  
+  const isBatchMode = prompt.includes('\n')
+
   return (
     <div className="control-panel">
       <section className="control-section">
-        <h3>Model Provider</h3>
+        <h3 id="provider-heading">Model Provider</h3>
         <select 
           value={provider} 
           onChange={(e) => onProviderChange(e.target.value)}
           className="provider-select"
+          aria-labelledby="provider-heading"
+          aria-describedby="provider-hint"
         >
-          <option value="mock">Mock (Testing - No Models Needed)</option>
-          <option value="llama-cpp">llama.cpp (Local GGUF)</option>
           <option value="huggingface">Hugging Face (Transformers)</option>
+          <option value="llama-cpp">llama.cpp (Local GGUF)</option>
+          <option value="mock">Mock (Testing - No Models Needed)</option>
         </select>
-        <p className="hint">
-          {provider === 'mock' 
-            ? 'Random embeddings for testing - no model download needed'
+        <p className="hint" id="provider-hint">
+          {provider === 'huggingface' 
+            ? 'Uses Hugging Face transformers - downloads GPT-2 on first use'
             : provider === 'llama-cpp' 
               ? 'Runs locally using GGUF models' 
-              : 'Uses Hugging Face transformers'}
+              : 'Random embeddings for testing - no model download needed'}
         </p>
       </section>
       
       <section className="control-section">
-        <h3>Generate Embedding</h3>
-        <form onSubmit={handleSubmit} className="generate-form">
+        <h3 id="generate-heading">Generate Embedding</h3>
+        
+        {/* Preset Examples */}
+        <div className="preset-buttons" role="group" aria-label="Preset text examples">
+          <span className="preset-label">Try:</span>
+          {PRESET_PROMPTS.slice(0, 4).map((preset, idx) => (
+            <button 
+              key={`preset-${preset.slice(0, 10)}`}
+              type="button"
+              className="preset-btn"
+              onClick={() => handlePresetSubmit(preset)}
+              disabled={loading}
+              title={preset}
+              aria-label={`Generate embedding for: ${preset}`}
+            >
+              {preset.length > 15 ? preset.substring(0, 15) + '...' : preset}
+            </button>
+          ))}
+        </div>
+        
+        <form onSubmit={isBatchMode ? handleBatchSubmit : handleSubmit} className="generate-form">
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Enter text to embed..."
-            rows={3}
+            placeholder={isBatchMode 
+              ? "Multiple lines detected - will process all\nOne text per line" 
+              : "Enter text to embed...\n(Use multiple lines for batch)"}
+            rows={isBatchMode ? 5 : 3}
+            aria-labelledby="generate-heading"
+            aria-describedby="batch-hint"
           />
-          <button type="submit" disabled={loading || !prompt.trim()}>
-            {loading ? 'Generating...' : 'Generate'}
-          </button>
+          <p id="batch-hint" className="sr-only">
+            Enter text to generate embeddings. Use multiple lines for batch processing.
+          </p>
+          {isBatchMode ? (
+            <button type="submit" disabled={loading || !prompt.trim()} className="batch-submit">
+              {loading ? 'Processing...' : `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`}
+            </button>
+          ) : (
+            <button type="submit" disabled={loading || !prompt.trim()}>
+              {loading ? 'Generating...' : 'Generate'}
+            </button>
+          )}
         </form>
       </section>
       
@@ -88,10 +149,11 @@ export default function ControlPanel({
       <section className="control-section">
         <h3>Instructions</h3>
         <ol className="instructions">
-          <li>Select a model provider</li>
-          <li>Enter text and generate embeddings</li>
+          <li>Select Hugging Face provider for real embeddings</li>
+          <li>Click preset buttons or enter custom text</li>
+          <li>For multiple: enter one text per line</li>
           <li>Click "Reduce Dimensions" to visualize</li>
-          <li>Click "Cluster" to find groups</li>
+          <li>Click "Cluster" to find semantic groups</li>
         </ol>
       </section>
     </div>

@@ -1,57 +1,85 @@
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from api.models import (
     EmbeddingRequest, EmbeddingResponse,
     ClusterRequest, ClusterResponse,
     DimensionalityReductionRequest, DimensionalityReductionResponse,
-    HealthResponse
+    HealthResponse,
+    LODConfig,
+    GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
+    EvaluationRequest, EvaluationResponse,
 )
 from services.model_provider import ModelProvider
 from services.providers.registry import get_provider
 from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
+from services.evaluation import evaluate_clustering
 import os
+import logging
+import json
+import asyncio
+import threading
+from typing import Optional, AsyncGenerator
 
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
-# Global model registry
+# Global model registry with thread-safe access
 _model_registry: dict[str, ModelProvider] = {}
+_registry_lock = threading.Lock()
 
 # Default model path from environment or placeholder
-DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "/models/ggml-gpt2.bin")
+# sentence-transformers uses model names like "all-MiniLM-L6-v2"
+# HuggingFace uses model names like "gpt2", llama-cpp uses local .bin files
+DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "all-MiniLM-L6-v2")
+DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "sentence-transformers")
 
 
-def get_model(provider_name: str = "mock") -> ModelProvider:
+def get_model(provider_name: Optional[str] = None) -> ModelProvider:
     """Get or initialize a model provider.
     
-    Default is 'mock' for testing without real models.
-    Set MODEL_PROVIDER env var to 'llama-cpp' or 'huggingface' for real models.
+    Default is 'sentence-transformers' for lightweight semantic embeddings.
+    Set MODEL_PROVIDER env var to override, or use 'mock' for testing.
+    
+    Thread-safe: Uses _registry_lock to protect registry access.
     """
-    if provider_name not in _model_registry:
-        provider = get_provider(provider_name)
-        # Try to load the model (except for mock which doesn't need it)
-        if provider_name != "mock":
-            try:
-                provider.load_model(DEFAULT_MODEL_PATH)
-            except Exception:
-                # Model not found - will need to be loaded via /load-model endpoint
-                pass
-        _model_registry[provider_name] = provider
-    return _model_registry[provider_name]
+    # Use default provider if none specified
+    if provider_name is None:
+        provider_name = DEFAULT_PROVIDER
+    
+    with _registry_lock:
+        if provider_name not in _model_registry:
+            provider = get_provider(provider_name)
+            # Try to load the model (except for mock which doesn't need it)
+            if provider_name != "mock":
+                try:
+                    provider.load_model(DEFAULT_MODEL_PATH)
+                    logger.info("Successfully loaded model for provider: %s", provider_name)
+                except Exception as e:
+                    logger.exception("Failed to load model for %s", provider_name)
+                    # Don't register failed providers
+                    raise RuntimeError(f"Failed to load model for provider '{provider_name}': {e}")
+            _model_registry[provider_name] = provider
+        return _model_registry[provider_name]
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check():
-    """Check API health status and model availability."""
+    """Check API health status and model availability.
+    
+    Thread-safe: Uses _registry_lock to protect registry iteration.
+    """
     # Check if any provider is loaded
     provider_status = None
     model_loaded = False
     
-    for name, provider in _model_registry.items():
-        if provider.is_ready():
-            provider_status = name
-            model_loaded = True
-            break
+    with _registry_lock:
+        for name, provider in _model_registry.items():
+            if provider.is_ready():
+                provider_status = name
+                model_loaded = True
+                break
     
     return HealthResponse(
         status="healthy" if model_loaded else "degraded",
@@ -64,7 +92,7 @@ async def health_check():
 async def generate_embedding(request: EmbeddingRequest):
     """Generate embedding for input text."""
     try:
-        provider = get_model(request.model_provider or "mock")
+        provider = get_model(request.model_provider)
         
         # Generate embedding
         embedding = provider.embed(request.text)
@@ -72,10 +100,17 @@ async def generate_embedding(request: EmbeddingRequest):
         return EmbeddingResponse(
             embedding=embedding,
             model=provider.model_name,
-            provider=request.model_provider or "mock",
+            provider=request.model_provider or DEFAULT_PROVIDER,
             dimensions=len(embedding)
         )
+    except ValueError as e:
+        logger.exception("Embedding generation failed due to invalid input")
+        raise HTTPException(status_code=500, detail=f"Embedding generation failed: {str(e)}")
+    except RuntimeError as e:
+        logger.exception("Embedding generation failed because the model is unavailable")
+        raise HTTPException(status_code=500, detail=f"Embedding generation failed: {str(e)}")
     except Exception as e:
+        logger.exception("Embedding generation failed")
         raise HTTPException(status_code=500, detail=f"Embedding generation failed: {str(e)}")
 
 
@@ -86,16 +121,29 @@ async def generate_embeddings_batch(requests: list[EmbeddingRequest]):
     
     for req in requests:
         try:
-            provider = get_model(req.model_provider or "mock")
+            provider = get_model(req.model_provider)
             embedding = provider.embed(req.text)
             
             responses.append(EmbeddingResponse(
                 embedding=embedding,
                 model=provider.model_name,
-                provider=req.model_provider or "mock",
+                provider=req.model_provider or DEFAULT_PROVIDER,
                 dimensions=len(embedding)
             ))
+        except ValueError as e:
+            logger.exception("Batch embedding failed due to invalid input")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
+            )
+        except RuntimeError as e:
+            logger.exception("Batch embedding failed because the model is unavailable")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
+            )
         except Exception as e:
+            logger.exception("Batch embedding failed")
             raise HTTPException(
                 status_code=500,
                 detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
@@ -123,7 +171,14 @@ async def cluster_embeddings_endpoint(request: ClusterRequest):
             num_clusters=num_clusters,
             num_noise=num_noise
         )
+    except ValueError as e:
+        logger.exception("Clustering failed due to invalid input")
+        raise HTTPException(status_code=500, detail=f"Clustering failed: {str(e)}")
+    except RuntimeError as e:
+        logger.exception("Clustering failed because the model is unavailable")
+        raise HTTPException(status_code=500, detail=f"Clustering failed: {str(e)}")
     except Exception as e:
+        logger.exception("Clustering failed")
         raise HTTPException(status_code=500, detail=f"Clustering failed: {str(e)}")
 
 
@@ -133,9 +188,9 @@ async def reduce_dimensions_endpoint(request: DimensionalityReductionRequest):
     try:
         coordinates = reduce_dimensions(
             embeddings=request.embeddings,
-            n_components=request.n_components,
-            n_neighbors=request.n_neighbors,
-            min_dist=request.min_dist
+            n_components=request.n_components or 2,
+            n_neighbors=request.n_neighbors or 15,
+            min_dist=request.min_dist or 0.1
         )
         
         original_dim = len(request.embeddings[0]) if request.embeddings else 0
@@ -146,7 +201,14 @@ async def reduce_dimensions_endpoint(request: DimensionalityReductionRequest):
             original_dimensions=original_dim,
             reduced_dimensions=request.n_components
         )
+    except ValueError as e:
+        logger.exception("Dimensionality reduction failed due to invalid input")
+        raise HTTPException(status_code=500, detail=f"Dimensionality reduction failed: {str(e)}")
+    except RuntimeError as e:
+        logger.exception("Dimensionality reduction failed because the model is unavailable")
+        raise HTTPException(status_code=500, detail=f"Dimensionality reduction failed: {str(e)}")
     except Exception as e:
+        logger.exception("Dimensionality reduction failed")
         raise HTTPException(status_code=500, detail=f"Dimensionality reduction failed: {str(e)}")
 
 
@@ -155,9 +217,184 @@ async def load_model(provider_name: str = "llama-cpp"):
     """Explicitly load a model provider."""
     try:
         provider = get_provider(provider_name)
-        provider.load_model()
+        provider.load_model(DEFAULT_MODEL_PATH)
         _model_registry[provider_name] = provider
         
         return {"status": "loaded", "provider": provider_name, "model": provider.model_name}
-    except Exception as e:
+    except ValueError as e:
+        logger.exception("Failed to load model due to invalid input")
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
+    except RuntimeError as e:
+        logger.exception("Failed to load model because the provider is unavailable")
+        raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
+    except Exception as e:
+        logger.exception("Failed to load model")
+        raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
+
+
+# ==================== LOD Configuration ====================
+
+@router.get("/lod/config", response_model=LODConfig)
+async def get_lod_config():
+    """Get Level-of-Detail configuration for 3D visualization.
+    
+    Returns default LOD thresholds based on ADR-007:
+    - Level 0 (0-10): High detail with instanced spheres
+    - Level 1 (10-25): Medium detail points
+    - Level 2 (25-50): Low detail points  
+    - Level 3 (50+): Minimal detail for distant viewing
+    
+    These values can be overridden by frontend for experimentation.
+    """
+    return LODConfig()
+
+
+# ==================== Generation Trajectory ====================
+
+async def generate_trajectory_stream(
+    provider: ModelProvider,
+    prompt: str,
+    max_tokens: int,
+    temperature: float,
+    top_k: int,
+) -> AsyncGenerator[str, None]:
+    """Stream generation trajectory as Server-Sent Events.
+    
+    Each event contains a TrajectoryStep with token info and optional embedding.
+    """
+    try:
+        # Generate full trajectory (provider.generate is synchronous)
+        # Run in thread pool to avoid blocking
+        loop = asyncio.get_event_loop()
+        steps = await loop.run_in_executor(
+            None,
+            lambda: provider.generate(
+                prompt=prompt,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_k=top_k,
+            )
+        )
+        
+        # Stream each step as SSE
+        for step in steps:
+            # Convert to Pydantic model
+            trajectory_step = TrajectoryStep(
+                step=step.step,
+                token=TokenInfoModel(
+                    id=step.token.id,
+                    text=step.token.text,
+                    logit=step.token.logit,
+                    probability=step.token.probability,
+                ),
+                top_k_tokens=[
+                    TokenInfoModel(
+                        id=t.id,
+                        text=t.text,
+                        logit=t.logit,
+                        probability=t.probability,
+                    )
+                    for t in step.top_k_tokens
+                ],
+                embedding=step.embedding,
+                position_3d=None,  # Frontend will compute via UMAP
+            )
+            
+            # Format as SSE
+            event_data = trajectory_step.model_dump_json()
+            yield f"event: trajectory_step\ndata: {event_data}\n\n"
+            
+            # Small delay to allow browser to process
+            await asyncio.sleep(0.01)
+        
+        # Send completion event
+        yield f"event: done\ndata: {json.dumps({'status': 'complete', 'total_steps': len(steps)})}\n\n"
+        
+    except Exception as e:
+        logger.exception("Generation stream failed")
+        error_data = json.dumps({"error": str(e)})
+        yield f"event: error\ndata: {error_data}\n\n"
+
+
+@router.post("/generate")
+async def generate_trajectory(request: GenerateRequest):
+    """Stream generation trajectory via Server-Sent Events.
+    
+    Generates text token-by-token and streams each step with:
+    - Selected token and its logit/probability
+    - Top-k alternative tokens at each step
+    - Token embedding (if available from provider)
+    
+    Events:
+    - `trajectory_step`: Each token generation step
+    - `done`: Generation complete
+    - `error`: Error occurred
+    
+    Note: Use 'huggingface' provider for real logits. 
+    'llama-cpp' returns placeholder values (see ADR documentation).
+    """
+    try:
+        # Prefer huggingface for generation (has real logits)
+        provider_name = request.model_provider or "huggingface"
+        provider = get_model(provider_name)
+        
+        return StreamingResponse(
+            generate_trajectory_stream(
+                provider=provider,
+                prompt=request.prompt,
+                max_tokens=request.max_tokens,
+                temperature=request.temperature,
+                top_k=request.top_k,
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",  # Disable nginx buffering
+            }
+        )
+    except ValueError as e:
+        logger.exception("Generation failed due to invalid input")
+        raise HTTPException(status_code=400, detail=f"Generation failed: {str(e)}")
+    except RuntimeError as e:
+        logger.exception("Generation failed because the model is unavailable")
+        raise HTTPException(status_code=503, detail=f"Generation failed: {str(e)}")
+    except Exception as e:
+        logger.exception("Generation failed")
+        raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
+
+
+@router.post("/evaluate", response_model=EvaluationResponse)
+async def evaluate_clustering_endpoint(request: EvaluationRequest):
+    """Evaluate clustering quality against ground truth.
+
+    Computes two external validation metrics:
+    - NMI (Normalized Mutual Information):
+      NMI(U, V) = I(U; V) / mean(H(U), H(V)), range [0, 1]
+    - ARI (Adjusted Rand Index):
+      ARI = (RI - E[RI]) / (max(RI) - E[RI]), range [-1, 1]
+    """
+    try:
+        if len(request.predicted_labels) != len(request.ground_truth_labels):
+            raise HTTPException(
+                status_code=400,
+                detail="predicted_labels and ground_truth_labels must have the same length",
+            )
+
+        scores = evaluate_clustering(
+            predicted_labels=request.predicted_labels,
+            ground_truth_labels=request.ground_truth_labels,
+        )
+
+        return EvaluationResponse(
+            nmi=scores["nmi"],
+            ari=scores["ari"],
+        )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        logger.exception("Evaluation failed due to invalid input")
+        raise HTTPException(status_code=400, detail=f"Evaluation failed: {str(e)}")
+    except Exception as e:
+        logger.exception("Evaluation failed")
+        raise HTTPException(status_code=500, detail=f"Evaluation failed: {str(e)}")

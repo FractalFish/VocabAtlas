@@ -7,6 +7,7 @@ from ..model_provider import ModelProvider
 from .llama_cpp import LlamaCppProvider
 from .huggingface import HuggingFaceProvider
 from .mock import MockProvider
+from .sentence_transformers import SentenceTransformerProvider
 
 
 class ModelRegistry:
@@ -17,6 +18,9 @@ class ModelRegistry:
         "llama": LlamaCppProvider,
         "huggingface": HuggingFaceProvider,
         "transformers": HuggingFaceProvider,
+        "sentence-transformers": SentenceTransformerProvider,
+        "sentence": SentenceTransformerProvider,
+        "st": SentenceTransformerProvider,
         "mock": MockProvider,
         "fake": MockProvider,
     }
