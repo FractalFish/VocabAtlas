@@ -224,12 +224,24 @@ async def reduce_dimensions_endpoint(request: DimensionalityReductionRequest):
 
 
 @router.post("/load-model")
-async def load_model(provider_name: str = "llama-cpp"):
+async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: Optional[str] = None):
     """Explicitly load a model provider."""
     try:
         provider = get_provider(provider_name)
-        provider.load_model(DEFAULT_MODEL_PATH)
-        _model_registry[provider_name] = provider
+        
+        # Use env var if set, otherwise use provider's default model
+        if not model_path:
+            model_path = DEFAULT_MODEL_PATH or provider.get_default_model()
+        
+        if not model_path:
+            raise ValueError(
+                f"No model path provided and provider '{provider_name}' has no default model. "
+                f"Set MODEL_PATH environment variable or provide model_path parameter."
+            )
+                
+        provider.load_model(model_path)
+        with _registry_lock:
+            _model_registry[provider_name] = provider
         
         return {"status": "loaded", "provider": provider_name, "model": provider.model_name}
     except ValueError as e:
@@ -267,7 +279,7 @@ def _compute_trajectory_positions(
     n_neighbors: int = 5,
     min_dist: float = 0.1,
 ) -> list[list[float] | None]:
-    """Compute 3D positions for trajectory steps using UMAP.
+    """Compute 3D positions for trajectory steps using UMAP (or PCA for <5 embeddings).
     
     Args:
         steps: List of GenerationStep objects with embeddings

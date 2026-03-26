@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -13,7 +14,7 @@ RUN pip install --no-cache-dir uv
 # Copy requirements and install Python dependencies
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --system -r requirements.txt
+    uv pip install --link-mode=copy --system -r requirements.txt
 
 # Copy application code
 COPY . .

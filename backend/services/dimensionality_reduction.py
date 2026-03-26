@@ -55,12 +55,16 @@ class DimReductionService:
         # Fallback to PCA for very small datasets to avoid UMAP crashes
         if n_samples < 5:
             from sklearn.decomposition import PCA
+            
+            # Normalize embeddings identically to UMAP path for consistent scaling
+            scaled_embeddings = self._scaler.fit_transform(embeddings)
+            
             if n_samples == 1:
                 return np.zeros((1, self.n_components))
             
             pca_components = min(n_samples - 1, embeddings.shape[1], self.n_components)
             pca = PCA(n_components=pca_components)
-            reduced = pca.fit_transform(embeddings)
+            reduced = pca.fit_transform(scaled_embeddings)
             
             if reduced.shape[1] < self.n_components:
                 padded = np.zeros((n_samples, self.n_components))
@@ -115,9 +119,9 @@ class DimReductionService:
         """
         n_samples = embeddings.shape[0]
         if n_samples < 5:
-            # For very small datasets, we skip fitting UMAP as we'd fallback to PCA in transform
-            # But the transform method expects _reducer to be fitted.
-            # To keep the API consistent, we just don't support `fit` + `transform` for small datasets.
+            # For very small datasets, we do not fit UMAP here.
+            # The transform method expects _reducer to be fitted.
+            # To keep the API consistent, we do not support `fit` + `transform` for small datasets.
             raise ValueError("Need at least 5 samples to fit UMAP.")
 
         scaled_embeddings = self._scaler.fit_transform(embeddings)
