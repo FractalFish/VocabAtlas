@@ -18,14 +18,16 @@ import os
 import logging
 import json
 import asyncio
+import threading
 from typing import Optional, AsyncGenerator
 
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-# Global model registry
+# Global model registry with thread-safe access
 _model_registry: dict[str, ModelProvider] = {}
+_registry_lock = threading.Lock()
 
 # Default model path from environment or placeholder
 # sentence-transformers uses model names like "all-MiniLM-L6-v2"
@@ -39,38 +41,45 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
     
     Default is 'sentence-transformers' for lightweight semantic embeddings.
     Set MODEL_PROVIDER env var to override, or use 'mock' for testing.
+    
+    Thread-safe: Uses _registry_lock to protect registry access.
     """
     # Use default provider if none specified
     if provider_name is None:
         provider_name = DEFAULT_PROVIDER
     
-    if provider_name not in _model_registry:
-        provider = get_provider(provider_name)
-        # Try to load the model (except for mock which doesn't need it)
-        if provider_name != "mock":
-            try:
-                provider.load_model(DEFAULT_MODEL_PATH)
-                logger.info("Successfully loaded model for provider: %s", provider_name)
-            except Exception as e:
-                logger.exception("Failed to load model for %s", provider_name)
-                # Don't register failed providers
-                raise RuntimeError(f"Failed to load model for provider '{provider_name}': {e}")
-        _model_registry[provider_name] = provider
-    return _model_registry[provider_name]
+    with _registry_lock:
+        if provider_name not in _model_registry:
+            provider = get_provider(provider_name)
+            # Try to load the model (except for mock which doesn't need it)
+            if provider_name != "mock":
+                try:
+                    provider.load_model(DEFAULT_MODEL_PATH)
+                    logger.info("Successfully loaded model for provider: %s", provider_name)
+                except Exception as e:
+                    logger.exception("Failed to load model for %s", provider_name)
+                    # Don't register failed providers
+                    raise RuntimeError(f"Failed to load model for provider '{provider_name}': {e}")
+            _model_registry[provider_name] = provider
+        return _model_registry[provider_name]
 
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check():
-    """Check API health status and model availability."""
+    """Check API health status and model availability.
+    
+    Thread-safe: Uses _registry_lock to protect registry iteration.
+    """
     # Check if any provider is loaded
     provider_status = None
     model_loaded = False
     
-    for name, provider in _model_registry.items():
-        if provider.is_ready():
-            provider_status = name
-            model_loaded = True
-            break
+    with _registry_lock:
+        for name, provider in _model_registry.items():
+            if provider.is_ready():
+                provider_status = name
+                model_loaded = True
+                break
     
     return HealthResponse(
         status="healthy" if model_loaded else "degraded",

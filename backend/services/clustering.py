@@ -125,8 +125,12 @@ def cluster_embeddings(
         
     Returns:
         Tuple of (labels, probabilities)
+        
+    Raises:
+        ValueError: If embeddings list is empty
     """
-    import numpy as np
+    if not embeddings:
+        raise ValueError("Cannot cluster empty embeddings list")
     
     embeddings_array = np.array(embeddings)
     

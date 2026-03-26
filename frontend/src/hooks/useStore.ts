@@ -10,7 +10,7 @@ interface AppState {
   cameraDistance: number
   trajectory: TrajectoryState
   
-  setEmbeddings: (embeddings: Embedding[]) => void
+  setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
   removeEmbedding: (id: number) => void
   clearEmbeddings: () => void
@@ -40,7 +40,9 @@ export const useStore = create<AppState>((set) => ({
     prompt: '',
   },
   
-  setEmbeddings: (embeddings) => set({ embeddings }),
+  setEmbeddings: (embeddings) => set((state) => ({
+    embeddings: typeof embeddings === 'function' ? embeddings(state.embeddings) : embeddings
+  })),
   
   addEmbedding: (embedding) => set((state) => ({
     embeddings: [...state.embeddings, embedding]

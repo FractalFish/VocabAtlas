@@ -90,18 +90,30 @@ export const streamGenerate = (
   return controller
 }
 
+export interface HealthResponse {
+  status: string
+  model_loaded: boolean
+  provider: string | null
+}
+
+export interface LoadModelResponse {
+  status: string
+  provider: string
+  model: string
+}
+
 export const api = {
-  health: async () => {
-    const { data } = await client.get('/health')
+  health: async (): Promise<HealthResponse> => {
+    const { data } = await client.get<HealthResponse>('/health')
     return data
   },
 
-  embed: async (text: string, provider: string = 'llama-cpp'): Promise<EmbeddingResponse> => {
+  embed: async (text: string, provider: string = 'huggingface'): Promise<EmbeddingResponse> => {
     const { data } = await client.post('/embed', { text, model_provider: provider })
     return data
   },
 
-  embedBatch: async (texts: string[], provider: string = 'llama-cpp'): Promise<EmbeddingResponse[]> => {
+  embedBatch: async (texts: string[], provider: string = 'huggingface'): Promise<EmbeddingResponse[]> => {
     const requests = texts.map(text => ({ text, model_provider: provider }))
     const { data } = await client.post('/embed/batch', requests)
     return data
@@ -126,18 +138,13 @@ export const api = {
     return data
   },
 
-  loadModel: async (provider: string) => {
-    const { data } = await client.post('/load-model', null, { params: { provider_name: provider } })
+  loadModel: async (provider: string): Promise<LoadModelResponse> => {
+    const { data } = await client.post<LoadModelResponse>('/load-model', null, { params: { provider_name: provider } })
     return data
   },
 
   getLODConfig: async (): Promise<LODConfig> => {
-    const { data } = await client.get('/lod/config')
+    const { data } = await client.get<LODConfig>('/lod/config')
     return data
   }
-}
-
-export const getLODConfig = async (): Promise<LODConfig> => {
-  const { data } = await client.get('/lod/config')
-  return data
 }

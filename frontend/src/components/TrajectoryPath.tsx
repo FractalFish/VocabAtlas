@@ -28,7 +28,7 @@ export function TrajectoryPath() {
   }, [steps])
   
   // Animated current position
-  const sphereRef = useRef<THREE.Mesh>(null!)
+  const sphereRef = useRef<THREE.Mesh>(null)
   
   useFrame(() => {
     if (sphereRef.current && positions.length > 0 && currentStep >= 0) {

@@ -4,6 +4,9 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useStore } from '../hooks/useStore'
 
+// Throttle threshold to avoid constant re-renders
+const DISTANCE_UPDATE_THRESHOLD = 0.5
+
 interface LODPointCloudProps {
   positions: Float32Array
   colors: Float32Array
@@ -13,7 +16,7 @@ interface LODPointCloudProps {
 
 // High detail: Individual spheres using InstancedMesh
 function HighDetailPoints({ positions, colors, count, onClick }: { positions: Float32Array, colors: Float32Array, count: number, onClick?: (index: number) => void }) {
-  const meshRef = useRef<THREE.InstancedMesh>(null!)
+  const meshRef = useRef<THREE.InstancedMesh>(null)
   const tempObject = useMemo(() => new THREE.Object3D(), [])
   const tempColor = useMemo(() => new THREE.Color(), [])
 
@@ -49,7 +52,7 @@ function HighDetailPoints({ positions, colors, count, onClick }: { positions: Fl
 
 // Medium/Low/Minimal detail: BufferGeometry points
 function DetailPoints({ positions, colors, size, onClick }: { positions: Float32Array, colors: Float32Array, size: number, onClick?: (index: number) => void }) {
-  const pointsRef = useRef<THREE.Points>(null!)
+  const pointsRef = useRef<THREE.Points>(null)
   
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry()
@@ -75,14 +78,17 @@ function DetailPoints({ positions, colors, size, onClick }: { positions: Float32
 }
 
 export function LODPointCloud({ positions, colors, count, onPointClick }: LODPointCloudProps) {
-  const { lodConfig, setCameraDistance } = useStore()
-  const groupRef = useRef<THREE.Group>(null!)
+  const { lodConfig, setCameraDistance, cameraDistance } = useStore()
+  const groupRef = useRef<THREE.Group>(null)
   
-  // Track camera distance
+  // Track camera distance with throttling to avoid constant re-renders
   useFrame(({ camera }) => {
     if (groupRef.current) {
-      const distance = camera.position.length()
-      setCameraDistance(distance)
+      const newDistance = camera.position.length()
+      // Only update state if distance changed significantly
+      if (Math.abs(newDistance - cameraDistance) > DISTANCE_UPDATE_THRESHOLD) {
+        setCameraDistance(newDistance)
+      }
     }
   })
   

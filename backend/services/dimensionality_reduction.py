@@ -124,7 +124,13 @@ def reduce_dimensions(
         
     Returns:
         List of reduced coordinate vectors
+        
+    Raises:
+        ValueError: If embeddings list is empty
     """
+    if not embeddings:
+        raise ValueError("Cannot reduce dimensions of empty embeddings list")
+    
     embeddings_array = np.array(embeddings)
     
     reducer = DimReductionService(

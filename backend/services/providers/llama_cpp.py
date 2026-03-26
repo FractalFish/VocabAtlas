@@ -83,9 +83,14 @@ class LlamaCppProvider(ModelProvider):
             # Use create_embedding API if available
             embedding = self._model.create_embedding(text)
             return embedding["embedding"]
-        except Exception:
+        except (KeyError, AttributeError, TypeError) as e:
             # Fallback: token average as simple embedding
+            # KeyError: embedding key missing from response
+            # AttributeError: create_embedding not available
+            # TypeError: unexpected response format
             # In production, use proper embedding model
+            import logging
+            logging.debug("create_embedding failed (%s), using token fallback", type(e).__name__)
             tokens = self._model.tokenize(text.encode())
             # Return simple hash-based embedding as placeholder
             # Real implementation would use model hidden states

@@ -49,10 +49,6 @@ export default function ControlPanel({
     }
   }
   
-  const handlePresetClick = (preset: string) => {
-    setPrompt(preset)
-  }
-  
   const handlePresetSubmit = (preset: string) => {
     onGenerate(preset)
   }
@@ -62,17 +58,19 @@ export default function ControlPanel({
   return (
     <div className="control-panel">
       <section className="control-section">
-        <h3>Model Provider</h3>
+        <h3 id="provider-heading">Model Provider</h3>
         <select 
           value={provider} 
           onChange={(e) => onProviderChange(e.target.value)}
           className="provider-select"
+          aria-labelledby="provider-heading"
+          aria-describedby="provider-hint"
         >
           <option value="huggingface">Hugging Face (Transformers)</option>
           <option value="llama-cpp">llama.cpp (Local GGUF)</option>
           <option value="mock">Mock (Testing - No Models Needed)</option>
         </select>
-        <p className="hint">
+        <p className="hint" id="provider-hint">
           {provider === 'huggingface' 
             ? 'Uses Hugging Face transformers - downloads GPT-2 on first use'
             : provider === 'llama-cpp' 
@@ -82,19 +80,20 @@ export default function ControlPanel({
       </section>
       
       <section className="control-section">
-        <h3>Generate Embedding</h3>
+        <h3 id="generate-heading">Generate Embedding</h3>
         
         {/* Preset Examples */}
-        <div className="preset-buttons">
+        <div className="preset-buttons" role="group" aria-label="Preset text examples">
           <span className="preset-label">Try:</span>
           {PRESET_PROMPTS.slice(0, 4).map((preset, idx) => (
             <button 
-              key={idx}
+              key={`preset-${preset.slice(0, 10)}`}
               type="button"
               className="preset-btn"
               onClick={() => handlePresetSubmit(preset)}
               disabled={loading}
               title={preset}
+              aria-label={`Generate embedding for: ${preset}`}
             >
               {preset.length > 15 ? preset.substring(0, 15) + '...' : preset}
             </button>
@@ -109,7 +108,12 @@ export default function ControlPanel({
               ? "Multiple lines detected - will process all\nOne text per line" 
               : "Enter text to embed...\n(Use multiple lines for batch)"}
             rows={isBatchMode ? 5 : 3}
+            aria-labelledby="generate-heading"
+            aria-describedby="batch-hint"
           />
+          <p id="batch-hint" className="sr-only">
+            Enter text to generate embeddings. Use multiple lines for batch processing.
+          </p>
           {isBatchMode ? (
             <button type="submit" disabled={loading || !prompt.trim()} className="batch-submit">
               {loading ? 'Processing...' : `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`}

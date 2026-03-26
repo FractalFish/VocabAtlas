@@ -5,9 +5,10 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { LODPointCloud } from './LODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
+import { ErrorBoundary } from './ErrorBoundary'
 
 function DataPoints() {
-  const { embeddings, clusters, selectedEmbedding, setSelectedEmbedding, lodConfig, trajectory } = useStore()
+  const { embeddings, clusters, selectedEmbedding, setSelectedEmbedding, trajectory } = useStore()
   
   const colors = useMemo(() => {
     const palette = ['#ff6b6b', '#4ecdc4', '#45b7d1', '#f9ca24', '#6c5ce7', '#a29bfe']
@@ -131,16 +132,18 @@ function Axes() {
 
 export default function LatentSpaceViewer() {
   return (
-    <Canvas camera={{ position: [5, 5, 5], fov: 50 }}>
-      <color attach="background" args={['#1a1a1a']} />
-      <PerformanceMonitor>
-        <ambientLight intensity={0.5} />
-        <pointLight position={[10, 10, 10]} intensity={1} />
-        <OrbitControls enableDamping />
-        <Axes />
-        <DataPoints />
-        <gridHelper args={[10, 10, '#333', '#222']} position={[0, -0.01, 0]} />
-      </PerformanceMonitor>
-    </Canvas>
+    <ErrorBoundary>
+      <Canvas camera={{ position: [5, 5, 5], fov: 50 }}>
+        <color attach="background" args={['#1a1a1a']} />
+        <PerformanceMonitor>
+          <ambientLight intensity={0.5} />
+          <pointLight position={[10, 10, 10]} intensity={1} />
+          <OrbitControls enableDamping />
+          <Axes />
+          <DataPoints />
+          <gridHelper args={[10, 10, '#333', '#222']} position={[0, -0.01, 0]} />
+        </PerformanceMonitor>
+      </Canvas>
+    </ErrorBoundary>
   )
 }

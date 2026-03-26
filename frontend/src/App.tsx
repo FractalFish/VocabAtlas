@@ -11,7 +11,6 @@ function App() {
     embeddings, 
     addEmbedding, 
     setEmbeddings,
-    clusters, 
     setClusters,
     modelProvider,
     setModelProvider 
@@ -92,11 +91,22 @@ function App() {
       const vectors = embeddings.map(e => e.vector)
       const response = await api.reduce(vectors)
       
-      // We need to use setEmbeddings here because we're updating all elements
-      setEmbeddings(embeddings.map((e, i) => ({
-        ...e,
-        position: response.coordinates[i] as [number, number, number]
-      })))
+      // Use functional update to work with latest state and guard against length mismatches
+      setEmbeddings(prevEmbeddings => {
+        if (!response.coordinates || response.coordinates.length !== prevEmbeddings.length) {
+          console.warn(
+            'Dimensionality reduction response mismatch: expected',
+            prevEmbeddings.length,
+            'coordinates but received',
+            response.coordinates ? response.coordinates.length : 0
+          )
+          return prevEmbeddings
+        }
+        return prevEmbeddings.map((e, i) => ({
+          ...e,
+          position: response.coordinates[i] as [number, number, number]
+        }))
+      })
       
       toast.success('Dimensions reduced!', { id: 'reduce' })
     } catch (error) {
