@@ -26,3 +26,18 @@ export interface EmbeddingResponse {
   provider: string
   dimensions: number
 }
+
+export interface LODLevel {
+  distance: number      // Camera distance threshold
+  pointSize: number     // Point size at this level
+  segments?: number     // Sphere segments (high detail only)
+  useInstancing: boolean
+}
+
+export interface LODConfig {
+  distances: [number, number, number, number]  // [0, 10, 25, 50]
+  levels: LODLevel[]
+  maxPoints: number
+  adaptiveQuality: boolean
+}
+
