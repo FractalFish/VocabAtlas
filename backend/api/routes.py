@@ -30,9 +30,9 @@ _model_registry: dict[str, ModelProvider] = {}
 _registry_lock = threading.Lock()
 
 # Default model path from environment or placeholder
-# sentence-transformers uses model names like "all-MiniLM-L6-v2"
+# sentence-transformers uses model names like "sentence-transformers/all-MiniLM-L6-v2"
 # HuggingFace uses model names like "gpt2", llama-cpp uses local .bin files
-DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "all-MiniLM-L6-v2")
+DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "sentence-transformers/all-MiniLM-L6-v2")
 DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "sentence-transformers")
 
 
