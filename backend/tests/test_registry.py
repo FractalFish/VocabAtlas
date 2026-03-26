@@ -21,7 +21,7 @@ from services.providers.sentence_transformers import SentenceTransformerProvider
         ("llama-cpp", {"model_path": "models/test.gguf"}, LlamaCppProvider),
         ("huggingface", {"model_path": "gpt2"}, HuggingFaceProvider),
         ("mock", {"embedding_dim": 128, "vocab_size": 256}, MockProvider),
-        ("sentence-transformers", {"model_name": "all-MiniLM-L6-v2"}, SentenceTransformerProvider),
+        ("sentence-transformers", {"model_name": "sentence-transformers/all-MiniLM-L6-v2"}, SentenceTransformerProvider),
     ],
 )
 def test_model_registry_create_returns_expected_provider_type(provider_type, kwargs, expected_type):

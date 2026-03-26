@@ -21,17 +21,17 @@ def _import_sentence_transformers():
 class SentenceTransformerProvider(ModelProvider):
     """Model provider using Sentence Transformers for efficient embeddings."""
 
-    DEFAULT_MODEL = "all-MiniLM-L6-v2"
+    DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
     def __init__(
         self,
-        model_name: str = "all-MiniLM-L6-v2",
+        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
         device: str = "cpu",
     ):
         """Initialize Sentence Transformer provider.
         
         Args:
-            model_name: Model identifier (e.g., 'all-MiniLM-L6-v2', 'paraphrase-multilingual-MiniLM-L12-v2')
+            model_name: Model identifier (e.g., 'sentence-transformers/all-MiniLM-L6-v2', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
             device: Device to run on ('cuda' or 'cpu')
         """
         super().__init__()
