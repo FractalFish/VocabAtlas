@@ -1,11 +1,13 @@
 import { create } from 'zustand'
-import type { Embedding } from '../types'
+import type { Embedding, LODConfig } from '../types'
 
 interface AppState {
   embeddings: Embedding[]
   clusters: number[]
   modelProvider: string
   selectedEmbedding: number | null
+  lodConfig: LODConfig | null
+  cameraDistance: number
   
   setEmbeddings: (embeddings: Embedding[]) => void
   addEmbedding: (embedding: Embedding) => void
@@ -14,6 +16,8 @@ interface AppState {
   setClusters: (clusters: number[]) => void
   setModelProvider: (provider: string) => void
   setSelectedEmbedding: (id: number | null) => void
+  setLODConfig: (config: LODConfig) => void
+  setCameraDistance: (distance: number) => void
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -21,6 +25,8 @@ export const useStore = create<AppState>((set) => ({
   clusters: [],
   modelProvider: 'huggingface',
   selectedEmbedding: null,
+  lodConfig: null,
+  cameraDistance: 5,
   
   setEmbeddings: (embeddings) => set({ embeddings }),
   
@@ -38,5 +44,9 @@ export const useStore = create<AppState>((set) => ({
   
   setModelProvider: (modelProvider) => set({ modelProvider }),
   
-  setSelectedEmbedding: (selectedEmbedding) => set({ selectedEmbedding })
+  setSelectedEmbedding: (selectedEmbedding) => set({ selectedEmbedding }),
+  
+  setLODConfig: (lodConfig) => set({ lodConfig }),
+  
+  setCameraDistance: (cameraDistance) => set({ cameraDistance })
 }))
