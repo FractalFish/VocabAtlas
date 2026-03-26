@@ -23,17 +23,17 @@ class SentenceTransformerProvider(ModelProvider):
 
     def __init__(
         self,
-        model_name: str = "all-MiniLM-L6-v2",
+        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
         device: str = "cpu",
     ):
         """Initialize Sentence Transformer provider.
         
         Args:
-            model_name: Model identifier (e.g., 'all-MiniLM-L6-v2', 'paraphrase-multilingual-MiniLM-L12-v2')
+            model_name: Model identifier (e.g., 'sentence-transformers/all-MiniLM-L6-v2', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
             device: Device to run on ('cuda' or 'cpu')
         """
         super().__init__()
-        self.model_name = model_name
+        self._model_id = model_name
         self.device = device
         self._model = None
 
@@ -42,7 +42,9 @@ class SentenceTransformerProvider(ModelProvider):
         SentenceTransformer = _import_sentence_transformers()
         
         # Use provided model_path as model_name if different from default
-        model_to_load = model_path if model_path else self.model_name
+        model_to_load = model_path if model_path else self._model_id
+        # Keep internal model identifier in sync with the loaded model
+        self._model_id = model_to_load
         
         self._model = SentenceTransformer(
             model_to_load,
@@ -58,7 +60,7 @@ class SentenceTransformerProvider(ModelProvider):
 
     @property
     def model_name(self) -> str:
-        return f"st:{self._model or self.model_name}"
+        return f"st:{self._model_id}"
 
     def embed(self, text: str) -> List[float]:
         """Generate embedding for input text."""

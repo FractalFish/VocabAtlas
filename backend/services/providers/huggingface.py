@@ -237,7 +237,8 @@ class HuggingFaceProvider(ModelProvider):
                 steps.append(generation_step)
 
                 # Append to input for next iteration
-                input_ids = torch.cat([input_ids, next_token_id.unsqueeze(0).unsqueeze(0)], dim=1)
+                next_token_tensor = torch.tensor([[next_token_id]], device=self.device)
+                input_ids = torch.cat([input_ids, next_token_tensor], dim=1)
 
                 # Stop if EOS token
                 if next_token_id == self._tokenizer.eos_token_id:

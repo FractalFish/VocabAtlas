@@ -4,9 +4,11 @@ import './ControlPanel.css'
 interface ControlPanelProps {
   onGenerate: (prompt: string) => void
   onGenerateBatch: (prompts: string[]) => void
+  onGenerateTrajectory: (prompt: string) => void
   onCluster: () => void
   onReduce: () => void
   loading: boolean
+  isGeneratingTrajectory: boolean
   provider: string
   onProviderChange: (provider: string) => void
 }
@@ -24,13 +26,16 @@ const PRESET_PROMPTS = [
 export default function ControlPanel({
   onGenerate,
   onGenerateBatch,
+  onGenerateTrajectory,
   onCluster,
   onReduce,
   loading,
+  isGeneratingTrajectory,
   provider,
   onProviderChange
 }: ControlPanelProps) {
   const [prompt, setPrompt] = useState('')
+  const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
   
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -123,6 +128,38 @@ export default function ControlPanel({
               {loading ? 'Generating...' : 'Generate'}
             </button>
           )}
+        </form>
+      </section>
+      
+      <section className="control-section">
+        <h3 id="trajectory-heading">Generate Trajectory</h3>
+        <p className="hint">
+          Watch LLM generation unfold in 3D latent space
+        </p>
+        <form 
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (trajectoryPrompt.trim()) {
+              onGenerateTrajectory(trajectoryPrompt.trim())
+            }
+          }} 
+          className="generate-form"
+        >
+          <input
+            type="text"
+            value={trajectoryPrompt}
+            onChange={(e) => setTrajectoryPrompt(e.target.value)}
+            placeholder="Enter prompt for trajectory..."
+            aria-labelledby="trajectory-heading"
+            disabled={isGeneratingTrajectory}
+          />
+          <button 
+            type="submit" 
+            disabled={loading || isGeneratingTrajectory || !trajectoryPrompt.trim()}
+            className={isGeneratingTrajectory ? 'generating' : ''}
+          >
+            {isGeneratingTrajectory ? 'Generating...' : 'Generate Trajectory'}
+          </button>
         </form>
       </section>
       
