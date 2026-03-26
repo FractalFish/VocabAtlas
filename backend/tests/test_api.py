@@ -124,5 +124,30 @@ def test_embed_invalid_provider():
     assert response.status_code == 500
 
 
+def test_embed_default_provider():
+    """Test embedding without specifying provider uses huggingface by default."""
+    response = client.post("/api/embed", json={
+        "text": "Hello, world!"
+    })
+    assert response.status_code == 200
+    data = response.json()
+    # Default provider should be huggingface
+    assert data["provider"] == "huggingface"
+
+
+def test_embed_batch_default_provider():
+    """Test batch embedding without specifying provider uses huggingface by default."""
+    response = client.post("/api/embed/batch", json=[
+        {"text": "Hello"},
+        {"text": "World"}
+    ])
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 2
+    # Default provider should be huggingface
+    assert data[0]["provider"] == "huggingface"
+    assert data[1]["provider"] == "huggingface"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
