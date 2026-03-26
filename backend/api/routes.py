@@ -251,6 +251,58 @@ async def get_lod_config():
 
 # ==================== Generation Trajectory ====================
 
+def _compute_trajectory_positions(
+    steps: list,
+    n_neighbors: int = 5,
+    min_dist: float = 0.1,
+) -> list[list[float] | None]:
+    """Compute 3D positions for trajectory steps using UMAP.
+    
+    Args:
+        steps: List of GenerationStep objects with embeddings
+        n_neighbors: UMAP n_neighbors (lower for small datasets)
+        min_dist: UMAP min_dist parameter
+        
+    Returns:
+        List of [x, y, z] positions, or None for steps without embeddings
+    """
+    # Collect embeddings from steps
+    embeddings = []
+    embedding_indices = []  # Track which steps have embeddings
+    
+    for i, step in enumerate(steps):
+        if step.embedding is not None:
+            embeddings.append(step.embedding)
+            embedding_indices.append(i)
+    
+    # Need at least 2 points for UMAP, and n_neighbors must be < n_samples
+    if len(embeddings) < 2:
+        logger.warning("Not enough embeddings for UMAP (%d), returning None positions", len(embeddings))
+        return [None] * len(steps)
+    
+    # Adjust n_neighbors for small datasets
+    effective_neighbors = min(n_neighbors, len(embeddings) - 1)
+    
+    try:
+        positions_3d = reduce_dimensions(
+            embeddings=embeddings,
+            n_components=3,
+            n_neighbors=effective_neighbors,
+            min_dist=min_dist,
+        )
+        
+        # Map positions back to steps
+        result: list[list[float] | None] = [None] * len(steps)
+        for idx, pos in zip(embedding_indices, positions_3d):
+            result[idx] = pos
+        
+        return result
+        
+    except Exception as e:
+        logger.warning("UMAP reduction failed: %s, returning None positions", e)
+        return [None] * len(steps)
+
+
 async def generate_trajectory_stream(
     provider: ModelProvider,
     prompt: str,
@@ -260,7 +312,8 @@ async def generate_trajectory_stream(
 ) -> AsyncGenerator[str, None]:
     """Stream generation trajectory as Server-Sent Events.
     
-    Each event contains a TrajectoryStep with token info and optional embedding.
+    Each event contains a TrajectoryStep with token info, embedding, and 3D position.
+    3D positions are computed via UMAP after all tokens are generated.
     """
     try:
         # Generate full trajectory (provider.generate is synchronous)
@@ -276,8 +329,14 @@ async def generate_trajectory_stream(
             )
         )
         
+        # Compute 3D positions via UMAP for all trajectory embeddings
+        positions_3d = await loop.run_in_executor(
+            None,
+            lambda: _compute_trajectory_positions(steps)
+        )
+        
         # Stream each step as SSE
-        for step in steps:
+        for i, step in enumerate(steps):
             # Convert to Pydantic model
             trajectory_step = TrajectoryStep(
                 step=step.step,
@@ -297,7 +356,7 @@ async def generate_trajectory_stream(
                     for t in step.top_k_tokens
                 ],
                 embedding=step.embedding,
-                position_3d=None,  # Frontend will compute via UMAP
+                position_3d=positions_3d[i],
             )
             
             # Format as SSE

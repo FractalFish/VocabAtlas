@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
 import { useStore } from './hooks/useStore'
-import { api } from './services/api'
+import { api, streamGenerate } from './services/api'
 import './App.css'
 
 function App() {
@@ -13,10 +13,15 @@ function App() {
     setEmbeddings,
     setClusters,
     modelProvider,
-    setModelProvider 
+    setModelProvider,
+    trajectory,
+    startGeneration,
+    addTrajectoryStep,
+    setGenerating,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     api.health().then(setHealth).catch(console.error)
@@ -117,6 +122,33 @@ function App() {
     }
   }
 
+  const handleGenerateTrajectory = (prompt: string) => {
+    // Cancel any existing generation
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+    }
+    
+    startGeneration(prompt)
+    toast.loading('Generating trajectory...', { id: 'trajectory' })
+    
+    abortControllerRef.current = streamGenerate(
+      { prompt, model_provider: modelProvider, max_tokens: 30, top_k: 10 },
+      (step) => {
+        addTrajectoryStep(step)
+      },
+      (totalSteps) => {
+        setGenerating(false)
+        toast.success(`Generated ${totalSteps} tokens!`, { id: 'trajectory' })
+        abortControllerRef.current = null
+      },
+      (error) => {
+        setGenerating(false)
+        toast.error(`Generation failed: ${error}`, { id: 'trajectory' })
+        abortControllerRef.current = null
+      }
+    )
+  }
+
   return (
     <div className="app">
       <Toaster position="top-right" />
@@ -133,9 +165,11 @@ function App() {
           <ControlPanel
             onGenerate={handleGenerate}
             onGenerateBatch={handleGenerateBatch}
+            onGenerateTrajectory={handleGenerateTrajectory}
             onCluster={handleCluster}
             onReduce={handleReduceDimensions}
             loading={loading}
+            isGeneratingTrajectory={trajectory.isGenerating}
             provider={modelProvider}
             onProviderChange={setModelProvider}
           />
