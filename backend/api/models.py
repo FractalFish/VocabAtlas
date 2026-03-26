@@ -127,3 +127,15 @@ class GenerateResponse(BaseModel):
     trajectory: list[TrajectoryStep]
     model: str
     provider: str
+
+
+class EvaluationRequest(BaseModel):
+    """Request model for clustering quality evaluation."""
+    predicted_labels: list[int]
+    ground_truth_labels: list[int]
+
+
+class EvaluationResponse(BaseModel):
+    """Response model for clustering quality metrics."""
+    nmi: float  # Normalized Mutual Information [0, 1]
+    ari: float  # Adjusted Rand Index [-1, 1]

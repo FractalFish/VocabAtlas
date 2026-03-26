@@ -6,12 +6,14 @@ from api.models import (
     DimensionalityReductionRequest, DimensionalityReductionResponse,
     HealthResponse,
     LODConfig,
-    GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel
+    GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
+    EvaluationRequest, EvaluationResponse,
 )
 from services.model_provider import ModelProvider
 from services.providers.registry import get_provider
 from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
+from services.evaluation import evaluate_clustering
 import os
 import logging
 import json
@@ -351,3 +353,39 @@ async def generate_trajectory(request: GenerateRequest):
     except Exception as e:
         logger.exception("Generation failed")
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
+
+
+@router.post("/evaluate", response_model=EvaluationResponse)
+async def evaluate_clustering_endpoint(request: EvaluationRequest):
+    """Evaluate clustering quality against ground truth.
+
+    Computes two external validation metrics:
+    - NMI (Normalized Mutual Information):
+      NMI(U, V) = I(U; V) / mean(H(U), H(V)), range [0, 1]
+    - ARI (Adjusted Rand Index):
+      ARI = (RI - E[RI]) / (max(RI) - E[RI]), range [-1, 1]
+    """
+    try:
+        if len(request.predicted_labels) != len(request.ground_truth_labels):
+            raise HTTPException(
+                status_code=400,
+                detail="predicted_labels and ground_truth_labels must have the same length",
+            )
+
+        scores = evaluate_clustering(
+            predicted_labels=request.predicted_labels,
+            ground_truth_labels=request.ground_truth_labels,
+        )
+
+        return EvaluationResponse(
+            nmi=scores["nmi"],
+            ari=scores["ari"],
+        )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        logger.exception("Evaluation failed due to invalid input")
+        raise HTTPException(status_code=400, detail=f"Evaluation failed: {str(e)}")
+    except Exception as e:
+        logger.exception("Evaluation failed")
+        raise HTTPException(status_code=500, detail=f"Evaluation failed: {str(e)}")
