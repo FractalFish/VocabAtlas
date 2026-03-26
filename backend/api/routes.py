@@ -3,7 +3,8 @@ from api.models import (
     EmbeddingRequest, EmbeddingResponse,
     ClusterRequest, ClusterResponse,
     DimensionalityReductionRequest, DimensionalityReductionResponse,
-    HealthResponse
+    HealthResponse,
+    LODConfig
 )
 from services.model_provider import ModelProvider
 from services.providers.registry import get_provider
@@ -214,3 +215,20 @@ async def load_model(provider_name: str = "llama-cpp"):
     except Exception as e:
         logger.exception("Failed to load model")
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
+
+
+# ==================== LOD Configuration ====================
+
+@router.get("/lod/config", response_model=LODConfig)
+async def get_lod_config():
+    """Get Level-of-Detail configuration for 3D visualization.
+    
+    Returns default LOD thresholds based on ADR-007:
+    - Level 0 (0-10): High detail with instanced spheres
+    - Level 1 (10-25): Medium detail points
+    - Level 2 (25-50): Low detail points  
+    - Level 3 (50+): Minimal detail for distant viewing
+    
+    These values can be overridden by frontend for experimentation.
+    """
+    return LODConfig()
