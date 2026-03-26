@@ -84,4 +84,3 @@ if __name__ == "__main__":
     test_cluster_embeddings_function()
     test_clustering_with_insufficient_data()
     test_clustering_stats()
-    print("All clustering tests passed!")
