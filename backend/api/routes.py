@@ -1,10 +1,12 @@
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from api.models import (
     EmbeddingRequest, EmbeddingResponse,
     ClusterRequest, ClusterResponse,
     DimensionalityReductionRequest, DimensionalityReductionResponse,
     HealthResponse,
-    LODConfig
+    LODConfig,
+    GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel
 )
 from services.model_provider import ModelProvider
 from services.providers.registry import get_provider
@@ -12,7 +14,9 @@ from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
 import os
 import logging
-from typing import Optional
+import json
+import asyncio
+from typing import Optional, AsyncGenerator
 
 
 router = APIRouter()
@@ -232,3 +236,118 @@ async def get_lod_config():
     These values can be overridden by frontend for experimentation.
     """
     return LODConfig()
+
+
+# ==================== Generation Trajectory ====================
+
+async def generate_trajectory_stream(
+    provider: ModelProvider,
+    prompt: str,
+    max_tokens: int,
+    temperature: float,
+    top_k: int,
+) -> AsyncGenerator[str, None]:
+    """Stream generation trajectory as Server-Sent Events.
+    
+    Each event contains a TrajectoryStep with token info and optional embedding.
+    """
+    try:
+        # Generate full trajectory (provider.generate is synchronous)
+        # Run in thread pool to avoid blocking
+        loop = asyncio.get_event_loop()
+        steps = await loop.run_in_executor(
+            None,
+            lambda: provider.generate(
+                prompt=prompt,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_k=top_k,
+            )
+        )
+        
+        # Stream each step as SSE
+        for step in steps:
+            # Convert to Pydantic model
+            trajectory_step = TrajectoryStep(
+                step=step.step,
+                token=TokenInfoModel(
+                    id=step.token.id,
+                    text=step.token.text,
+                    logit=step.token.logit,
+                    probability=step.token.probability,
+                ),
+                top_k_tokens=[
+                    TokenInfoModel(
+                        id=t.id,
+                        text=t.text,
+                        logit=t.logit,
+                        probability=t.probability,
+                    )
+                    for t in step.top_k_tokens
+                ],
+                embedding=step.embedding,
+                position_3d=None,  # Frontend will compute via UMAP
+            )
+            
+            # Format as SSE
+            event_data = trajectory_step.model_dump_json()
+            yield f"event: trajectory_step\ndata: {event_data}\n\n"
+            
+            # Small delay to allow browser to process
+            await asyncio.sleep(0.01)
+        
+        # Send completion event
+        yield f"event: done\ndata: {json.dumps({'status': 'complete', 'total_steps': len(steps)})}\n\n"
+        
+    except Exception as e:
+        logger.exception("Generation stream failed")
+        error_data = json.dumps({"error": str(e)})
+        yield f"event: error\ndata: {error_data}\n\n"
+
+
+@router.post("/generate")
+async def generate_trajectory(request: GenerateRequest):
+    """Stream generation trajectory via Server-Sent Events.
+    
+    Generates text token-by-token and streams each step with:
+    - Selected token and its logit/probability
+    - Top-k alternative tokens at each step
+    - Token embedding (if available from provider)
+    
+    Events:
+    - `trajectory_step`: Each token generation step
+    - `done`: Generation complete
+    - `error`: Error occurred
+    
+    Note: Use 'huggingface' provider for real logits. 
+    'llama-cpp' returns placeholder values (see ADR documentation).
+    """
+    try:
+        # Prefer huggingface for generation (has real logits)
+        provider_name = request.model_provider or "huggingface"
+        provider = get_model(provider_name)
+        
+        return StreamingResponse(
+            generate_trajectory_stream(
+                provider=provider,
+                prompt=request.prompt,
+                max_tokens=request.max_tokens,
+                temperature=request.temperature,
+                top_k=request.top_k,
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",  # Disable nginx buffering
+            }
+        )
+    except ValueError as e:
+        logger.exception("Generation failed due to invalid input")
+        raise HTTPException(status_code=400, detail=f"Generation failed: {str(e)}")
+    except RuntimeError as e:
+        logger.exception("Generation failed because the model is unavailable")
+        raise HTTPException(status_code=503, detail=f"Generation failed: {str(e)}")
+    except Exception as e:
+        logger.exception("Generation failed")
+        raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
