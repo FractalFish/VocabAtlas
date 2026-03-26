@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Embedding, LODConfig } from '../types'
+import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep } from '../types'
 
 interface AppState {
   embeddings: Embedding[]
@@ -8,6 +8,7 @@ interface AppState {
   selectedEmbedding: number | null
   lodConfig: LODConfig | null
   cameraDistance: number
+  trajectory: TrajectoryState
   
   setEmbeddings: (embeddings: Embedding[]) => void
   addEmbedding: (embedding: Embedding) => void
@@ -18,6 +19,11 @@ interface AppState {
   setSelectedEmbedding: (id: number | null) => void
   setLODConfig: (config: LODConfig) => void
   setCameraDistance: (distance: number) => void
+  
+  startGeneration: (prompt: string) => void
+  addTrajectoryStep: (step: TrajectoryStep) => void
+  clearTrajectory: () => void
+  setGenerating: (isGenerating: boolean) => void
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -27,6 +33,12 @@ export const useStore = create<AppState>((set) => ({
   selectedEmbedding: null,
   lodConfig: null,
   cameraDistance: 5,
+  trajectory: {
+    steps: [],
+    isGenerating: false,
+    currentStep: -1,
+    prompt: '',
+  },
   
   setEmbeddings: (embeddings) => set({ embeddings }),
   
@@ -48,5 +60,25 @@ export const useStore = create<AppState>((set) => ({
   
   setLODConfig: (lodConfig) => set({ lodConfig }),
   
-  setCameraDistance: (cameraDistance) => set({ cameraDistance })
+  setCameraDistance: (cameraDistance) => set({ cameraDistance }),
+  
+  startGeneration: (prompt) => set({ 
+    trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt } 
+  }),
+
+  addTrajectoryStep: (step) => set((state) => ({
+    trajectory: {
+      ...state.trajectory,
+      steps: [...state.trajectory.steps, step],
+      currentStep: step.step,
+    }
+  })),
+
+  clearTrajectory: () => set({
+    trajectory: { steps: [], isGenerating: false, currentStep: -1, prompt: '' }
+  }),
+
+  setGenerating: (isGenerating) => set((state) => ({
+    trajectory: { ...state.trajectory, isGenerating }
+  }))
 }))

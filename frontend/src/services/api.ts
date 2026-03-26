@@ -1,10 +1,94 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
   timeout: 30000,
 })
+
+export interface GenerateRequest {
+  prompt: string
+  model_provider?: string
+  max_tokens?: number
+  temperature?: number
+  top_k?: number
+}
+
+export const streamGenerate = (
+  request: GenerateRequest,
+  onStep: (step: TrajectoryStep) => void,
+  onComplete: (totalSteps: number) => void,
+  onError: (error: string) => void,
+): AbortController => {
+  const controller = new AbortController()
+  
+  const url = new URL('/api/generate', window.location.origin)
+  
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      prompt: request.prompt,
+      model_provider: request.model_provider ?? 'huggingface',
+      max_tokens: request.max_tokens ?? 50,
+      temperature: request.temperature ?? 0.7,
+      top_k: request.top_k ?? 10,
+    }),
+    signal: controller.signal,
+  })
+    .then(response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      if (!response.body) throw new Error('No response body')
+      
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      
+      const processChunk = async (): Promise<void> => {
+        const { done, value } = await reader.read()
+        if (done) return
+        
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+        
+        let eventType = ''
+        for (const line of lines) {
+          if (line.startsWith('event: ')) {
+            eventType = line.slice(7)
+          } else if (line.startsWith('data: ')) {
+            const data = JSON.parse(line.slice(6))
+            if (eventType === 'trajectory_step') {
+              // Convert snake_case to camelCase
+              const step: TrajectoryStep = {
+                step: data.step,
+                token: data.token,
+                topKTokens: data.top_k_tokens,
+                embedding: data.embedding,
+                position3d: data.position_3d,
+              }
+              onStep(step)
+            } else if (eventType === 'done') {
+              onComplete(data.total_steps)
+            } else if (eventType === 'error') {
+              onError(data.error)
+            }
+          }
+        }
+        
+        return processChunk()
+      }
+      
+      return processChunk()
+    })
+    .catch(err => {
+      if (err.name !== 'AbortError') {
+        onError(err.message)
+      }
+    })
+  
+  return controller
+}
 
 export const api = {
   health: async () => {
