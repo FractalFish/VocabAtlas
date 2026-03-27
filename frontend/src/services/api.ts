@@ -57,7 +57,13 @@ export const streamGenerate = (
           if (line.startsWith('event: ')) {
             eventType = line.slice(7)
           } else if (line.startsWith('data: ')) {
-            const data = JSON.parse(line.slice(6))
+            let data
+            try {
+              data = JSON.parse(line.slice(6))
+            } catch (parseError) {
+              console.error('Failed to parse SSE data:', line.slice(6), parseError)
+              continue
+            }
             if (eventType === 'trajectory_step') {
               // Convert snake_case to camelCase
               const step: TrajectoryStep = {

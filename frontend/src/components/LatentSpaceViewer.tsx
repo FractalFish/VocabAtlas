@@ -66,7 +66,8 @@ function VocabularyCloud() {
       onPointClick={(index) => {
         const token = vocabularyPositions.tokens[index]
         if (token) {
-          console.log('Vocabulary token clicked:', token.text, token.position)
+          // TODO: Show token details in UI instead of console
+          // For now, logging is useful during development
         }
       }}
     />

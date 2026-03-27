@@ -10,7 +10,8 @@ This is the foundation for meaningful visualization (ADR-008):
 import numpy as np
 import logging
 import hashlib
-import json
+import os
+import threading
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
@@ -26,9 +27,20 @@ logger = logging.getLogger(__name__)
 class VocabularyCache:
     """Cached vocabulary UMAP data."""
     model_hash: str  # Hash of model name + vocab size for cache invalidation
+    model_name: str  # Original model name for display
     token_ids: List[int]  # Token ID for each position
     token_texts: List[str]  # Token text for each position
     positions_3d: np.ndarray  # Shape: (vocab_size, 3)
+
+
+def _get_default_cache_dir() -> Path:
+    """Get cross-platform cache directory."""
+    # Use XDG_CACHE_HOME on Linux, LOCALAPPDATA on Windows, ~/Library/Caches on macOS
+    if os.name == 'nt':  # Windows
+        base = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData' / 'Local'))
+    else:  # Unix-like
+        base = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache'))
+    return base / 'latent_lens'
 
 
 class VocabularyUMAPService:
@@ -37,8 +49,6 @@ class VocabularyUMAPService:
     Provides consistent 3D coordinate space for all tokens across generations.
     Caches the fitted UMAP model and positions to disk.
     """
-    
-    DEFAULT_CACHE_DIR = Path("/root/.cache/latent_lens")
     
     def __init__(
         self,
@@ -64,7 +74,7 @@ class VocabularyUMAPService:
         self.min_dist = min_dist
         self.metric = metric
         self.random_state = random_state
-        self.cache_dir = cache_dir or self.DEFAULT_CACHE_DIR
+        self.cache_dir = cache_dir or _get_default_cache_dir()
         
         self._reducer: Optional[umap.UMAP] = None
         self._scaler: Optional[StandardScaler] = None
@@ -78,7 +88,14 @@ class VocabularyUMAPService:
     
     def _get_cache_paths(self, model_hash: str) -> Tuple[Path, Path, Path]:
         """Get paths for cached files."""
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+        except (PermissionError, OSError) as e:
+            logger.warning("Failed to create cache directory %s: %s", self.cache_dir, e)
+            # Fall back to temp directory
+            import tempfile
+            self.cache_dir = Path(tempfile.gettempdir()) / 'latent_lens'
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
         return (
             self.cache_dir / f"vocab_umap_{model_hash}.joblib",
             self.cache_dir / f"vocab_scaler_{model_hash}.joblib",
@@ -149,6 +166,7 @@ class VocabularyUMAPService:
         # Create cache
         self._cache = VocabularyCache(
             model_hash=model_hash,
+            model_name=model_name,
             token_ids=token_ids,
             token_texts=token_texts,
             positions_3d=positions_3d,
@@ -156,22 +174,27 @@ class VocabularyUMAPService:
         self._model_hash = model_hash
         
         # Save to disk
-        self._save_cache(model_hash)
+        self._save_cache(model_hash, model_name)
         
         return self._cache
     
-    def _save_cache(self, model_hash: str) -> None:
+    def _save_cache(self, model_hash: str, model_name: str) -> None:
         """Save fitted model and positions to disk."""
         umap_path, scaler_path, positions_path = self._get_cache_paths(model_hash)
         
-        joblib.dump(self._reducer, umap_path)
-        joblib.dump(self._scaler, scaler_path)
-        np.savez_compressed(
-            positions_path,
-            positions_3d=self._cache.positions_3d,
-            token_ids=np.array(self._cache.token_ids),
-            token_texts=np.array(self._cache.token_texts, dtype=object),
-        )
+        try:
+            joblib.dump(self._reducer, umap_path)
+            joblib.dump(self._scaler, scaler_path)
+            np.savez_compressed(
+                positions_path,
+                positions_3d=self._cache.positions_3d,
+                token_ids=np.array(self._cache.token_ids),
+                token_texts=np.array(self._cache.token_texts, dtype=object),
+                model_name=np.array([model_name]),  # Store model name
+            )
+        except (PermissionError, OSError) as e:
+            logger.error("Failed to save vocabulary UMAP cache: %s", e)
+            raise
         
         logger.info("Vocabulary UMAP cache saved to %s", self.cache_dir)
     
@@ -205,8 +228,11 @@ class VocabularyUMAPService:
             self._scaler = joblib.load(scaler_path)
             
             data = np.load(positions_path, allow_pickle=True)
+            # Get model_name from cache if available, otherwise use the hash
+            cached_model_name = data["model_name"][0] if "model_name" in data else model_name
             self._cache = VocabularyCache(
                 model_hash=model_hash,
+                model_name=cached_model_name,
                 token_ids=data["token_ids"].tolist(),
                 token_texts=data["token_texts"].tolist(),
                 positions_3d=data["positions_3d"],
@@ -266,15 +292,19 @@ class VocabularyUMAPService:
             return None
 
 
-# Global singleton instance
+# Global singleton instance with thread-safe initialization
 _vocabulary_umap_service: Optional[VocabularyUMAPService] = None
+_vocabulary_umap_lock = threading.Lock()
 
 
 def get_vocabulary_umap_service() -> VocabularyUMAPService:
-    """Get the global vocabulary UMAP service instance."""
+    """Get the global vocabulary UMAP service instance (thread-safe)."""
     global _vocabulary_umap_service
     if _vocabulary_umap_service is None:
-        _vocabulary_umap_service = VocabularyUMAPService()
+        with _vocabulary_umap_lock:
+            # Double-check after acquiring lock
+            if _vocabulary_umap_service is None:
+                _vocabulary_umap_service = VocabularyUMAPService()
     return _vocabulary_umap_service
 
 

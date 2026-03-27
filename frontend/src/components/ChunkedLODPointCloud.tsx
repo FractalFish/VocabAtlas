@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 
@@ -146,6 +146,13 @@ function ChunkLOD({
     return geo
   }, [chunk])
   
+  // Dispose geometry on unmount to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      geometry.dispose()
+    }
+  }, [geometry])
+  
   // High detail: instanced spheres (only for small chunks nearby)
   if (lodLevel === 0 && chunk.count < 1000) {
     return <HighDetailChunk chunk={chunk} />
@@ -174,7 +181,8 @@ function HighDetailChunk({ chunk }: { chunk: Chunk }) {
   const tempObject = useMemo(() => new THREE.Object3D(), [])
   const tempColor = useMemo(() => new THREE.Color(), [])
   
-  useMemo(() => {
+  // Use useEffect for side effects (updating instance matrices)
+  useEffect(() => {
     if (!meshRef.current) return
     for (let i = 0; i < chunk.count; i++) {
       tempObject.position.set(

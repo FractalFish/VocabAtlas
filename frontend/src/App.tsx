@@ -30,9 +30,11 @@ function App() {
     api.health().then(setHealth).catch(console.error)
   }, [])
 
-  // Load vocabulary positions on startup (if model is ready)
+  // Load vocabulary positions on startup (triggers model load if needed)
   useEffect(() => {
-    if (!health?.model_loaded) return
+    // Only require health check to pass, not model_loaded
+    // The vocabulary endpoint will load the model if needed
+    if (!health) return
     
     const loadVocabularyOnStartup = async () => {
       setVocabularyLoading(true)
@@ -54,7 +56,7 @@ function App() {
     }
     
     loadVocabularyOnStartup()
-  }, [health?.model_loaded, modelProvider, setVocabularyPositions, setVocabularyLoading, setVocabularyError])
+  }, [health, modelProvider, setVocabularyPositions, setVocabularyLoading, setVocabularyError])
 
   const handleGenerate = async (prompt: string) => {
     setLoading(true)

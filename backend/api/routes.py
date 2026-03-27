@@ -297,7 +297,7 @@ async def get_vocabulary_status():
     
     return VocabularyPositionsStatus(
         is_fitted=True,
-        model_name=cache.model_hash,  # We only have hash, not original name
+        model_name=cache.model_name,  # Return actual model name from cache
         vocab_size=len(cache.token_ids),
         cache_path=str(service.cache_dir),
     )
@@ -416,7 +416,7 @@ def _compute_trajectory_positions(
             embeddings.append(step.embedding)
             embedding_indices.append(i)
     
-    if len(embeddings) < 1:
+    if len(embeddings) == 0:
         logger.warning("No embeddings for trajectory positions")
         return [None] * len(steps)
     
@@ -480,7 +480,7 @@ async def generate_trajectory_stream(
     try:
         # Generate full trajectory (provider.generate is synchronous)
         # Run in thread pool to avoid blocking
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         steps = await loop.run_in_executor(
             None,
             lambda: provider.generate(
