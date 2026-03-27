@@ -4,9 +4,74 @@ import { useStore } from '../hooks/useStore'
 import { useMemo, useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { LODPointCloud } from './LODPointCloud'
+import { ChunkedLODPointCloud } from './ChunkedLODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+
+// Vocabulary point cloud as semantic landscape background
+// Uses spatial chunking for efficient LOD with 50K+ tokens
+function VocabularyCloud() {
+  const { vocabularyPositions, vocabularyLoading } = useStore()
+  
+  const { positions, colors } = useMemo(() => {
+    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
+      return { positions: new Float32Array(0), colors: new Float32Array(0) }
+    }
+    
+    const tokens = vocabularyPositions.tokens
+    const pos = new Float32Array(tokens.length * 3)
+    const col = new Float32Array(tokens.length * 3)
+    
+    // Use a subtle blue-gray color for vocabulary background
+    const baseColor = new THREE.Color('#4a5568')
+    
+    tokens.forEach((token, idx) => {
+      pos[idx * 3] = token.position[0]
+      pos[idx * 3 + 1] = token.position[1]
+      pos[idx * 3 + 2] = token.position[2]
+      
+      // Slight color variation based on position for visual interest
+      const variation = (Math.sin(token.id * 0.01) + 1) * 0.1
+      col[idx * 3] = baseColor.r + variation
+      col[idx * 3 + 1] = baseColor.g + variation * 0.5
+      col[idx * 3 + 2] = baseColor.b + variation * 0.2
+    })
+    
+    return { positions: pos, colors: col }
+  }, [vocabularyPositions])
+  
+  if (vocabularyLoading) {
+    return (
+      <Html center>
+        <div style={{ color: '#888', textAlign: 'center' }}>
+          <p>Loading vocabulary space...</p>
+          <p style={{ fontSize: '0.8em' }}>This may take a few minutes on first load</p>
+        </div>
+      </Html>
+    )
+  }
+  
+  if (!vocabularyPositions || positions.length === 0) {
+    return null
+  }
+  
+  return (
+    <ChunkedLODPointCloud
+      positions={positions}
+      colors={colors}
+      count={vocabularyPositions.tokens.length}
+      chunkSize={500}  // ~100 chunks for 50K tokens
+      lodDistances={[10, 25, 50]}  // Tune based on your scene scale
+      onPointClick={(index) => {
+        const token = vocabularyPositions.tokens[index]
+        if (token) {
+          console.log('Vocabulary token clicked:', token.text, token.position)
+        }
+      }}
+    />
+  )
+}
 
 function DataPoints() {
   const { embeddings, clusters, selectedEmbedding, setSelectedEmbedding, trajectory } = useStore()
@@ -251,6 +316,7 @@ export default function LatentSpaceViewer() {
           <OrbitControls ref={controlsRef} enableDamping />
           <CameraController controlsRef={controlsRef} />
           <Axes />
+          <VocabularyCloud />
           <DataPoints />
           <gridHelper args={[10, 10, '#333', '#222']} position={[0, -0.01, 0]} />
         </PerformanceMonitor>

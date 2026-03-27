@@ -139,3 +139,46 @@ class EvaluationResponse(BaseModel):
     """Response model for clustering quality metrics."""
     nmi: float  # Normalized Mutual Information [0, 1]
     ari: float  # Adjusted Rand Index [-1, 1]
+
+
+# ==================== Vocabulary UMAP Models ====================
+
+class VocabularyToken(BaseModel):
+    """Single token with its 3D position in vocabulary space."""
+    id: int = Field(..., description="Token ID in vocabulary")
+    text: str = Field(..., description="Token text representation")
+    position: list[float] = Field(..., description="3D position [x, y, z]")
+
+
+class VocabularyPositionsResponse(BaseModel):
+    """Response containing all vocabulary token positions.
+    
+    Used for rendering the vocabulary point cloud as a semantic landscape.
+    Tokens at similar positions have similar embeddings.
+    """
+    model_name: str = Field(..., description="Model identifier")
+    vocab_size: int = Field(..., description="Total vocabulary size")
+    tokens: list[VocabularyToken] = Field(..., description="All tokens with 3D positions")
+    is_cached: bool = Field(..., description="Whether positions were loaded from cache")
+    
+    class Config:
+        # Allow large response
+        json_schema_extra = {
+            "example": {
+                "model_name": "gpt2",
+                "vocab_size": 50257,
+                "tokens": [
+                    {"id": 0, "text": "!", "position": [1.2, -0.5, 2.3]},
+                    {"id": 1, "text": "\"", "position": [1.1, -0.4, 2.1]},
+                ],
+                "is_cached": True
+            }
+        }
+
+
+class VocabularyPositionsStatus(BaseModel):
+    """Status of vocabulary UMAP fitting."""
+    is_fitted: bool = Field(..., description="Whether vocabulary UMAP is fitted")
+    model_name: Optional[str] = Field(default=None, description="Model name if fitted")
+    vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if fitted")
+    cache_path: Optional[str] = Field(default=None, description="Cache file path")

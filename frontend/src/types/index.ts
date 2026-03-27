@@ -63,3 +63,24 @@ export interface TrajectoryState {
   prompt: string
 }
 
+// Vocabulary UMAP types (ADR-008)
+export interface VocabularyToken {
+  id: number
+  text: string
+  position: [number, number, number]
+}
+
+export interface VocabularyPositions {
+  modelName: string
+  vocabSize: number
+  tokens: VocabularyToken[]
+  isCached: boolean
+}
+
+export interface VocabularyStatus {
+  isFitted: boolean
+  modelName: string | null
+  vocabSize: number | null
+  cachePath: string | null
+}
+

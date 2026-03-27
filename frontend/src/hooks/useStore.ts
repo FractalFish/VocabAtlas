@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep } from '../types'
+import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions } from '../types'
 
 interface AppState {
   embeddings: Embedding[]
@@ -9,6 +9,9 @@ interface AppState {
   lodConfig: LODConfig | null
   cameraDistance: number
   trajectory: TrajectoryState
+  vocabularyPositions: VocabularyPositions | null
+  vocabularyLoading: boolean
+  vocabularyError: string | null
   
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
@@ -24,6 +27,11 @@ interface AppState {
   addTrajectoryStep: (step: TrajectoryStep) => void
   clearTrajectory: () => void
   setGenerating: (isGenerating: boolean) => void
+  
+  // Vocabulary UMAP actions
+  setVocabularyPositions: (positions: VocabularyPositions | null) => void
+  setVocabularyLoading: (loading: boolean) => void
+  setVocabularyError: (error: string | null) => void
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -39,6 +47,9 @@ export const useStore = create<AppState>((set) => ({
     currentStep: -1,
     prompt: '',
   },
+  vocabularyPositions: null,
+  vocabularyLoading: false,
+  vocabularyError: null,
   
   setEmbeddings: (embeddings) => set((state) => ({
     embeddings: typeof embeddings === 'function' ? embeddings(state.embeddings) : embeddings
@@ -82,5 +93,10 @@ export const useStore = create<AppState>((set) => ({
 
   setGenerating: (isGenerating) => set((state) => ({
     trajectory: { ...state.trajectory, isGenerating }
-  }))
+  })),
+
+  // Vocabulary UMAP actions
+  setVocabularyPositions: (vocabularyPositions) => set({ vocabularyPositions }),
+  setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
+  setVocabularyError: (vocabularyError) => set({ vocabularyError }),
 }))

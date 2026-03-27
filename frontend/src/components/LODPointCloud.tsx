@@ -44,7 +44,7 @@ function HighDetailPoints({ positions, colors, count, onClick }: { positions: Fl
       onPointerOver={() => document.body.style.cursor = 'pointer'}
       onPointerOut={() => document.body.style.cursor = 'auto'}
     >
-      <sphereGeometry args={[0.08, 16, 16]} />
+      <sphereGeometry args={[0.08, 8, 8]} />
       <meshStandardMaterial vertexColors />
     </instancedMesh>
   )

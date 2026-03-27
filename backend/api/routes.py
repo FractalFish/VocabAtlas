@@ -8,12 +8,14 @@ from api.models import (
     LODConfig,
     GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
     EvaluationRequest, EvaluationResponse,
+    VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
 )
 from services.model_provider import ModelProvider
 from services.providers.registry import get_provider
 from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
 from services.evaluation import evaluate_clustering
+from services.vocabulary_umap import get_vocabulary_umap_service, VocabularyUMAPService
 import os
 import logging
 import json
@@ -272,6 +274,119 @@ async def get_lod_config():
     return LODConfig()
 
 
+# ==================== Vocabulary UMAP (ADR-008) ====================
+
+@router.get("/vocabulary/status", response_model=VocabularyPositionsStatus)
+async def get_vocabulary_status():
+    """Check if vocabulary UMAP is fitted and cached.
+    
+    Returns the current status of vocabulary UMAP fitting.
+    Use this to determine if /vocabulary/positions will return cached data
+    or require fitting (which can take several minutes for large vocabularies).
+    """
+    service = get_vocabulary_umap_service()
+    cache = service.get_positions()
+    
+    if cache is None:
+        return VocabularyPositionsStatus(
+            is_fitted=False,
+            model_name=None,
+            vocab_size=None,
+            cache_path=None,
+        )
+    
+    return VocabularyPositionsStatus(
+        is_fitted=True,
+        model_name=cache.model_hash,  # We only have hash, not original name
+        vocab_size=len(cache.token_ids),
+        cache_path=str(service.cache_dir),
+    )
+
+
+@router.get("/vocabulary/positions", response_model=VocabularyPositionsResponse)
+async def get_vocabulary_positions(
+    provider_name: Optional[str] = None,
+    force_refit: bool = False,
+):
+    """Get 3D positions for all vocabulary tokens.
+    
+    Returns pre-computed UMAP positions for the full vocabulary.
+    If not cached, will fit UMAP on demand (can take 1-5 minutes for 50K tokens).
+    
+    The vocabulary positions create a consistent coordinate space where:
+    - Similar tokens cluster together
+    - Positions are stable across generations
+    - Trajectory tokens map to their vocabulary positions
+    
+    Args:
+        provider_name: Model provider to use (default: huggingface)
+        force_refit: Force re-fitting even if cached (for debugging)
+    
+    Returns:
+        VocabularyPositionsResponse with all token positions
+    """
+    try:
+        # Get the model provider
+        prov_name = provider_name or "huggingface"
+        provider = get_model(prov_name)
+        
+        model_name = provider.model_name
+        vocab_size = provider.vocab_size
+        
+        service = get_vocabulary_umap_service()
+        
+        # Try to load from cache first
+        is_cached = False
+        if not force_refit:
+            cache = service.load(model_name, vocab_size)
+            if cache is not None:
+                is_cached = True
+        else:
+            cache = None
+        
+        # Fit if not cached
+        if cache is None:
+            logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", model_name, vocab_size)
+            
+            # Get all vocabulary embeddings from provider
+            loop = asyncio.get_event_loop()
+            vocab_embeddings = await loop.run_in_executor(
+                None,
+                provider.get_vocab_embeddings
+            )
+            
+            # Fit UMAP (this can take a while)
+            cache = await loop.run_in_executor(
+                None,
+                lambda: service.fit(vocab_embeddings, model_name)
+            )
+            is_cached = False  # Just fitted, not from cache
+        
+        # Build response
+        tokens = [
+            VocabularyToken(
+                id=cache.token_ids[i],
+                text=cache.token_texts[i],
+                position=cache.positions_3d[i].tolist(),
+            )
+            for i in range(len(cache.token_ids))
+        ]
+        
+        return VocabularyPositionsResponse(
+            model_name=model_name,
+            vocab_size=len(tokens),
+            tokens=tokens,
+            is_cached=is_cached,
+        )
+        
+    except RuntimeError as e:
+        logger.exception("Failed to get vocabulary positions")
+        raise HTTPException(status_code=503, detail=f"Model not available: {str(e)}")
+    except Exception as e:
+        logger.exception("Failed to get vocabulary positions")
+        raise HTTPException(status_code=500, detail=f"Failed to get vocabulary positions: {str(e)}")
+
+
 # ==================== Generation Trajectory ====================
 
 def _compute_trajectory_positions(
@@ -279,12 +394,15 @@ def _compute_trajectory_positions(
     n_neighbors: int = 5,
     min_dist: float = 0.1,
 ) -> list[list[float] | None]:
-    """Compute 3D positions for trajectory steps using UMAP (or PCA for <5 embeddings).
+    """Compute 3D positions for trajectory steps.
+    
+    Uses vocabulary UMAP transform() if available for consistent coordinates.
+    Falls back to per-trajectory fit_transform() if vocabulary UMAP not fitted.
     
     Args:
         steps: List of GenerationStep objects with embeddings
-        n_neighbors: UMAP n_neighbors (lower for small datasets)
-        min_dist: UMAP min_dist parameter
+        n_neighbors: UMAP n_neighbors (used only for fallback)
+        min_dist: UMAP min_dist parameter (used only for fallback)
         
     Returns:
         List of [x, y, z] positions, or None for steps without embeddings
@@ -298,7 +416,28 @@ def _compute_trajectory_positions(
             embeddings.append(step.embedding)
             embedding_indices.append(i)
     
-    # Need at least 2 points for UMAP, and n_neighbors must be < n_samples
+    if len(embeddings) < 1:
+        logger.warning("No embeddings for trajectory positions")
+        return [None] * len(steps)
+    
+    # Try to use vocabulary UMAP for consistent coordinate space
+    vocab_service = get_vocabulary_umap_service()
+    if vocab_service.get_positions() is not None:
+        try:
+            logger.debug("Using vocabulary UMAP transform for %d trajectory embeddings", len(embeddings))
+            positions_3d = vocab_service.transform(embeddings)
+            
+            # Map positions back to steps
+            result: list[list[float] | None] = [None] * len(steps)
+            for idx, pos in zip(embedding_indices, positions_3d):
+                result[idx] = pos.tolist()
+            
+            return result
+        except Exception as e:
+            logger.warning("Vocabulary UMAP transform failed: %s, falling back to fit_transform", e)
+    
+    # Fallback: fit_transform for this trajectory only (old behavior)
+    # Need at least 2 points for UMAP
     if len(embeddings) < 2:
         logger.warning("Not enough embeddings for UMAP (%d), returning None positions", len(embeddings))
         return [None] * len(steps)

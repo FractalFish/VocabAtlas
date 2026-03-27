@@ -18,6 +18,9 @@ function App() {
     startGeneration,
     addTrajectoryStep,
     setGenerating,
+    setVocabularyPositions,
+    setVocabularyLoading,
+    setVocabularyError,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
@@ -26,6 +29,32 @@ function App() {
   useEffect(() => {
     api.health().then(setHealth).catch(console.error)
   }, [])
+
+  // Load vocabulary positions on startup (if model is ready)
+  useEffect(() => {
+    if (!health?.model_loaded) return
+    
+    const loadVocabularyOnStartup = async () => {
+      setVocabularyLoading(true)
+      setVocabularyError(null)
+      try {
+        const positions = await api.getVocabularyPositions(modelProvider)
+        setVocabularyPositions(positions)
+        toast.success(
+          `Loaded ${positions.vocabSize.toLocaleString()} vocabulary tokens${positions.isCached ? ' (cached)' : ''}`,
+          { id: 'vocabulary' }
+        )
+      } catch (error) {
+        console.error('Failed to load vocabulary positions:', error)
+        setVocabularyError(error instanceof Error ? error.message : 'Failed to load vocabulary')
+        // Don't show error toast - vocabulary is optional background feature
+      } finally {
+        setVocabularyLoading(false)
+      }
+    }
+    
+    loadVocabularyOnStartup()
+  }, [health?.model_loaded, modelProvider, setVocabularyPositions, setVocabularyLoading, setVocabularyError])
 
   const handleGenerate = async (prompt: string) => {
     setLoading(true)

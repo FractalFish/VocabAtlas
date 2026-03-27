@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
@@ -146,5 +146,39 @@ export const api = {
   getLODConfig: async (): Promise<LODConfig> => {
     const { data } = await client.get<LODConfig>('/lod/config')
     return data
-  }
+  },
+
+  // Vocabulary UMAP endpoints (ADR-008)
+  getVocabularyStatus: async (): Promise<VocabularyStatus> => {
+    const { data } = await client.get('/vocabulary/status')
+    return {
+      isFitted: data.is_fitted,
+      modelName: data.model_name,
+      vocabSize: data.vocab_size,
+      cachePath: data.cache_path,
+    }
+  },
+
+  getVocabularyPositions: async (provider?: string, forceRefit?: boolean): Promise<VocabularyPositions> => {
+    const params: Record<string, string> = {}
+    if (provider) params.provider_name = provider
+    if (forceRefit) params.force_refit = 'true'
+    
+    // This can take a while for first fit, increase timeout
+    const { data } = await client.get('/vocabulary/positions', { 
+      params,
+      timeout: 300000, // 5 minutes for UMAP fitting
+    })
+    
+    return {
+      modelName: data.model_name,
+      vocabSize: data.vocab_size,
+      tokens: data.tokens.map((t: { id: number; text: string; position: number[] }) => ({
+        id: t.id,
+        text: t.text,
+        position: t.position as [number, number, number],
+      })),
+      isCached: data.is_cached,
+    }
+  },
 }
