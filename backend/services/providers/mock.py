@@ -15,6 +15,8 @@ class MockProvider(ModelProvider):
     Thread-safe: Each method uses its own Random instance seeded deterministically.
     """
 
+    DEFAULT_MODEL = ""  # No model needed
+
     def __init__(
         self,
         embedding_dim: int = 768,

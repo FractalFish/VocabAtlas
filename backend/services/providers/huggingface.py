@@ -48,6 +48,8 @@ def _import_transformers():
 class HuggingFaceProvider(ModelProvider):
     """Model provider using Hugging Face Transformers."""
 
+    DEFAULT_MODEL = "gpt2"
+
     def __init__(
         self,
         model_path: str = "gpt2",

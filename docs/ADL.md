@@ -156,3 +156,40 @@ Implement a 4-level LOD system using `@react-three/drei`'s `<Detailed>` componen
 - **Positive:** Uses battle-tested drei component
 - **Negative:** Additional complexity in point cloud component
 - **Negative:** Memory overhead for multiple geometry variants
+
+---
+
+## ADR-008: Pre-fitted Vocabulary UMAP for Consistent Coordinate Space
+
+**Date:** 2026-03-26
+**Status:** Proposed
+
+### Context
+Currently, UMAP is re-fit per generation on just the generated tokens (~30 tokens). This means:
+- The same token lands at different 3D coordinates across sessions
+- Trajectories cannot be meaningfully compared across generations
+- No persistent "semantic landscape" exists
+
+The LOD architecture (ADR-007) was designed to handle 50,000+ points efficiently, anticipating a full vocabulary visualization.
+
+### Decision
+Pre-fit UMAP on the full GPT-2 vocabulary (50,257 tokens) once, then use `transform()` for new tokens:
+
+1. **Fit phase (once):** `umap.fit(all_vocab_embeddings)` → cache to disk
+2. **Transform phase (per generation):** `umap.transform(trajectory_embeddings)`
+
+The fitted UMAP model will be cached using joblib and invalidated when the model changes.
+
+### Consequences
+- **Positive:** Consistent coordinate space across all generations
+- **Positive:** Enables trajectory comparison across different prompts
+- **Positive:** Vocabulary cloud provides semantic context (similar tokens cluster)
+- **Positive:** Enables decision branching visualization (alternatives have stable positions)
+- **Negative:** Initial fit is slow (~1-5 minutes for 50K points)
+- **Negative:** ~600KB payload for vocabulary positions to frontend
+- **Negative:** Cache invalidation complexity when switching models
+
+### Alternatives Considered
+1. **Keep per-generation fit:** Simpler, but loses cross-session comparability
+2. **Fit on sample (10K tokens):** Faster, but incomplete coverage
+3. **Use PCA instead of UMAP:** Faster, but worse structure preservation

@@ -8,12 +8,14 @@ from api.models import (
     LODConfig,
     GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
     EvaluationRequest, EvaluationResponse,
+    VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
 )
 from services.model_provider import ModelProvider
 from services.providers.registry import get_provider
 from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
 from services.evaluation import evaluate_clustering
+from services.vocabulary_umap import get_vocabulary_umap_service, VocabularyUMAPService
 import os
 import logging
 import json
@@ -30,9 +32,9 @@ _model_registry: dict[str, ModelProvider] = {}
 _registry_lock = threading.Lock()
 
 # Default model path from environment or placeholder
-# sentence-transformers uses model names like "sentence-transformers/all-MiniLM-L6-v2"
-# HuggingFace uses model names like "gpt2", llama-cpp uses local .bin files
-DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "sentence-transformers/all-MiniLM-L6-v2")
+# Each provider has its own DEFAULT_MODEL class attribute
+# Environment variable MODEL_PATH overrides provider defaults
+DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
 DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "sentence-transformers")
 
 
@@ -41,6 +43,10 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
     
     Default is 'sentence-transformers' for lightweight semantic embeddings.
     Set MODEL_PROVIDER env var to override, or use 'mock' for testing.
+    
+    Model resolution order:
+    1. MODEL_PATH environment variable (if set)
+    2. Provider's DEFAULT_MODEL class attribute
     
     Thread-safe: Uses _registry_lock to protect registry access.
     """
@@ -53,19 +59,16 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
             provider = get_provider(provider_name)
             # Try to load the model (except for mock which doesn't need it)
             if provider_name != "mock":
+                # Use env var if set, otherwise use provider's default model
+                model_path = DEFAULT_MODEL_PATH or provider.get_default_model()
+                if not model_path:
+                    raise RuntimeError(
+                        f"No model path configured for provider '{provider_name}'. "
+                        f"Set MODEL_PATH environment variable or use a provider with a default model."
+                    )
                 try:
-                    # Select default path based on provider
-                    if provider_name == DEFAULT_PROVIDER:
-                        model_path = DEFAULT_MODEL_PATH
-                    elif provider_name == "huggingface":
-                        model_path = "gpt2"
-                    elif provider_name == "llama-cpp":
-                        model_path = "models/llama-2-7b.Q4_K_M.gguf"
-                    else:
-                        model_path = DEFAULT_MODEL_PATH
-                        
                     provider.load_model(model_path)
-                    logger.info("Successfully loaded model for provider: %s", provider_name)
+                    logger.info("Successfully loaded model '%s' for provider: %s", model_path, provider_name)
                 except Exception as e:
                     logger.exception("Failed to load model for %s", provider_name)
                     # Don't register failed providers
@@ -228,15 +231,15 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: Optional
     try:
         provider = get_provider(provider_name)
         
+        # Use env var if set, otherwise use provider's default model
         if not model_path:
-            if provider_name == DEFAULT_PROVIDER:
-                model_path = DEFAULT_MODEL_PATH
-            elif provider_name == "huggingface":
-                model_path = "gpt2"
-            elif provider_name == "llama-cpp":
-                model_path = "models/llama-2-7b.Q4_K_M.gguf"
-            else:
-                model_path = DEFAULT_MODEL_PATH
+            model_path = DEFAULT_MODEL_PATH or provider.get_default_model()
+        
+        if not model_path:
+            raise ValueError(
+                f"No model path provided and provider '{provider_name}' has no default model. "
+                f"Set MODEL_PATH environment variable or provide model_path parameter."
+            )
                 
         provider.load_model(model_path)
         with _registry_lock:
@@ -271,6 +274,119 @@ async def get_lod_config():
     return LODConfig()
 
 
+# ==================== Vocabulary UMAP (ADR-008) ====================
+
+@router.get("/vocabulary/status", response_model=VocabularyPositionsStatus)
+async def get_vocabulary_status():
+    """Check if vocabulary UMAP is fitted and cached.
+    
+    Returns the current status of vocabulary UMAP fitting.
+    Use this to determine if /vocabulary/positions will return cached data
+    or require fitting (which can take several minutes for large vocabularies).
+    """
+    service = get_vocabulary_umap_service()
+    cache = service.get_positions()
+    
+    if cache is None:
+        return VocabularyPositionsStatus(
+            is_fitted=False,
+            model_name=None,
+            vocab_size=None,
+            cache_path=None,
+        )
+    
+    return VocabularyPositionsStatus(
+        is_fitted=True,
+        model_name=cache.model_name,  # Return actual model name from cache
+        vocab_size=len(cache.token_ids),
+        cache_path=str(service.cache_dir),
+    )
+
+
+@router.get("/vocabulary/positions", response_model=VocabularyPositionsResponse)
+async def get_vocabulary_positions(
+    provider_name: Optional[str] = None,
+    force_refit: bool = False,
+):
+    """Get 3D positions for all vocabulary tokens.
+    
+    Returns pre-computed UMAP positions for the full vocabulary.
+    If not cached, will fit UMAP on demand (can take 1-5 minutes for 50K tokens).
+    
+    The vocabulary positions create a consistent coordinate space where:
+    - Similar tokens cluster together
+    - Positions are stable across generations
+    - Trajectory tokens map to their vocabulary positions
+    
+    Args:
+        provider_name: Model provider to use (default: huggingface)
+        force_refit: Force re-fitting even if cached (for debugging)
+    
+    Returns:
+        VocabularyPositionsResponse with all token positions
+    """
+    try:
+        # Get the model provider
+        prov_name = provider_name or "huggingface"
+        provider = get_model(prov_name)
+        
+        model_name = provider.model_name
+        vocab_size = provider.vocab_size
+        
+        service = get_vocabulary_umap_service()
+        
+        # Try to load from cache first
+        is_cached = False
+        if not force_refit:
+            cache = service.load(model_name, vocab_size)
+            if cache is not None:
+                is_cached = True
+        else:
+            cache = None
+        
+        # Fit if not cached
+        if cache is None:
+            logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", model_name, vocab_size)
+            
+            # Get all vocabulary embeddings from provider
+            loop = asyncio.get_event_loop()
+            vocab_embeddings = await loop.run_in_executor(
+                None,
+                provider.get_vocab_embeddings
+            )
+            
+            # Fit UMAP (this can take a while)
+            cache = await loop.run_in_executor(
+                None,
+                lambda: service.fit(vocab_embeddings, model_name)
+            )
+            is_cached = False  # Just fitted, not from cache
+        
+        # Build response
+        tokens = [
+            VocabularyToken(
+                id=cache.token_ids[i],
+                text=cache.token_texts[i],
+                position=cache.positions_3d[i].tolist(),
+            )
+            for i in range(len(cache.token_ids))
+        ]
+        
+        return VocabularyPositionsResponse(
+            model_name=model_name,
+            vocab_size=len(tokens),
+            tokens=tokens,
+            is_cached=is_cached,
+        )
+        
+    except RuntimeError as e:
+        logger.exception("Failed to get vocabulary positions")
+        raise HTTPException(status_code=503, detail=f"Model not available: {str(e)}")
+    except Exception as e:
+        logger.exception("Failed to get vocabulary positions")
+        raise HTTPException(status_code=500, detail=f"Failed to get vocabulary positions: {str(e)}")
+
+
 # ==================== Generation Trajectory ====================
 
 def _compute_trajectory_positions(
@@ -278,12 +394,15 @@ def _compute_trajectory_positions(
     n_neighbors: int = 5,
     min_dist: float = 0.1,
 ) -> list[list[float] | None]:
-    """Compute 3D positions for trajectory steps using UMAP (or PCA for <5 embeddings).
+    """Compute 3D positions for trajectory steps.
+    
+    Uses vocabulary UMAP transform() if available for consistent coordinates.
+    Falls back to per-trajectory fit_transform() if vocabulary UMAP not fitted.
     
     Args:
         steps: List of GenerationStep objects with embeddings
-        n_neighbors: UMAP n_neighbors (lower for small datasets)
-        min_dist: UMAP min_dist parameter
+        n_neighbors: UMAP n_neighbors (used only for fallback)
+        min_dist: UMAP min_dist parameter (used only for fallback)
         
     Returns:
         List of [x, y, z] positions, or None for steps without embeddings
@@ -297,7 +416,28 @@ def _compute_trajectory_positions(
             embeddings.append(step.embedding)
             embedding_indices.append(i)
     
-    # Need at least 2 points for UMAP, and n_neighbors must be < n_samples
+    if len(embeddings) == 0:
+        logger.warning("No embeddings for trajectory positions")
+        return [None] * len(steps)
+    
+    # Try to use vocabulary UMAP for consistent coordinate space
+    vocab_service = get_vocabulary_umap_service()
+    if vocab_service.get_positions() is not None:
+        try:
+            logger.debug("Using vocabulary UMAP transform for %d trajectory embeddings", len(embeddings))
+            positions_3d = vocab_service.transform(embeddings)
+            
+            # Map positions back to steps
+            result: list[list[float] | None] = [None] * len(steps)
+            for idx, pos in zip(embedding_indices, positions_3d):
+                result[idx] = pos.tolist()
+            
+            return result
+        except Exception as e:
+            logger.warning("Vocabulary UMAP transform failed: %s, falling back to fit_transform", e)
+    
+    # Fallback: fit_transform for this trajectory only (old behavior)
+    # Need at least 2 points for UMAP
     if len(embeddings) < 2:
         logger.warning("Not enough embeddings for UMAP (%d), returning None positions", len(embeddings))
         return [None] * len(steps)
@@ -340,7 +480,7 @@ async def generate_trajectory_stream(
     try:
         # Generate full trajectory (provider.generate is synchronous)
         # Run in thread pool to avoid blocking
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         steps = await loop.run_in_executor(
             None,
             lambda: provider.generate(

@@ -21,6 +21,8 @@ def _import_sentence_transformers():
 class SentenceTransformerProvider(ModelProvider):
     """Model provider using Sentence Transformers for efficient embeddings."""
 
+    DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+
     def __init__(
         self,
         model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
