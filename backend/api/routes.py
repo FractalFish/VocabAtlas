@@ -359,7 +359,7 @@ async def get_vocabulary_positions(
             loop = asyncio.get_event_loop()
             vocab_embeddings = await loop.run_in_executor(
                 None,
-                provider.get_vocab_embeddings
+                lambda: provider.get_vocab_embeddings()
             )
             
             # Fit UMAP (this can take a while)
