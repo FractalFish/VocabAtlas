@@ -90,7 +90,7 @@ export default function ControlPanel({
         {/* Preset Examples */}
         <div className="preset-buttons" role="group" aria-label="Preset text examples">
           <span className="preset-label">Try:</span>
-          {PRESET_PROMPTS.slice(0, 4).map((preset, idx) => (
+          {PRESET_PROMPTS.slice(0, 4).map((preset) => (
             <button 
               key={`preset-${preset.slice(0, 10)}`}
               type="button"

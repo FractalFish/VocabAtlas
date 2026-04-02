@@ -299,6 +299,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
       
       controls.update()
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- trajectory object reference changes too frequently, only re-run on specific properties
   }, [focusTarget, camera, controlsRef, trajectory.steps.length, trajectory.isGenerating])
   
   return null
