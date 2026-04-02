@@ -59,8 +59,12 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
             provider = get_provider(provider_name)
             # Try to load the model (except for mock which doesn't need it)
             if provider_name != "mock":
-                # Use env var if set, otherwise use provider's default model
-                model_path = DEFAULT_MODEL_PATH or provider.get_default_model()
+                # Use env var if set for default provider, otherwise use provider's default model
+                if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
+                    model_path = DEFAULT_MODEL_PATH
+                else:
+                    model_path = provider.get_default_model()
+                    
                 if not model_path:
                     raise RuntimeError(
                         f"No model path configured for provider '{provider_name}'. "
@@ -231,9 +235,12 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: Optional
     try:
         provider = get_provider(provider_name)
         
-        # Use env var if set, otherwise use provider's default model
+        # Use env var if set for default provider, otherwise use provider's default model
         if not model_path:
-            model_path = DEFAULT_MODEL_PATH or provider.get_default_model()
+            if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
+                model_path = DEFAULT_MODEL_PATH
+            else:
+                model_path = provider.get_default_model()
         
         if not model_path:
             raise ValueError(
