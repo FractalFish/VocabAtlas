@@ -173,7 +173,7 @@ export const api = {
     // This can take a while for first fit, increase timeout
     const { data } = await client.get('/vocabulary/positions', { 
       params,
-      timeout: 300000, // 5 minutes for UMAP fitting
+      timeout: 0, // No timeout for UMAP fitting
     })
     
     return {

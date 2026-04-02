@@ -5,11 +5,13 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
-    host: process.env.VITE_DOCKER === 'true' ? true : 'localhost', // Use all interfaces in Docker, localhost otherwise
+    // In Docker, use all interfaces; otherwise localhost only
+    host: process.env.VITE_DOCKER === 'true' || process.env.VITE_API_URL ? true : 'localhost',
     port: 5173,
     proxy: {
       '/api': {
-        target: process.env.VITE_API_URL || 'http://localhost:8000', // Default to local backend; override via VITE_API_URL for Docker
+        // Use VITE_API_URL in Docker, localhost for local dev
+        target: process.env.VITE_API_URL || 'http://localhost:8000',
         changeOrigin: true,
       },
     },
