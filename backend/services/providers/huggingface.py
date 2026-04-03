@@ -9,8 +9,8 @@ from typing import List, Dict, Optional, TYPE_CHECKING
 
 # Lazy imports - only import when actually needed
 if TYPE_CHECKING:
-    import torch
-    from transformers import (
+    import torch  # type: ignore[reportMissingImports]
+    from transformers import (  # type: ignore[reportMissingImports]
         AutoModelForCausalLM,
         AutoTokenizer,
         PreTrainedModel,
@@ -23,7 +23,7 @@ from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 def _import_torch():
     """Lazy import of torch."""
     try:
-        import torch
+        import torch  # type: ignore[reportMissingImports]
         return torch
     except ImportError:
         raise ImportError(
@@ -34,7 +34,7 @@ def _import_torch():
 def _import_transformers():
     """Lazy import of transformers."""
     try:
-        from transformers import (
+        from transformers import (  # type: ignore[reportMissingImports]
             AutoModelForCausalLM,
             AutoTokenizer,
         )
@@ -173,8 +173,9 @@ class HuggingFaceProvider(ModelProvider):
         max_tokens: int = 100,
         temperature: float = 0.7,
         top_k: int = 20,
+        top_p: float = 0.9,
     ) -> List[GenerationStep]:
-        """Generate text and return trajectory with top-k logits at each step."""
+        """Generate text and return trajectory with top-p/top-k logits at each step."""
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("Model not loaded")
 
@@ -196,16 +197,33 @@ class HuggingFaceProvider(ModelProvider):
                 if temperature != 1.0:
                     logits = logits / temperature
 
-                # Get top-k tokens
-                top_k_logits, top_k_indices = torch.topk(logits, top_k, dim=-1)
-                
-                # Convert to probabilities
-                probs = torch.softmax(top_k_logits, dim=-1)
+                # Sort tokens by probability for nucleus selection
+                sorted_logits, sorted_indices = torch.sort(logits, descending=True, dim=-1)
+                sorted_probs = torch.softmax(sorted_logits, dim=-1)
+                cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
+
+                # Select nucleus tokens until cumulative probability reaches top_p
+                nucleus_cutoff = torch.nonzero(
+                    cumulative_probs[0] >= top_p,
+                    as_tuple=False,
+                )
+                if nucleus_cutoff.numel() > 0:
+                    nucleus_size = nucleus_cutoff[0].item() + 1
+                else:
+                    nucleus_size = sorted_logits.size(-1)
+
+                # Cap visualization/sampling set at top_k while preserving nucleus ordering
+                selection_size = min(max(1, top_k), nucleus_size)
+                selected_logits = sorted_logits[:, :selection_size]
+                selected_indices = sorted_indices[:, :selection_size]
+
+                # Convert to probabilities within the selected subset
+                probs = torch.softmax(selected_logits, dim=-1)
 
                 # Build token info for top-k
                 top_k_tokens = []
                 for logit, idx, prob in zip(
-                    top_k_logits[0], top_k_indices[0], probs[0]
+                    selected_logits[0], selected_indices[0], probs[0]
                 ):
                     token_text = self._tokenizer.decode(idx.item())
                     top_k_tokens.append(TokenInfo(
@@ -216,7 +234,7 @@ class HuggingFaceProvider(ModelProvider):
                     ))
 
                 # Sample next token (greedy for reproducibility)
-                next_token_id = top_k_indices[0, 0].item()
+                next_token_id = selected_indices[0, 0].item()
                 next_token_text = self._tokenizer.decode(next_token_id)
 
                 # Get embedding for this token if available
@@ -230,7 +248,7 @@ class HuggingFaceProvider(ModelProvider):
                     token=TokenInfo(
                         id=next_token_id,
                         text=next_token_text,
-                        logit=top_k_logits[0, 0].item(),
+                        logit=selected_logits[0, 0].item(),
                         probability=probs[0, 0].item(),
                     ),
                     top_k_tokens=top_k_tokens,

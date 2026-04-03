@@ -2,7 +2,8 @@
 Llama.cpp Model Provider
 Implementation using llama-cpp-python bindings.
 """
-from typing import List, Dict, Optional
+import math
+from typing import Any, List, Dict, Optional
 from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 
 
@@ -124,46 +125,54 @@ class LlamaCppProvider(ModelProvider):
         max_tokens: int = 100,
         temperature: float = 0.7,
         top_k: int = 20,
+        top_p: float = 0.9,
     ) -> List[GenerationStep]:
-        """Generate text and return trajectory with top-k logits.
+        """Generate text and return trajectory with Top-p/k hybrid candidates.
 
-        Note: This is a simplified implementation. Accurate logit extraction
-        requires llama-cpp-python with logits_all=True support.
+        The provider prefers llama.cpp logprobs/logits when available, applies
+        nucleus filtering with top_p, then caps the visible candidates to
+        top_k. When logit data is unavailable, it falls back to placeholder
+        token candidates for compatibility.
         """
         if self._model is None:
             raise RuntimeError("Model not loaded")
 
         steps = []
         
-        # Use llama.cpp's generation with logits output
-        # Note: Full logits access requires specific llama-cpp-python version
-        # This is a simplified implementation
-        # TODO(thesis limitation): replace placeholder logit/probability values
-        # with real per-token logits once logits_all=True support is available.
-        output = self._model(
-            prompt,
+        # Use llama.cpp's generation with logits/logprobs output when possible.
+        # The provider keeps the output shape stable even when logits are absent.
+        generation_kwargs = dict(
             max_tokens=max_tokens,
             temperature=temperature,
             top_k=top_k,
+            top_p=top_p,
             echo=False,
             stream=False,
         )
+        try:
+            output = self._model(prompt, **generation_kwargs)
+        except TypeError:
+            # Older bindings may not accept top_p in the direct call signature.
+            generation_kwargs.pop("top_p", None)
+            output = self._model(prompt, **generation_kwargs)
         
         # Extract tokens and build trajectory
-        tokens = output["choices"][0]["logprobs"]["tokens"]
+        choice = output["choices"][0]
+        tokens = choice.get("logprobs", {}).get("tokens", [])
+        logprobs = choice.get("logprobs")
         
         for i, token_text in enumerate(tokens):
-            # Get top-k at this step (simplified - actual implementation
-            # needs logit access at each decoding step)
-            top_k_tokens = self._get_top_k_logits(top_k)
+            # Use per-step logprobs when available; otherwise keep placeholders.
+            top_k_tokens = self._get_top_p_k_tokens(logprobs, i, top_k, top_p)
+            token_logit, token_probability = self._get_step_token_scores(logprobs, i)
             
             step = GenerationStep(
                 step=i,
                 token=TokenInfo(
                     id=i,
                     text=token_text,
-                    logit=0.0,  # Placeholder
-                    probability=0.0,  # Placeholder
+                    logit=token_logit,
+                    probability=token_probability,
                 ),
                 top_k_tokens=top_k_tokens,
                 embedding=None,
@@ -191,6 +200,85 @@ class LlamaCppProvider(ModelProvider):
             )
             for i in range(k)
         ]
+
+    def _get_step_token_scores(
+        self,
+        logprobs: Optional[Dict[str, Any]],
+        step_index: int,
+    ) -> tuple[float, float]:
+        """Extract chosen-token scores for a decode step if available."""
+        if not isinstance(logprobs, dict):
+            return 0.0, 0.0
+
+        token_logprobs = logprobs.get("token_logprobs")
+        if isinstance(token_logprobs, list) and step_index < len(token_logprobs):
+            token_logprob = token_logprobs[step_index]
+            if token_logprob is not None:
+                probability = math.exp(float(token_logprob))
+                return float(token_logprob), probability
+
+        return 0.0, 0.0
+
+    def _get_top_p_k_tokens(
+        self,
+        logprobs: Optional[Dict[str, Any]],
+        step_index: int,
+        top_k: int,
+        top_p: float,
+    ) -> List[TokenInfo]:
+        """Return top-p tokens capped by top-k for a decode step.
+
+        When llama.cpp provides per-step candidate logprobs, this performs
+        nucleus filtering first and then caps the candidate list to top_k.
+        Otherwise it falls back to the placeholder top-k tokens used for
+        compatibility with older bindings.
+        """
+        if not isinstance(logprobs, dict):
+            return self._get_top_k_logits(top_k)
+
+        top_logprobs = logprobs.get("top_logprobs")
+        if not isinstance(top_logprobs, list) or step_index >= len(top_logprobs):
+            return self._get_top_k_logits(top_k)
+
+        step_candidates = top_logprobs[step_index]
+        if not isinstance(step_candidates, dict) or not step_candidates:
+            return self._get_top_k_logits(top_k)
+
+        candidates: List[TokenInfo] = []
+        for token_text, token_logprob in step_candidates.items():
+            if token_logprob is None:
+                continue
+            probability = math.exp(float(token_logprob))
+            candidates.append(
+                TokenInfo(
+                    id=len(candidates),
+                    text=str(token_text),
+                    logit=float(token_logprob),
+                    probability=probability,
+                )
+            )
+
+        if not candidates:
+            return self._get_top_k_logits(top_k)
+
+        total_probability = sum(max(candidate.probability, 0.0) for candidate in candidates)
+        if total_probability > 0.0:
+            for candidate in candidates:
+                candidate.probability = max(candidate.probability, 0.0) / total_probability
+
+        candidates.sort(key=lambda item: item.probability, reverse=True)
+
+        if top_p < 1.0:
+            filtered: List[TokenInfo] = []
+            cumulative_probability = 0.0
+            for candidate in candidates:
+                filtered.append(candidate)
+                cumulative_probability += candidate.probability
+                if cumulative_probability >= top_p:
+                    break
+            candidates = filtered or candidates[:1]
+
+        return candidates[: max(top_k, 0)] or self._get_top_k_logits(top_k)
 
 
 __all__ = ["LlamaCppProvider"]

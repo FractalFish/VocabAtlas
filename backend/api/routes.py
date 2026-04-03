@@ -478,11 +478,13 @@ async def generate_trajectory_stream(
     max_tokens: int,
     temperature: float,
     top_k: int,
+    top_p: float,
 ) -> AsyncGenerator[str, None]:
     """Stream generation trajectory as Server-Sent Events.
     
     Each event contains a TrajectoryStep with token info, embedding, and 3D position.
     3D positions are computed via UMAP after all tokens are generated.
+    Uses the provider's Top-p/k hybrid sampling path for backward-compatible generation.
     """
     try:
         # Generate full trajectory (provider.generate is synchronous)
@@ -495,6 +497,7 @@ async def generate_trajectory_stream(
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_k=top_k,
+                top_p=top_p,
             )
         )
         
@@ -552,6 +555,7 @@ async def generate_trajectory(request: GenerateRequest):
     - Selected token and its logit/probability
     - Top-k alternative tokens at each step
     - Token embedding (if available from provider)
+    - Top-p/k hybrid sampling controls forwarded to the provider
     
     Events:
     - `trajectory_step`: Each token generation step
@@ -573,6 +577,7 @@ async def generate_trajectory(request: GenerateRequest):
                 max_tokens=request.max_tokens,
                 temperature=request.temperature,
                 top_k=request.top_k,
+                top_p=request.top_p,
             ),
             media_type="text/event-stream",
             headers={

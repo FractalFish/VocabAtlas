@@ -118,6 +118,7 @@ class GenerateRequest(BaseModel):
     max_tokens: int = Field(default=50, ge=1, le=500, description="Maximum tokens to generate")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
     top_k: int = Field(default=10, ge=1, le=100, description="Number of top tokens to return at each step")
+    top_p: float = Field(default=0.9, gt=0.0, le=1.0, description="Nucleus sampling probability mass")
 
 
 class GenerateResponse(BaseModel):
