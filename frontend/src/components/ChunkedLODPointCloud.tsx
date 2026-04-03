@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { Html } from '@react-three/drei'
+
+interface ClusterData {
+  centroids: Float32Array  // flattened [x,y,z, x,y,z,...]
+  labels: string[]  // cluster labels (e.g., "fruits", "animals")
+  colors: Float32Array  // cluster colors (RGB per cluster)
+  clusterTokenIndices?: number[][]  // indices of tokens in each cluster (optional)
+}
 
 interface ChunkedLODPointCloudProps {
   positions: Float32Array
@@ -8,6 +16,8 @@ interface ChunkedLODPointCloudProps {
   count: number
   chunkSize?: number  // Target points per chunk
   lodDistances?: [number, number, number]  // [high, medium, low] detail thresholds
+  clusterThreshold?: number  // Distance threshold for cluster LOD (default 80)
+  clusterData?: ClusterData
   onPointClick?: (index: number) => void
 }
 
@@ -207,17 +217,91 @@ function HighDetailChunk({ chunk }: { chunk: Chunk }) {
   )
 }
 
+// Cluster node with label for far LOD
+function ClusterNode({ 
+  position, 
+  label, 
+  color, 
+  radius = 0.5 
+}: { 
+  position: THREE.Vector3
+  label: string
+  color: THREE.Color
+  radius?: number
+}) {
+  return (
+    <group position={position}>
+      <mesh>
+        <sphereGeometry args={[radius, 16, 16]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.3} />
+      </mesh>
+      <Html position={[0, radius + 0.2, 0]} center>
+        <div style={{
+          background: 'rgba(0,0,0,0.8)',
+          color: '#fff',
+          padding: '4px 8px',
+          borderRadius: '4px',
+          fontSize: '12px',
+          whiteSpace: 'nowrap',
+          pointerEvents: 'none',
+        }}>
+          {label}
+        </div>
+      </Html>
+    </group>
+  )
+}
+
 export function ChunkedLODPointCloud({ 
   positions, 
   colors, 
   count,
   chunkSize = 500,
   lodDistances = [15, 30, 60],
+  clusterThreshold = 80,
+  clusterData,
   // onPointClick - TODO: implement click handling with chunk indices
 }: ChunkedLODPointCloudProps) {
   const { camera } = useThree()
   const [cameraPosition, setCameraPosition] = useState(() => camera.position.clone())
+  const [showClusters, setShowClusters] = useState(false)
   const frameCountRef = useRef(0)
+  
+  // Compute overall centroid of all points
+  const overallCentroid = useMemo(() => {
+    if (count === 0) return new THREE.Vector3()
+    let sumX = 0, sumY = 0, sumZ = 0
+    for (let i = 0; i < count; i++) {
+      sumX += positions[i * 3]
+      sumY += positions[i * 3 + 1]
+      sumZ += positions[i * 3 + 2]
+    }
+    return new THREE.Vector3(sumX / count, sumY / count, sumZ / count)
+  }, [positions, count])
+  
+  // Parse cluster data
+  const clusterNodes = useMemo(() => {
+    if (!clusterData) return []
+    const { centroids, labels, colors: clusterColors } = clusterData
+    const nodes: { position: THREE.Vector3; label: string; color: THREE.Color }[] = []
+    const numClusters = labels.length
+    for (let i = 0; i < numClusters; i++) {
+      nodes.push({
+        position: new THREE.Vector3(
+          centroids[i * 3],
+          centroids[i * 3 + 1],
+          centroids[i * 3 + 2]
+        ),
+        label: labels[i],
+        color: new THREE.Color(
+          clusterColors[i * 3],
+          clusterColors[i * 3 + 1],
+          clusterColors[i * 3 + 2]
+        ),
+      })
+    }
+    return nodes
+  }, [clusterData])
   
   // Create chunks once when data changes
   const chunks = useMemo(() => 
@@ -225,7 +309,7 @@ export function ChunkedLODPointCloud({
     [positions, colors, count, chunkSize]
   )
   
-  // Update camera position every N frames for LOD recalculation
+  // Update camera position and cluster visibility
   useFrame(() => {
     frameCountRef.current++
     if (frameCountRef.current % 10 === 0) {  // Update every 10 frames (~6 FPS LOD updates)
@@ -234,10 +318,34 @@ export function ChunkedLODPointCloud({
         setCameraPosition(camera.position.clone())
       }
     }
+    // Update cluster visibility based on camera distance to overall centroid
+    const distanceToCentroid = camera.position.distanceTo(overallCentroid)
+    const shouldShowClusters = clusterData ? distanceToCentroid > clusterThreshold : false
+    if (shouldShowClusters !== showClusters) {
+      setShowClusters(shouldShowClusters)
+    }
   })
   
   if (count === 0) return null
   
+  // Render cluster nodes when zoomed out
+  if (showClusters && clusterNodes.length > 0) {
+    return (
+      <group>
+        {clusterNodes.map((node, idx) => (
+          <ClusterNode
+            key={idx}
+            position={node.position}
+            label={node.label}
+            color={node.color}
+            radius={1.0}
+          />
+        ))}
+      </group>
+    )
+  }
+  
+  // Otherwise render chunked LOD points
   return (
     <group>
       {chunks.map((chunk, idx) => (

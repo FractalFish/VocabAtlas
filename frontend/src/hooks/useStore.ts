@@ -1,6 +1,14 @@
 import { create } from 'zustand'
 import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions } from '../types'
 
+interface VisualizationParams {
+  nodeSize: number
+  linkThickness: number
+  textOpacity: number
+  labelFadeDistance: number
+  lodDistances: [number, number, number, number]
+}
+
 interface AppState {
   embeddings: Embedding[]
   clusters: number[]
@@ -12,6 +20,7 @@ interface AppState {
   vocabularyPositions: VocabularyPositions | null
   vocabularyLoading: boolean
   vocabularyError: string | null
+  visualizationParams: VisualizationParams
   
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
@@ -32,6 +41,14 @@ interface AppState {
   setVocabularyPositions: (positions: VocabularyPositions | null) => void
   setVocabularyLoading: (loading: boolean) => void
   setVocabularyError: (error: string | null) => void
+  
+  // Visualization parameters actions
+  setVisualizationParams: (params: Partial<VisualizationParams>) => void
+  setNodeSize: (nodeSize: number) => void
+  setLinkThickness: (linkThickness: number) => void
+  setTextOpacity: (textOpacity: number) => void
+  setLabelFadeDistance: (labelFadeDistance: number) => void
+  setLodDistances: (lodDistances: [number, number, number, number]) => void
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -50,6 +67,13 @@ export const useStore = create<AppState>((set) => ({
   vocabularyPositions: null,
   vocabularyLoading: false,
   vocabularyError: null,
+  visualizationParams: {
+    nodeSize: 0.03,
+    linkThickness: 2,
+    textOpacity: 1.0,
+    labelFadeDistance: 30,
+    lodDistances: [0, 10, 25, 50],
+  },
   
   setEmbeddings: (embeddings) => set((state) => ({
     embeddings: typeof embeddings === 'function' ? embeddings(state.embeddings) : embeddings
@@ -99,4 +123,24 @@ export const useStore = create<AppState>((set) => ({
   setVocabularyPositions: (vocabularyPositions) => set({ vocabularyPositions }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
+  
+  // Visualization parameters actions
+  setVisualizationParams: (params) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, ...params }
+  })),
+  setNodeSize: (nodeSize) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, nodeSize }
+  })),
+  setLinkThickness: (linkThickness) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, linkThickness }
+  })),
+  setTextOpacity: (textOpacity) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, textOpacity }
+  })),
+  setLabelFadeDistance: (labelFadeDistance) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, labelFadeDistance }
+  })),
+  setLodDistances: (lodDistances) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, lodDistances }
+  })),
 }))

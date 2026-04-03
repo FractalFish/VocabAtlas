@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
+import VisualizationControls from './components/VisualizationControls'
 import { useStore } from './hooks/useStore'
 import { api, streamGenerate } from './services/api'
 import './App.css'
@@ -204,6 +205,7 @@ function App() {
             provider={modelProvider}
             onProviderChange={setModelProvider}
           />
+          <VisualizationControls />
         </aside>
         
         <div className="viewer-container">

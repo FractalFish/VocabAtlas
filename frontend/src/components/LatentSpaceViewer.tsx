@@ -8,6 +8,7 @@ import { ChunkedLODPointCloud } from './ChunkedLODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { computeVocabularyClusters } from '../utils/vocabularyClustering'
 
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
@@ -41,6 +42,14 @@ function VocabularyCloud() {
     return { positions: pos, colors: col }
   }, [vocabularyPositions])
   
+  // Compute cluster data for semantic LOD
+  const clusterData = useMemo(() => {
+    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) return null
+    // Compute clusters with reasonable parameters
+    // eps will be auto-computed based on data scale
+    return computeVocabularyClusters(vocabularyPositions)
+  }, [vocabularyPositions])
+  
   if (vocabularyLoading) {
     return (
       <Html center>
@@ -63,6 +72,8 @@ function VocabularyCloud() {
       count={vocabularyPositions.tokens.length}
       chunkSize={500}  // ~100 chunks for 50K tokens
       lodDistances={[10, 25, 50]}  // Tune based on your scene scale
+      clusterThreshold={80}  // Show clusters when camera distance > 80
+      clusterData={clusterData ?? undefined}
       onPointClick={(index) => {
         const token = vocabularyPositions.tokens[index]
         if (token) {
