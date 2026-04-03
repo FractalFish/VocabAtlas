@@ -31,6 +31,28 @@ cd backend && pip install -r requirements.txt && pytest tests/ -v
 | **Container** | Docker, docker-compose |
 | **Testing** | pytest |
 
+## New Features
+
+### Visualization Controls
+Interactive controls for customizing the 3D visualization experience:
+- **Node Size**: Adjust the size of token nodes in the visualization
+- **Link Thickness**: Control the thickness of trajectory lines connecting tokens
+- **Text Opacity**: Modify the transparency of token labels
+- **Label Fade Distance**: Set how far labels remain visible before fading
+- **LOD Distances**: Configure Level-of-Detail thresholds for performance optimization
+
+### Top-p/k Hybrid Sampling
+The backend now supports a hybrid sampling methodology that combines nucleus sampling (Top-p) with Top-k filtering:
+- **Top-p (Nucleus Sampling)**: Selects the smallest set of tokens whose cumulative probability exceeds a threshold (default: 0.9)
+- **Top-k Filtering**: Caps the number of visible candidates to maintain interpretability
+- **Backward Compatible**: Existing generation endpoints support the new parameters with sensible defaults
+
+### Keyboard Shortcuts
+Quick access to visualization presets:
+- **1**: Overview preset (smaller nodes, wider view)
+- **2**: Detail preset (larger nodes, closer view)
+- **3**: Balanced preset (default settings)
+
 ## Project Structure
 
 ```
@@ -56,6 +78,42 @@ Latent_Lens/
 └── README.md
 ```
 
+## Usage
+
+### Visualization Controls
+The visualization controls panel allows you to customize the 3D view in real-time:
+
+1. **Access Controls**: Click the "Controls" button in the top-right corner of the visualization
+2. **Adjust Parameters**: Use sliders to modify node size, link thickness, text opacity, and label fade distance
+3. **LOD Settings**: Configure Level-of-Detail distances for optimal performance
+4. **Presets**: Click preset buttons or use keyboard shortcuts for quick configuration
+5. **Reset**: Click "Reset to Defaults" to restore original settings
+
+### Keyboard Shortcuts
+Use these shortcuts when not focused on an input field:
+- **1**: Apply Overview preset (optimized for seeing the full trajectory)
+- **2**: Apply Detail preset (optimized for examining individual tokens)
+- **3**: Apply Balanced preset (default settings)
+
+### Generation with Top-p/k Sampling
+When generating text, you can control the sampling behavior:
+
+```bash
+# Example API call with Top-p/k parameters
+curl -X POST "http://localhost:8000/api/generate" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "The meaning of life is",
+    "max_tokens": 50,
+    "top_k": 40,
+    "top_p": 0.9
+  }'
+```
+
+**Parameters:**
+- `top_k` (int, default: 40): Number of highest probability tokens to consider
+- `top_p` (float, default: 0.9): Nucleus sampling threshold (0.0 to 1.0)
+
 ## API Endpoints
 
 | Endpoint | Method | Description |
@@ -66,6 +124,19 @@ Latent_Lens/
 | `/api/cluster` | POST | Cluster embeddings (DBSCAN) |
 | `/api/reduce` | POST | Reduce dimensions (UMAP) |
 | `/api/load-model` | POST | Load a model provider |
+| `/api/generate` | POST | Generate text with Top-p/k sampling |
+
+### Generation Endpoint Parameters
+
+The `/api/generate` endpoint supports the following parameters:
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `prompt` | string | required | Input text to generate from |
+| `max_tokens` | int | 50 | Maximum number of tokens to generate |
+| `top_k` | int | 40 | Number of highest probability tokens to consider |
+| `top_p` | float | 0.9 | Nucleus sampling threshold (0.0 to 1.0) |
+| `temperature` | float | 1.0 | Sampling temperature |
 
 ## Model Providers
 
