@@ -4,6 +4,7 @@ import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
 import SelectionDetails from './components/SelectionDetails'
+import TrajectorySidebar from './components/TrajectorySidebar'
 import { useStore } from './hooks/useStore'
 import { api, streamGenerate } from './services/api'
 import './App.css'
@@ -21,6 +22,7 @@ function App() {
     addTrajectoryStep,
     setGenerating,
     setVocabularyPositions,
+    vocabularyLoading,
     setVocabularyLoading,
     setVocabularyError,
     loadingStatus,
@@ -43,10 +45,11 @@ function App() {
   // Track if polling should continue (use ref to avoid re-triggering effect)
   const shouldPollRef = useRef(true)
   
-  // Update ref when stage changes
+  // Update ref when stage changes or when vocabulary is manually loading
   useEffect(() => {
-    shouldPollRef.current = loadingStatus.stage !== 'ready' && loadingStatus.stage !== 'error'
-  }, [loadingStatus.stage])
+    const isActivelyLoading = loadingStatus.stage !== 'ready' && loadingStatus.stage !== 'idle' && loadingStatus.stage !== 'error'
+    shouldPollRef.current = isActivelyLoading || vocabularyLoading
+  }, [loadingStatus.stage, vocabularyLoading])
 
   useEffect(() => {
     // Initial status check
@@ -63,7 +66,18 @@ function App() {
   }, [pollStatus])
 
   useEffect(() => {
-    api.health().then(setHealth).catch(console.error)
+    let mounted = true
+    const checkHealth = async () => {
+      try {
+        const data = await api.health()
+        if (mounted) setHealth(data)
+      } catch (error) {
+        console.error('Health check failed, retrying in 2s...', error)
+        if (mounted) setTimeout(checkHealth, 2000)
+      }
+    }
+    checkHealth()
+    return () => { mounted = false }
   }, [])
 
   // Load vocabulary positions on startup (triggers model load if needed)
@@ -220,14 +234,11 @@ function App() {
   const getStatusDisplay = () => {
     const { stage, message, detail, progress } = loadingStatus
     
-    if (stage === 'ready') {
+    if (stage === 'ready' || stage === 'idle') {
       return { text: 'Ready', isActive: true, showProgress: false }
     }
     if (stage === 'error') {
       return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false }
-    }
-    if (stage === 'idle') {
-      return { text: 'Initializing...', isActive: false, showProgress: false }
     }
     
     // Active loading states
@@ -283,6 +294,10 @@ function App() {
         <div className="viewer-container">
           <LatentSpaceViewer />
         </div>
+        
+        {trajectory.steps.length > 0 || trajectory.isGenerating ? (
+          <TrajectorySidebar />
+        ) : null}
       </main>
     </div>
   )

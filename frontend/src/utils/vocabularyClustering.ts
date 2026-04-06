@@ -1,5 +1,4 @@
 import { VocabularyPositions, VocabularyToken } from '../types'
-import { dbscan, positionsToPoints } from './clustering'
 import * as THREE from 'three'
 
 export interface VocabularyClusterData {
@@ -52,80 +51,87 @@ function clusterColor(index: number): THREE.Color {
 }
 
 /**
- * Compute cluster data for vocabulary positions.
- * Uses DBSCAN on the embedding-derived UMAP positions.
- * The clusters ARE the semantic groupings - no additional categorization needed.
+ * Compute cluster data for vocabulary positions using a fast spatial grid approach.
+ * This runs in O(N) time and prevents the main thread from freezing.
  */
 export function computeVocabularyClusters(
   vocabularyPositions: VocabularyPositions,
-  eps?: number,
-  minSamples: number = 5
+  targetClusters: number = 50
 ): VocabularyClusterData | null {
   const tokens = vocabularyPositions.tokens
   if (tokens.length === 0) return null
   
-  // Convert positions to points
-  const points = positionsToPoints(
-    new Float32Array(tokens.flatMap(t => t.position)),
-    tokens.length
-  )
+  // 1. Find bounding box
+  let minX = Infinity, minY = Infinity, minZ = Infinity
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity
   
-  // Compute epsilon if not provided - scale with data size
-  const computedEps = eps ?? Math.max(0.5, Math.log(points.length) * 0.1)
-  
-  // Run DBSCAN - this finds semantic clusters in embedding space
-  const labels = dbscan(points, computedEps, minSamples)
-  
-  // Group tokens by cluster
-  const clusterMap = new Map<number, VocabularyToken[]>()
-  const clusterIndices = new Map<number, number[]>()
-  
-  for (let i = 0; i < labels.length; i++) {
-    const label = labels[i]
-    if (label === -1) continue  // noise
-    
-    if (!clusterMap.has(label)) {
-      clusterMap.set(label, [])
-      clusterIndices.set(label, [])
-    }
-    clusterMap.get(label)!.push(tokens[i])
-    clusterIndices.get(label)!.push(i)
+  for (const token of tokens) {
+    const [x, y, z] = token.position
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
   }
   
-  // Compute centroids and labels
+  // 2. Determine grid size
+  const volume = (maxX - minX) * (maxY - minY) * (maxZ - minZ)
+  if (volume === 0) return null
+  
+  const cellsPerDim = Math.max(1, Math.ceil(Math.cbrt(targetClusters)))
+  
+  const cellSizeX = (maxX - minX) / cellsPerDim || 1
+  const cellSizeY = (maxY - minY) / cellsPerDim || 1
+  const cellSizeZ = (maxZ - minZ) / cellsPerDim || 1
+  
+  // 3. Group tokens by cell
+  const clusterMap = new Map<string, { tokens: VocabularyToken[], indices: number[] }>()
+  
+  for (let i = 0; i < tokens.length; i++) {
+    const pos = tokens[i].position
+    const cellX = Math.floor((pos[0] - minX) / cellSizeX)
+    const cellY = Math.floor((pos[1] - minY) / cellSizeY)
+    const cellZ = Math.floor((pos[2] - minZ) / cellSizeZ)
+    const key = `${cellX},${cellY},${cellZ}`
+    
+    let cell = clusterMap.get(key)
+    if (!cell) {
+      cell = { tokens: [], indices: [] }
+      clusterMap.set(key, cell)
+    }
+    cell.tokens.push(tokens[i])
+    cell.indices.push(i)
+  }
+  
+  // 4. Compute centroids and labels for each populated cell
   const centroids: number[] = []
   const clusterLabels: string[] = []
   const clusterColors: number[] = []
   const clusterTokenIndices: number[][] = []
   
-  // Sort cluster IDs for consistent ordering
-  const sortedIds = Array.from(clusterMap.keys()).sort((a, b) => a - b)
-  
-  for (let i = 0; i < sortedIds.length; i++) {
-    const clusterId = sortedIds[i]
-    const clusterTokens = clusterMap.get(clusterId)!
-    const indices = clusterIndices.get(clusterId)!
+  let clusterId = 0
+  for (const [_, cell] of clusterMap.entries()) {
+    if (cell.tokens.length === 0) continue
     
     // Compute centroid
     let sumX = 0, sumY = 0, sumZ = 0
-    for (const token of clusterTokens) {
+    for (const token of cell.tokens) {
       sumX += token.position[0]
       sumY += token.position[1]
       sumZ += token.position[2]
     }
-    const n = clusterTokens.length
+    const n = cell.tokens.length
     const centroid: [number, number, number] = [sumX / n, sumY / n, sumZ / n]
     centroids.push(...centroid)
     
-    // Compute label from representative tokens (embedding-based, not hardcoded)
-    const label = computeClusterLabel(clusterTokens, centroid, clusterId)
+    // Compute label from representative tokens
+    const label = computeClusterLabel(cell.tokens, centroid, clusterId)
     clusterLabels.push(label)
     
-    // Compute color (deterministic based on index)
-    const color = clusterColor(i)
+    // Compute color
+    const color = clusterColor(clusterId)
     clusterColors.push(color.r, color.g, color.b)
     
-    clusterTokenIndices.push(indices)
+    clusterTokenIndices.push(cell.indices)
+    clusterId++
   }
   
   return {
