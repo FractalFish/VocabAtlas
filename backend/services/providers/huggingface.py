@@ -170,7 +170,7 @@ class HuggingFaceProvider(ModelProvider):
             progress_callback(0, total)
 
         with torch.no_grad():
-            # Process in batches for better progress reporting
+            # Process in batches - single GPU->CPU transfer per batch (not per token)
             batch_size = 1000
             items = list(vocab.items())
             
@@ -178,11 +178,16 @@ class HuggingFaceProvider(ModelProvider):
                 batch_end = min(batch_start + batch_size, total)
                 batch = items[batch_start:batch_end]
                 
-                for token_str, token_id in batch:
-                    if self._embedding_matrix is not None:
-                        emb = self._embedding_matrix[token_id].cpu().numpy().tolist()
-                        embeddings[token_str] = emb
-                    else:
+                if self._embedding_matrix is not None:
+                    # Extract all token IDs for this batch
+                    batch_ids = [token_id for _, token_id in batch]
+                    # Single bulk GPU->CPU transfer for entire batch
+                    batch_embeddings = self._embedding_matrix[batch_ids].cpu().numpy()
+                    # Assign to dictionary
+                    for i, (token_str, _) in enumerate(batch):
+                        embeddings[token_str] = batch_embeddings[i].tolist()
+                else:
+                    for token_str, _ in batch:
                         embeddings[token_str] = []
                 
                 # Report progress after each batch

@@ -4,72 +4,57 @@ import * as THREE from 'three'
 
 export interface VocabularyClusterData {
   centroids: Float32Array  // flattened [x,y,z, x,y,z,...]
-  labels: string[]  // cluster labels (e.g., "fruits", "animals")
+  labels: string[]  // cluster labels based on representative tokens
   colors: Float32Array  // cluster colors (RGB per cluster)
   clusterTokenIndices: number[][]  // indices of tokens in each cluster
 }
 
 /**
- * Simple semantic categorization of token text.
- * Returns a category string based on heuristics.
+ * Generate a cluster label from representative tokens.
+ * Shows up to 3 most central tokens as examples.
  */
-function categorizeToken(text: string): string {
-  // Check if token is a number
-  if (/^\d+$/.test(text)) return 'numbers'
-  // Check if token is punctuation
-  if (/^[.,!?;:()[\]{}"']+$/.test(text)) return 'punctuation'
-  // Check if token is a single character (likely a letter)
-  if (text.length === 1 && /[a-zA-Z]/.test(text)) return 'letters'
-  // Check if token contains digits (alphanumeric)
-  if (/\d/.test(text)) return 'alphanumeric'
-  // Check if token is uppercase (acronym?)
-  if (text === text.toUpperCase() && text.length > 1) return 'acronyms'
-  // Check if token is a common stopword (simplified)
-  const stopwords = ['the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as', 'is', 'was', 'are', 'were', 'been', 'be', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should', 'may', 'might', 'must', 'can', 'i', 'you', 'he', 'she', 'it', 'we', 'they', 'this', 'that', 'these', 'those']
-  if (stopwords.includes(text.toLowerCase())) return 'stopwords'
-  // Default to 'words'
-  return 'words'
+function computeClusterLabel(tokens: VocabularyToken[], centroid: [number, number, number], clusterId: number): string {
+  if (tokens.length === 0) return `Cluster ${clusterId}`
+  
+  // Sort tokens by distance to centroid
+  const tokensWithDist = tokens.map(token => {
+    const dx = token.position[0] - centroid[0]
+    const dy = token.position[1] - centroid[1]
+    const dz = token.position[2] - centroid[2]
+    return { token, dist: dx * dx + dy * dy + dz * dz }
+  })
+  tokensWithDist.sort((a, b) => a.dist - b.dist)
+  
+  // Take up to 3 most central tokens as examples
+  const examples = tokensWithDist
+    .slice(0, Math.min(3, tokensWithDist.length))
+    .map(t => t.token.text.trim())
+    .filter(text => text.length > 0 && text.length < 15)  // Filter out empty or overly long tokens
+  
+  if (examples.length === 0) {
+    return `Cluster ${clusterId} (${tokens.length} tokens)`
+  }
+  
+  return examples.join(', ')
 }
 
 /**
- * Compute dominant category for a cluster based on token texts.
+ * Generate a deterministic color for a cluster based on its index.
+ * Uses golden ratio to ensure distinct colors.
  */
-function computeClusterLabel(tokens: VocabularyToken[]): string {
-  const categoryCounts = new Map<string, number>()
-  
-  for (const token of tokens) {
-    const category = categorizeToken(token.text)
-    categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1)
-  }
-  
-  // Find most common category
-  let maxCount = 0
-  let dominantCategory = 'mixed'
-  for (const [category, count] of categoryCounts) {
-    if (count > maxCount) {
-      maxCount = count
-      dominantCategory = category
-    }
-  }
-  
-  // If dominant category is 'words', we could further细分 by first letter or length, but keep simple
-  return dominantCategory
-}
-
-/**
- * Generate a color for a cluster based on its label hash.
- */
-function clusterColor(label: string, index: number): THREE.Color {
-  // Use a simple hash to generate distinct colors
-  const hash = label.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) + index * 137
-  const hue = (hash % 360) / 360
-  const saturation = 0.7
-  const lightness = 0.5
+function clusterColor(index: number): THREE.Color {
+  // Golden ratio conjugate for optimal distribution
+  const goldenRatio = 0.618033988749895
+  const hue = (index * goldenRatio) % 1.0
+  const saturation = 0.65 + (index % 3) * 0.1  // Vary saturation slightly
+  const lightness = 0.45 + (index % 2) * 0.1   // Vary lightness slightly
   return new THREE.Color().setHSL(hue, saturation, lightness)
 }
 
 /**
  * Compute cluster data for vocabulary positions.
+ * Uses DBSCAN on the embedding-derived UMAP positions.
+ * The clusters ARE the semantic groupings - no additional categorization needed.
  */
 export function computeVocabularyClusters(
   vocabularyPositions: VocabularyPositions,
@@ -85,10 +70,10 @@ export function computeVocabularyClusters(
     tokens.length
   )
   
-  // Compute epsilon if not provided
+  // Compute epsilon if not provided - scale with data size
   const computedEps = eps ?? Math.max(0.5, Math.log(points.length) * 0.1)
   
-  // Run DBSCAN
+  // Run DBSCAN - this finds semantic clusters in embedding space
   const labels = dbscan(points, computedEps, minSamples)
   
   // Group tokens by cluster
@@ -116,7 +101,8 @@ export function computeVocabularyClusters(
   // Sort cluster IDs for consistent ordering
   const sortedIds = Array.from(clusterMap.keys()).sort((a, b) => a - b)
   
-  for (const clusterId of sortedIds) {
+  for (let i = 0; i < sortedIds.length; i++) {
+    const clusterId = sortedIds[i]
     const clusterTokens = clusterMap.get(clusterId)!
     const indices = clusterIndices.get(clusterId)!
     
@@ -128,14 +114,15 @@ export function computeVocabularyClusters(
       sumZ += token.position[2]
     }
     const n = clusterTokens.length
-    centroids.push(sumX / n, sumY / n, sumZ / n)
+    const centroid: [number, number, number] = [sumX / n, sumY / n, sumZ / n]
+    centroids.push(...centroid)
     
-    // Compute label
-    const label = computeClusterLabel(clusterTokens)
+    // Compute label from representative tokens (embedding-based, not hardcoded)
+    const label = computeClusterLabel(clusterTokens, centroid, clusterId)
     clusterLabels.push(label)
     
-    // Compute color
-    const color = clusterColor(label, clusterId)
+    // Compute color (deterministic based on index)
+    const color = clusterColor(i)
     clusterColors.push(color.r, color.g, color.b)
     
     clusterTokenIndices.push(indices)
