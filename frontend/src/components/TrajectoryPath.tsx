@@ -798,6 +798,8 @@ export function TrajectoryPath() {
     })
   }, [steps])
   
+  const linePoints = useMemo(() => positions.map(p => new THREE.Vector3(...p)), [positions])
+  
   // Animated current position sphere during generation
   const sphereRef = useRef<THREE.Mesh>(null)
   
@@ -809,8 +811,6 @@ export function TrajectoryPath() {
   })
   
   if (steps.length === 0) return null
-  
-  const linePoints = useMemo(() => positions.map(p => new THREE.Vector3(...p)), [positions])
   
   return (
     <group>
