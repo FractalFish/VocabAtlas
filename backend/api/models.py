@@ -183,3 +183,20 @@ class VocabularyPositionsStatus(BaseModel):
     model_name: Optional[str] = Field(default=None, description="Model name if fitted")
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if fitted")
     cache_path: Optional[str] = Field(default=None, description="Cache file path")
+
+
+# ==================== Loading Status Models ====================
+
+class LoadingStatusResponse(BaseModel):
+    """Response model for loading status endpoint.
+    
+    Provides detailed progress information for long-running operations
+    like model loading and vocabulary UMAP fitting.
+    """
+    stage: str = Field(..., description="Current loading stage: idle, loading_model, extracting_embeddings, fitting_umap, ready, error")
+    message: str = Field(..., description="Human-readable status message")
+    progress: Optional[float] = Field(default=None, description="Progress 0.0-1.0, null if indeterminate")
+    detail: Optional[str] = Field(default=None, description="Additional detail like current sub-task")
+    error: Optional[str] = Field(default=None, description="Error message if stage is 'error'")
+    model_name: Optional[str] = Field(default=None, description="Name of model being loaded")
+    vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if known")

@@ -9,6 +9,26 @@ interface VisualizationParams {
   lodDistances: [number, number, number, number]
 }
 
+interface SceneParams {
+  autoRotate: boolean
+  autoRotateSpeed: number
+  showAxes: boolean
+  showGrid: boolean
+  backgroundColor: string
+  ambientIntensity: number
+  fov: number
+}
+
+export interface LoadingStatus {
+  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
+  message: string
+  progress: number | null
+  detail: string | null
+  error: string | null
+  modelName: string | null
+  vocabSize: number | null
+}
+
 interface AppState {
   embeddings: Embedding[]
   clusters: number[]
@@ -21,6 +41,8 @@ interface AppState {
   vocabularyLoading: boolean
   vocabularyError: string | null
   visualizationParams: VisualizationParams
+  sceneParams: SceneParams
+  loadingStatus: LoadingStatus
   
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
@@ -49,6 +71,19 @@ interface AppState {
   setTextOpacity: (textOpacity: number) => void
   setLabelFadeDistance: (labelFadeDistance: number) => void
   setLodDistances: (lodDistances: [number, number, number, number]) => void
+  
+  // Scene parameters actions
+  setSceneParams: (params: Partial<SceneParams>) => void
+  setAutoRotate: (autoRotate: boolean) => void
+  setAutoRotateSpeed: (speed: number) => void
+  setShowAxes: (show: boolean) => void
+  setShowGrid: (show: boolean) => void
+  setBackgroundColor: (color: string) => void
+  setAmbientIntensity: (intensity: number) => void
+  setFov: (fov: number) => void
+  
+  // Loading status actions
+  setLoadingStatus: (status: LoadingStatus) => void
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -73,6 +108,24 @@ export const useStore = create<AppState>((set) => ({
     textOpacity: 1.0,
     labelFadeDistance: 30,
     lodDistances: [0, 10, 25, 50],
+  },
+  sceneParams: {
+    autoRotate: false,
+    autoRotateSpeed: 1.0,
+    showAxes: true,
+    showGrid: true,
+    backgroundColor: '#1a1a1a',
+    ambientIntensity: 0.5,
+    fov: 50,
+  },
+  loadingStatus: {
+    stage: 'idle',
+    message: 'Initializing...',
+    progress: null,
+    detail: null,
+    error: null,
+    modelName: null,
+    vocabSize: null,
   },
   
   setEmbeddings: (embeddings) => set((state) => ({
@@ -143,4 +196,33 @@ export const useStore = create<AppState>((set) => ({
   setLodDistances: (lodDistances) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, lodDistances }
   })),
+  
+  // Scene parameters actions
+  setSceneParams: (params) => set((state) => ({
+    sceneParams: { ...state.sceneParams, ...params }
+  })),
+  setAutoRotate: (autoRotate) => set((state) => ({
+    sceneParams: { ...state.sceneParams, autoRotate }
+  })),
+  setAutoRotateSpeed: (autoRotateSpeed) => set((state) => ({
+    sceneParams: { ...state.sceneParams, autoRotateSpeed }
+  })),
+  setShowAxes: (showAxes) => set((state) => ({
+    sceneParams: { ...state.sceneParams, showAxes }
+  })),
+  setShowGrid: (showGrid) => set((state) => ({
+    sceneParams: { ...state.sceneParams, showGrid }
+  })),
+  setBackgroundColor: (backgroundColor) => set((state) => ({
+    sceneParams: { ...state.sceneParams, backgroundColor }
+  })),
+  setAmbientIntensity: (ambientIntensity) => set((state) => ({
+    sceneParams: { ...state.sceneParams, ambientIntensity }
+  })),
+  setFov: (fov) => set((state) => ({
+    sceneParams: { ...state.sceneParams, fov }
+  })),
+  
+  // Loading status actions
+  setLoadingStatus: (loadingStatus) => set({ loadingStatus }),
 }))

@@ -13,7 +13,7 @@ import { computeVocabularyClusters } from '../utils/vocabularyClustering'
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
 function VocabularyCloud() {
-  const { vocabularyPositions, vocabularyLoading } = useStore()
+  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding } = useStore()
   
   const { positions, colors } = useMemo(() => {
     if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
@@ -50,15 +50,9 @@ function VocabularyCloud() {
     return computeVocabularyClusters(vocabularyPositions)
   }, [vocabularyPositions])
   
+  // Don't show loading message here - StatusOverlay handles it to avoid overlap
   if (vocabularyLoading) {
-    return (
-      <Html center>
-        <div style={{ color: '#888', textAlign: 'center' }}>
-          <p>Loading vocabulary space...</p>
-          <p style={{ fontSize: '0.8em' }}>This may take a few minutes on first load</p>
-        </div>
-      </Html>
-    )
+    return null
   }
   
   if (!vocabularyPositions || positions.length === 0) {
@@ -71,14 +65,14 @@ function VocabularyCloud() {
       colors={colors}
       count={vocabularyPositions.tokens.length}
       chunkSize={500}  // ~100 chunks for 50K tokens
-      lodDistances={[10, 25, 50]}  // Tune based on your scene scale
+      lodDistances={[0, 10, 25, 50]}  // Tune based on your scene scale
       clusterThreshold={80}  // Show clusters when camera distance > 80
       clusterData={clusterData ?? undefined}
       onPointClick={(index) => {
         const token = vocabularyPositions.tokens[index]
         if (token) {
-          // TODO: Show token details in UI instead of console
-          // For now, logging is useful during development
+          // Toggle selection: if same token clicked again, deselect
+          setSelectedEmbedding(selectedEmbedding === token.id ? null : token.id)
         }
       }}
     />
@@ -119,16 +113,8 @@ function DataPoints() {
     return { positions: pos, colorData: col }
   }, [embeddings, clusters, colors])
   
-  if (embeddings.length === 0 && trajectory.steps.length === 0) {
-    return (
-      <Html center>
-        <div style={{ color: '#888', textAlign: 'center' }}>
-          <p>No embeddings yet</p>
-          <p style={{ fontSize: '0.8em' }}>Generate embeddings to visualize them here</p>
-        </div>
-      </Html>
-    )
-  }
+  // Don't show empty state here - StatusOverlay handles all status messages
+  // to avoid overlapping text in the center of the scene
   
   const selectedEmb = selectedEmbedding !== null ? embeddings.find(e => e.id === selectedEmbedding) : null;
   const selectedIdx = selectedEmb ? embeddings.indexOf(selectedEmb) : -1;
@@ -316,22 +302,61 @@ function CameraController({ controlsRef }: CameraControllerProps) {
   return null
 }
 
+// Single status overlay to avoid overlapping messages
+function StatusOverlay() {
+  const { vocabularyLoading, embeddings, trajectory } = useStore()
+  
+  // Priority: vocabulary loading > empty state > nothing
+  if (vocabularyLoading) {
+    return (
+      <Html center>
+        <div style={{ color: '#888', textAlign: 'center' }}>
+          <p>Loading vocabulary space...</p>
+          <p style={{ fontSize: '0.8em' }}>This may take a few minutes on first load</p>
+        </div>
+      </Html>
+    )
+  }
+  
+  if (embeddings.length === 0 && trajectory.steps.length === 0) {
+    return (
+      <Html center>
+        <div style={{ color: '#888', textAlign: 'center' }}>
+          <p>No embeddings yet</p>
+          <p style={{ fontSize: '0.8em' }}>Generate embeddings to visualize them here</p>
+        </div>
+      </Html>
+    )
+  }
+  
+  return null
+}
+
 export default function LatentSpaceViewer() {
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
+  const { sceneParams } = useStore()
   
   return (
     <ErrorBoundary>
-      <Canvas camera={{ position: [5, 5, 5], fov: 50 }}>
-        <color attach="background" args={['#1a1a1a']} />
+      <Canvas camera={{ position: [5, 5, 5], fov: sceneParams.fov }}>
+        <color attach="background" args={[sceneParams.backgroundColor]} />
         <PerformanceMonitor>
-          <ambientLight intensity={0.5} />
+          <ambientLight intensity={sceneParams.ambientIntensity} />
           <pointLight position={[10, 10, 10]} intensity={1} />
-          <OrbitControls ref={controlsRef} enableDamping />
+          <OrbitControls 
+            ref={controlsRef} 
+            enableDamping 
+            autoRotate={sceneParams.autoRotate}
+            autoRotateSpeed={sceneParams.autoRotateSpeed}
+          />
           <CameraController controlsRef={controlsRef} />
-          <Axes />
+          <StatusOverlay />
+          {sceneParams.showAxes && <Axes />}
           <VocabularyCloud />
           <DataPoints />
-          <gridHelper args={[10, 10, '#333', '#222']} position={[0, -0.01, 0]} />
+          {sceneParams.showGrid && (
+            <gridHelper args={[10, 10, '#333', '#222']} position={[0, -0.01, 0]} />
+          )}
         </PerformanceMonitor>
       </Canvas>
     </ErrorBoundary>

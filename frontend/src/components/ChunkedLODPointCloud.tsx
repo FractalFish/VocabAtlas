@@ -15,7 +15,7 @@ interface ChunkedLODPointCloudProps {
   colors: Float32Array
   count: number
   chunkSize?: number  // Target points per chunk
-  lodDistances?: [number, number, number]  // [high, medium, low] detail thresholds
+  lodDistances?: [number, number, number, number]  // [boundary0, boundary1, boundary2, boundary3] for 4 LOD levels
   clusterThreshold?: number  // Distance threshold for cluster LOD (default 80)
   clusterData?: ClusterData
   onPointClick?: (index: number) => void
@@ -131,19 +131,21 @@ function ChunkLOD({
   cameraPosition 
 }: { 
   chunk: Chunk
-  lodDistances: [number, number, number]
+  lodDistances: [number, number, number, number]
   cameraPosition: THREE.Vector3
 }) {
   const distance = cameraPosition.distanceTo(chunk.centroid)
   
   // Determine LOD level based on distance
-  // 0 = high detail (instanced spheres), 1 = medium (large points), 2 = low (small points), 3 = minimal
+  // lodDistances = [d0, d1, d2, d3] defines 4 levels:
+  // 0 = high detail (distance < d1), 1 = medium (d1 <= distance < d2), 
+  // 2 = low (d2 <= distance < d3), 3 = minimal (distance >= d3)
   let lodLevel: number
-  if (distance < lodDistances[0]) {
+  if (distance < lodDistances[1]) {
     lodLevel = 0  // High detail
-  } else if (distance < lodDistances[1]) {
-    lodLevel = 1  // Medium
   } else if (distance < lodDistances[2]) {
+    lodLevel = 1  // Medium
+  } else if (distance < lodDistances[3]) {
     lodLevel = 2  // Low
   } else {
     lodLevel = 3  // Minimal
@@ -257,7 +259,7 @@ export function ChunkedLODPointCloud({
   colors, 
   count,
   chunkSize = 500,
-  lodDistances = [15, 30, 60],
+  lodDistances = [0, 15, 30, 60],  // 4 boundaries for 4 LOD levels
   clusterThreshold = 80,
   clusterData,
   // onPointClick - TODO: implement click handling with chunk indices

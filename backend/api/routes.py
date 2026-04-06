@@ -9,6 +9,7 @@ from api.models import (
     GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
     EvaluationRequest, EvaluationResponse,
     VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
+    LoadingStatusResponse,
 )
 from services.model_provider import ModelProvider
 from services.providers.registry import get_provider
@@ -16,6 +17,7 @@ from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
 from services.evaluation import evaluate_clustering
 from services.vocabulary_umap import get_vocabulary_umap_service, VocabularyUMAPService
+from services.status_tracker import get_status_tracker, LoadingStage
 import os
 import logging
 import json
@@ -49,10 +51,13 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
     2. Provider's DEFAULT_MODEL class attribute
     
     Thread-safe: Uses _registry_lock to protect registry access.
+    Updates status tracker during model loading.
     """
     # Use default provider if none specified
     if provider_name is None:
         provider_name = DEFAULT_PROVIDER
+    
+    status = get_status_tracker()
     
     with _registry_lock:
         if provider_name not in _model_registry:
@@ -71,10 +76,12 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
                         f"Set MODEL_PATH environment variable or use a provider with a default model."
                     )
                 try:
+                    status.set_loading_model(model_path)
                     provider.load_model(model_path)
                     logger.info("Successfully loaded model '%s' for provider: %s", model_path, provider_name)
                 except Exception as e:
                     logger.exception("Failed to load model for %s", provider_name)
+                    status.set_error(f"Failed to load model: {e}")
                     # Don't register failed providers
                     raise RuntimeError(f"Failed to load model for provider '{provider_name}': {e}")
             _model_registry[provider_name] = provider
@@ -102,6 +109,35 @@ async def health_check():
         status="healthy" if model_loaded else "degraded",
         model_loaded=model_loaded,
         provider=provider_status
+    )
+
+
+@router.get("/status", response_model=LoadingStatusResponse)
+async def get_loading_status():
+    """Get detailed loading status for long-running operations.
+    
+    Returns current stage, progress, and human-readable messages.
+    Poll this endpoint to show loading progress in the UI.
+    
+    Stages:
+    - idle: Nothing happening
+    - loading_model: Model weights being loaded
+    - extracting_embeddings: Getting vocabulary embeddings
+    - fitting_umap: Computing UMAP positions (can take minutes)
+    - ready: All operations complete
+    - error: An error occurred
+    """
+    status = get_status_tracker()
+    state = status.get_state()
+    
+    return LoadingStatusResponse(
+        stage=state.stage.value,
+        message=state.message,
+        progress=state.progress,
+        detail=state.detail,
+        error=state.error,
+        model_name=state.model_name,
+        vocab_size=state.vocab_size,
     )
 
 
@@ -341,6 +377,7 @@ async def get_vocabulary_positions(
         vocab_size = provider.vocab_size
         
         service = get_vocabulary_umap_service()
+        status = get_status_tracker()
         
         # Try to load from cache first
         is_cached = False
@@ -348,6 +385,7 @@ async def get_vocabulary_positions(
             cache = service.load(model_name, vocab_size)
             if cache is not None:
                 is_cached = True
+                status.set_ready()
         else:
             cache = None
         
@@ -356,18 +394,23 @@ async def get_vocabulary_positions(
             logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", model_name, vocab_size)
             
             # Get all vocabulary embeddings from provider
+            status.set_extracting_embeddings(vocab_size)
             loop = asyncio.get_event_loop()
             vocab_embeddings = await loop.run_in_executor(
                 None,
-                lambda: provider.get_vocab_embeddings()
+                lambda: provider.get_vocab_embeddings(
+                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                )
             )
             
             # Fit UMAP (this can take a while)
+            status.set_fitting_umap(vocab_size)
             cache = await loop.run_in_executor(
                 None,
                 lambda: service.fit(vocab_embeddings, model_name)
             )
             is_cached = False  # Just fitted, not from cache
+            status.set_ready()
         
         # Build response
         tokens = [

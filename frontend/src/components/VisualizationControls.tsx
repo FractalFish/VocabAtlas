@@ -1,14 +1,23 @@
-import { useEffect, useCallback, useRef } from 'react'
+import { useEffect, useCallback, useRef, useState } from 'react'
 import { useStore } from '../hooks/useStore'
 import './VisualizationControls.css'
 
 // Default values for reset
-const DEFAULT_PARAMS = {
+const DEFAULT_VIS_PARAMS = {
   nodeSize: 0.03,
   linkThickness: 2,
   textOpacity: 1.0,
   labelFadeDistance: 30,
-  lodDistances: [0, 10, 25, 50] as [number, number, number, number]
+}
+
+const DEFAULT_SCENE_PARAMS = {
+  autoRotate: false,
+  autoRotateSpeed: 1.0,
+  showAxes: true,
+  showGrid: true,
+  backgroundColor: '#1a1a1a',
+  ambientIntensity: 0.5,
+  fov: 50,
 }
 
 // Preset configurations
@@ -18,57 +27,28 @@ const PRESETS = {
     linkThickness: 1,
     textOpacity: 0.7,
     labelFadeDistance: 50,
-    lodDistances: [0, 20, 40, 60] as [number, number, number, number]
   },
   Detail: {
     nodeSize: 0.08,
     linkThickness: 4,
     textOpacity: 1.0,
     labelFadeDistance: 20,
-    lodDistances: [0, 5, 15, 30] as [number, number, number, number]
   },
   Balanced: {
     nodeSize: 0.04,
     linkThickness: 2,
     textOpacity: 0.9,
     labelFadeDistance: 35,
-    lodDistances: [0, 10, 25, 50] as [number, number, number, number]
   }
 }
 
-// Custom hook for debouncing callbacks
-function useDebouncedCallback<T extends (...args: any[]) => any>(
-  callback: T,
-  delay: number
-): (...args: Parameters<T>) => void {
-  const callbackRef = useRef(callback)
-  useEffect(() => {
-    callbackRef.current = callback
-  }, [callback])
-
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Cleanup timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current)
-      }
-    }
-  }, [])
-
-  return useCallback(
-    (...args: Parameters<T>) => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current)
-      }
-      timeoutRef.current = setTimeout(() => {
-        callbackRef.current(...args)
-      }, delay)
-    },
-    [delay]
-  )
-}
+// Background color presets
+const BG_COLORS = [
+  { name: 'Dark', value: '#1a1a1a' },
+  { name: 'Darker', value: '#0d0d0d' },
+  { name: 'Navy', value: '#0a1628' },
+  { name: 'Charcoal', value: '#2d2d2d' },
+]
 
 interface SliderControlProps {
   label: string
@@ -80,6 +60,10 @@ interface SliderControlProps {
   formatValue?: (value: number) => string
 }
 
+/**
+ * Slider with immediate visual feedback.
+ * Updates display value on every drag movement, commits to store on release.
+ */
 function SliderControl({ 
   label, 
   value, 
@@ -89,19 +73,49 @@ function SliderControl({
   onChange, 
   formatValue = (v) => v.toFixed(2) 
 }: SliderControlProps) {
+  // Local state for immediate visual feedback during drag
+  const [localValue, setLocalValue] = useState(value)
+  const isDragging = useRef(false)
+
+  // Sync local value when external value changes (e.g., preset applied)
+  useEffect(() => {
+    if (!isDragging.current) {
+      setLocalValue(value)
+    }
+  }, [value])
+
+  const handleInput = (e: React.FormEvent<HTMLInputElement>) => {
+    const newValue = parseFloat((e.target as HTMLInputElement).value)
+    setLocalValue(newValue)
+    // Also update store immediately for real-time 3D feedback
+    onChange(newValue)
+  }
+
+  const handleMouseDown = () => {
+    isDragging.current = true
+  }
+
+  const handleMouseUp = () => {
+    isDragging.current = false
+  }
+
   return (
     <div className="slider-control">
       <div className="slider-header">
         <label className="slider-label">{label}</label>
-        <span className="slider-value">{formatValue(value)}</span>
+        <span className="slider-value">{formatValue(localValue)}</span>
       </div>
       <input
         type="range"
         min={min}
         max={max}
         step={step}
-        value={value}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
+        value={localValue}
+        onInput={handleInput}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
+        onTouchStart={handleMouseDown}
+        onTouchEnd={handleMouseUp}
         className="slider-input"
         aria-label={label}
       />
@@ -109,31 +123,54 @@ function SliderControl({
   )
 }
 
+interface ToggleControlProps {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}
+
+function ToggleControl({ label, checked, onChange }: ToggleControlProps) {
+  return (
+    <label className="toggle-control">
+      <span className="toggle-label">{label}</span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="toggle-input"
+      />
+      <span className="toggle-switch" />
+    </label>
+  )
+}
+
 export default function VisualizationControls() {
   const { 
     visualizationParams, 
+    sceneParams,
     setNodeSize, 
     setLinkThickness, 
     setTextOpacity, 
     setLabelFadeDistance, 
-    setLodDistances,
-    setVisualizationParams 
+    setVisualizationParams,
+    setAutoRotate,
+    setAutoRotateSpeed,
+    setShowAxes,
+    setShowGrid,
+    setBackgroundColor,
+    setAmbientIntensity,
+    setFov,
+    setSceneParams,
   } = useStore()
 
-  // Debounced setters (100ms)
-  const debouncedSetNodeSize = useDebouncedCallback(setNodeSize, 100)
-  const debouncedSetLinkThickness = useDebouncedCallback(setLinkThickness, 100)
-  const debouncedSetTextOpacity = useDebouncedCallback(setTextOpacity, 100)
-  const debouncedSetLabelFadeDistance = useDebouncedCallback(setLabelFadeDistance, 100)
-  const debouncedSetLodDistances = useDebouncedCallback(setLodDistances, 100)
+  const handleReset = useCallback(() => {
+    setVisualizationParams(DEFAULT_VIS_PARAMS)
+    setSceneParams(DEFAULT_SCENE_PARAMS)
+  }, [setVisualizationParams, setSceneParams])
 
-  const handleReset = () => {
-    setVisualizationParams(DEFAULT_PARAMS)
-  }
-
-  const handlePreset = (presetName: keyof typeof PRESETS) => {
+  const handlePreset = useCallback((presetName: keyof typeof PRESETS) => {
     setVisualizationParams(PRESETS[presetName])
-  }
+  }, [setVisualizationParams])
 
   // Keyboard shortcuts for presets
   useEffect(() => {
@@ -153,6 +190,15 @@ export default function VisualizationControls() {
         case '3':
           handlePreset('Balanced')
           break
+        case 'r':
+          setAutoRotate(!sceneParams.autoRotate)
+          break
+        case 'g':
+          setShowGrid(!sceneParams.showGrid)
+          break
+        case 'a':
+          setShowAxes(!sceneParams.showAxes)
+          break
         default:
           break
       }
@@ -160,13 +206,13 @@ export default function VisualizationControls() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [handlePreset, sceneParams.autoRotate, sceneParams.showGrid, sceneParams.showAxes, setAutoRotate, setShowGrid, setShowAxes])
 
   return (
     <div className="visualization-controls">
       <section className="control-section">
-        <h3>Visualization Presets</h3>
-        <p className="shortcut-hint">Keyboard shortcuts: 1 (Overview), 2 (Detail), 3 (Balanced)</p>
+        <h3>Quick Presets</h3>
+        <p className="shortcut-hint">Keys: 1 · 2 · 3</p>
         <div className="preset-buttons">
           {Object.keys(PRESETS).map((presetName) => (
             <button
@@ -183,68 +229,117 @@ export default function VisualizationControls() {
       </section>
 
       <section className="control-section">
-        <h3>Node & Link Settings</h3>
+        <h3>Camera</h3>
+        <p className="shortcut-hint">R = rotate · scroll = zoom</p>
+        <ToggleControl
+          label="Auto-Rotate"
+          checked={sceneParams.autoRotate}
+          onChange={setAutoRotate}
+        />
+        {sceneParams.autoRotate && (
+          <SliderControl
+            label="Rotation Speed"
+            value={sceneParams.autoRotateSpeed}
+            min={0.1}
+            max={5}
+            step={0.1}
+            onChange={setAutoRotateSpeed}
+            formatValue={(v) => `${v.toFixed(1)}x`}
+          />
+        )}
         <SliderControl
-          label="Node Size"
+          label="Field of View"
+          value={sceneParams.fov}
+          min={20}
+          max={100}
+          step={5}
+          onChange={setFov}
+          formatValue={(v) => `${v.toFixed(0)}°`}
+        />
+      </section>
+
+      <section className="control-section">
+        <h3>Scene</h3>
+        <p className="shortcut-hint">G = grid · A = axes</p>
+        <ToggleControl
+          label="Show Grid"
+          checked={sceneParams.showGrid}
+          onChange={setShowGrid}
+        />
+        <ToggleControl
+          label="Show Axes"
+          checked={sceneParams.showAxes}
+          onChange={setShowAxes}
+        />
+        <SliderControl
+          label="Ambient Light"
+          value={sceneParams.ambientIntensity}
+          min={0}
+          max={1}
+          step={0.05}
+          onChange={setAmbientIntensity}
+          formatValue={(v) => `${Math.round(v * 100)}%`}
+        />
+        <div className="color-picker">
+          <span className="slider-label">Background</span>
+          <div className="color-options">
+            {BG_COLORS.map((color) => (
+              <button
+                key={color.value}
+                type="button"
+                className={`color-btn ${sceneParams.backgroundColor === color.value ? 'active' : ''}`}
+                style={{ backgroundColor: color.value }}
+                onClick={() => setBackgroundColor(color.value)}
+                title={color.name}
+                aria-label={`Set background to ${color.name}`}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="control-section">
+        <h3>Points & Connections</h3>
+        <SliderControl
+          label="Point Size"
           value={visualizationParams.nodeSize}
           min={0.01}
           max={0.2}
           step={0.01}
-          onChange={debouncedSetNodeSize}
+          onChange={setNodeSize}
           formatValue={(v) => v.toFixed(2)}
         />
         <SliderControl
-          label="Link Thickness"
+          label="Line Width"
           value={visualizationParams.linkThickness}
           min={1}
           max={10}
           step={0.5}
-          onChange={debouncedSetLinkThickness}
+          onChange={setLinkThickness}
           formatValue={(v) => v.toFixed(1)}
         />
       </section>
 
       <section className="control-section">
-        <h3>Text & Labels</h3>
+        <h3>Labels</h3>
         <SliderControl
-          label="Text Opacity"
+          label="Opacity"
           value={visualizationParams.textOpacity}
           min={0}
           max={1}
           step={0.05}
-          onChange={debouncedSetTextOpacity}
-          formatValue={(v) => v.toFixed(2)}
+          onChange={setTextOpacity}
+          formatValue={(v) => `${Math.round(v * 100)}%`}
         />
         <SliderControl
-          label="Label Fade Distance"
+          label="Visible Range"
           value={visualizationParams.labelFadeDistance}
           min={10}
           max={100}
           step={5}
-          onChange={debouncedSetLabelFadeDistance}
-          formatValue={(v) => v.toFixed(0)}
+          onChange={setLabelFadeDistance}
+          formatValue={(v) => `${v.toFixed(0)}m`}
         />
-      </section>
-
-      <section className="control-section">
-        <h3>Level of Detail (LOD)</h3>
-        <p className="hint">Distance thresholds for each LOD level</p>
-        {visualizationParams.lodDistances.map((distance, index) => (
-          <SliderControl
-            key={`lod-${index}`}
-            label={`LOD Level ${index}`}
-            value={distance}
-            min={0}
-            max={100}
-            step={5}
-            onChange={(value) => {
-              const newDistances = [...visualizationParams.lodDistances] as [number, number, number, number]
-              newDistances[index] = value
-              debouncedSetLodDistances(newDistances)
-            }}
-            formatValue={(v) => v.toFixed(0)}
-          />
-        ))}
       </section>
 
       <section className="control-section">

@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState, useEffect } from 'react'
+import { useMemo, useRef, useState, useCallback } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Line, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { useStore } from '../hooks/useStore'
-import type { TrajectoryStep, TokenInfo } from '../types'
+import type { TrajectoryStep, TokenInfo, VocabularyToken } from '../types'
 
 // Probability to color mapping (red = low, yellow = medium, green = high)
 function probabilityToColor(probability: number): THREE.Color {
@@ -98,8 +98,8 @@ function filterTokensByProbabilityMass(
   return { filtered, count: filtered.length }
 }
 
-// Calculate branch positions around a main position
-function calculateBranchPositions(
+// Calculate branch positions around a main position (FALLBACK - used when vocabulary positions unavailable)
+function calculateFallbackBranchPositions(
   mainPosition: [number, number, number],
   branchCount: number,
   branchLength: number = 0.3
@@ -110,6 +110,7 @@ function calculateBranchPositions(
   const [x, y, z] = mainPosition
   
   // Distribute branches in a circle around the main position
+  // NOTE: This is a geometric fallback when real UMAP positions are unavailable
   for (let i = 0; i < branchCount; i++) {
     const angle = (i / branchCount) * Math.PI * 2
     const branchX = x + Math.cos(angle) * branchLength
@@ -120,6 +121,19 @@ function calculateBranchPositions(
   }
   
   return positions
+}
+
+// Lookup token position from vocabulary cache by token ID
+function lookupVocabularyPosition(
+  tokenId: number,
+  vocabularyTokens: VocabularyToken[] | undefined
+): [number, number, number] | null {
+  if (!vocabularyTokens || vocabularyTokens.length === 0) return null
+  
+  // Direct lookup - tokens array is indexed by token ID in the backend
+  // If token IDs are sparse, we need to search
+  const token = vocabularyTokens.find(t => t.id === tokenId)
+  return token ? token.position : null
 }
 
 // Top-k tooltip component with probability bars
@@ -566,15 +580,22 @@ function ProbabilityLegend() {
 }
 
 // Branch visualization component for dynamic branches based on probability mass
+// Uses REAL vocabulary UMAP positions when available for scientifically accurate visualization
 function BranchVisualization({
   step,
   mainPosition,
   topP = 0.9,
+  onMetadataUpdate,
 }: {
   step: TrajectoryStep
   mainPosition: [number, number, number]
   topP?: number
+  onMetadataUpdate?: (stepIndex: number, metadata: { probMassCount: number; entropy: number }) => void
 }) {
+  // Access vocabulary positions from store
+  const { vocabularyPositions } = useStore()
+  const vocabularyTokens = vocabularyPositions?.tokens
+  
   // Filter tokens by probability mass
   const { filtered: filteredTokens, count: branchCount } = useMemo(() => {
     return filterTokensByProbabilityMass(step.topKTokens, topP)
@@ -591,85 +612,112 @@ function BranchVisualization({
     return { entropy: ent, normalizedEntropy: normEnt }
   }, [filteredTokens])
   
-  // Update step with probMassCount and entropy (for tracking) - use useEffect for side effects
-  useEffect(() => {
-    step.probMassCount = branchCount
-    step.entropy = entropy
-  }, [step, branchCount, entropy])
-  
-  // Branch length parameters
-  const baseBranchLength = 0.3
-  const maxBranchLength = 0.6
-  const targetBranchLength = baseBranchLength + normalizedEntropy * (maxBranchLength - baseBranchLength)
-  
-  // Breathing animation: amplitude based on normalized entropy
-  const breathingAmplitude = normalizedEntropy * 0.1 // uncertain steps breathe more
-  const breathingSpeed = 2 // cycles per second
-  
-  const groupRef = useRef<THREE.Group>(null)
-  const timeRef = useRef(0)
-  
-  // Update time and compute breathing factor
-  useFrame((_state, delta) => {
-    timeRef.current += delta
-    if (groupRef.current) {
-      // Breathing factor: sine wave oscillation
-      const breathingFactor = Math.sin(timeRef.current * breathingSpeed * Math.PI * 2) * breathingAmplitude
-      const currentBranchLength = targetBranchLength + breathingFactor
-      
-      // Scale the group relative to its origin (which is at mainPosition)
-      const scale = currentBranchLength / targetBranchLength
-      groupRef.current.scale.setScalar(scale)
+  // Report metadata via callback instead of mutating step object (React-safe)
+  // This is called during render via useMemo to avoid useEffect timing issues
+  useMemo(() => {
+    if (onMetadataUpdate) {
+      onMetadataUpdate(step.step, { probMassCount: branchCount, entropy })
     }
-  })
+  }, [step.step, branchCount, entropy, onMetadataUpdate])
   
-  // Calculate branch positions relative to mainPosition (offsets)
-  const branchOffsets = useMemo(() => {
-    const absolutePositions = calculateBranchPositions(mainPosition, branchCount, targetBranchLength)
-    return absolutePositions.map(pos => [
-      pos[0] - mainPosition[0],
-      pos[1] - mainPosition[1],
-      pos[2] - mainPosition[2],
-    ] as [number, number, number])
-  }, [mainPosition, branchCount, targetBranchLength])
+  // Calculate branch positions - USE REAL VOCABULARY POSITIONS when available
+  const branchPositionsWithTokens = useMemo(() => {
+    const result: Array<{
+      token: TokenInfo
+      position: [number, number, number]
+      isRealPosition: boolean  // Flag to indicate if this is a real UMAP position
+    }> = []
+    
+    // Branch length parameters (for fallback positioning)
+    const baseBranchLength = 0.3
+    const maxBranchLength = 0.6
+    const targetBranchLength = baseBranchLength + normalizedEntropy * (maxBranchLength - baseBranchLength)
+    
+    // For each filtered token, try to get its real UMAP position
+    for (let i = 0; i < filteredTokens.length; i++) {
+      const token = filteredTokens[i]
+      const realPosition = lookupVocabularyPosition(token.id, vocabularyTokens)
+      
+      if (realPosition) {
+        // Use real UMAP position from vocabulary cache
+        result.push({
+          token,
+          position: realPosition,
+          isRealPosition: true,
+        })
+      } else {
+        // Fallback to geometric position around main node
+        const fallbackPositions = calculateFallbackBranchPositions(
+          mainPosition,
+          filteredTokens.length,
+          targetBranchLength
+        )
+        result.push({
+          token,
+          position: fallbackPositions[i] || mainPosition,
+          isRealPosition: false,
+        })
+      }
+    }
+    
+    return result
+  }, [filteredTokens, vocabularyTokens, mainPosition, normalizedEntropy])
   
   // Glow intensity based on confidence (inverse of normalized entropy)
   const glowIntensity = 1 - normalizedEntropy
   
+  // Breathing animation parameters
+  const breathingAmplitude = normalizedEntropy * 0.1
+  const breathingSpeed = 2
+  
+  const groupRef = useRef<THREE.Group>(null)
+  const timeRef = useRef(0)
+  
+  // Update time and compute breathing factor (only affects fallback positions)
+  useFrame((_state, delta) => {
+    timeRef.current += delta
+    // Breathing animation could be applied here if needed for fallback positions
+    // For real UMAP positions, we don't animate as they represent fixed semantic locations
+  })
+  
   if (branchCount === 0) return null
   
   return (
-    <group ref={groupRef} position={mainPosition}>
+    <group ref={groupRef}>
       {/* Render branches */}
-      {filteredTokens.map((token, index) => {
-        const offset = branchOffsets[index]
-        if (!offset) return null
+      {branchPositionsWithTokens.map((item, index) => {
+        const { token, position, isRealPosition } = item
         
-        // Create line from origin to offset
+        // Create line from main position to branch position
         const linePoints = [
-          new THREE.Vector3(0, 0, 0),
-          new THREE.Vector3(...offset),
+          new THREE.Vector3(...mainPosition),
+          new THREE.Vector3(...position),
         ]
         
         // Color based on token probability
         const branchColor = probabilityToColor(token.probability)
         
-        // Adjust opacity based on glow intensity (confidence)
-        const nodeOpacity = 0.4 + glowIntensity * 0.4 // range 0.4-0.8
+        // Different styling for real vs fallback positions
+        const nodeOpacity = isRealPosition 
+          ? 0.6 + glowIntensity * 0.3  // More visible for real positions
+          : 0.3 + glowIntensity * 0.3  // Less visible for fallback
+        
+        const lineStyle = isRealPosition ? false : true  // Dashed for fallback, solid for real
         
         return (
           <group key={index}>
-            {/* Branch line */}
+            {/* Branch line - connects chosen token to alternative's position */}
             <Line
               points={linePoints}
               color={branchColor}
-              lineWidth={1}
-              dashed={true}
+              lineWidth={isRealPosition ? 1.5 : 1}
+              dashed={lineStyle}
+              opacity={isRealPosition ? 0.7 : 0.4}
             />
             
-            {/* Branch node with glow effect */}
-            <mesh position={offset}>
-              <sphereGeometry args={[0.02, 8, 8]} />
+            {/* Branch node at alternative token's position */}
+            <mesh position={position}>
+              <sphereGeometry args={[isRealPosition ? 0.025 : 0.02, 8, 8]} />
               <meshStandardMaterial
                 color={branchColor}
                 transparent
@@ -682,20 +730,24 @@ function BranchVisualization({
             {/* Token label (small) */}
             <Html
               center
-              position={[0, 0.03, 0]}
+              position={[position[0], position[1] + 0.04, position[2]]}
               style={{ pointerEvents: 'none' }}
             >
               <div style={{
-                background: 'rgba(30, 30, 40, 0.8)',
+                background: isRealPosition 
+                  ? 'rgba(0, 100, 50, 0.85)' 
+                  : 'rgba(30, 30, 40, 0.8)',
                 padding: '1px 3px',
                 borderRadius: '2px',
                 fontSize: '8px',
                 color: '#fff',
                 fontFamily: 'monospace',
                 whiteSpace: 'nowrap',
-                opacity: 0.7,
+                opacity: isRealPosition ? 0.9 : 0.7,
+                border: isRealPosition ? '1px solid rgba(0, 200, 100, 0.5)' : 'none',
               }}>
                 {token.text || '␣'} ({(token.probability * 100).toFixed(0)}%)
+                {!isRealPosition && <span style={{ color: '#ff9500', marginLeft: '2px' }}>*</span>}
               </div>
             </Html>
           </group>
@@ -706,17 +758,32 @@ function BranchVisualization({
 }
 
 export function TrajectoryPath() {
-  const { trajectory } = useStore()
+  const { trajectory, visualizationParams } = useStore()
   const { steps, isGenerating, currentStep } = trajectory
   
   // Show labels after generation completes (not during to reduce clutter)
   const showLabels = !isGenerating && steps.length > 0
   
+  // Track step metadata (entropy, probMassCount) without mutating step objects
+  const [stepMetadata, setStepMetadata] = useState<Map<number, { probMassCount: number; entropy: number }>>(new Map())
+  
+  // Callback to update metadata from BranchVisualization (React-safe, no object mutation)
+  const handleMetadataUpdate = useCallback((stepIndex: number, metadata: { probMassCount: number; entropy: number }) => {
+    setStepMetadata(prev => {
+      const next = new Map(prev)
+      next.set(stepIndex, metadata)
+      return next
+    })
+  }, [])
+  
   // Generate 3D positions from embeddings using simple projection
   // (In production, these would come from UMAP via backend)
   const positions = useMemo(() => {
     return steps.map((step, idx) => {
-      if (step.position3d) {
+      if (step.position3d && 
+          Array.isArray(step.position3d) && 
+          step.position3d.length === 3 &&
+          step.position3d.every(v => typeof v === 'number' && !isNaN(v))) {
         return step.position3d
       }
       // Fallback: simple spiral path for visualization
@@ -752,7 +819,7 @@ export function TrajectoryPath() {
         <Line
           points={linePoints}
           color="#ff9500"
-          lineWidth={2}
+          lineWidth={visualizationParams.linkThickness}
           dashed={false}
         />
       )}
@@ -780,13 +847,14 @@ export function TrajectoryPath() {
         />
       ))}
       
-      {/* Dynamic branches based on probability mass */}
+      {/* Dynamic branches based on probability mass - using REAL vocabulary positions */}
       {steps.map((step, idx) => (
         <BranchVisualization
           key={`branch-${idx}`}
           step={step}
           mainPosition={positions[idx]}
-          topP={0.9} // Default top_p value
+          topP={0.9} // TODO: Make configurable via visualizationParams
+          onMetadataUpdate={handleMetadataUpdate}
         />
       ))}
       

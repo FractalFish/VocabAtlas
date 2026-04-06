@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
+import SelectionDetails from './components/SelectionDetails'
 import { useStore } from './hooks/useStore'
 import { api, streamGenerate } from './services/api'
 import './App.css'
@@ -22,10 +23,44 @@ function App() {
     setVocabularyPositions,
     setVocabularyLoading,
     setVocabularyError,
+    loadingStatus,
+    setLoadingStatus,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+
+  // Poll loading status
+  const pollStatus = useCallback(async () => {
+    try {
+      const status = await api.getStatus()
+      setLoadingStatus(status)
+    } catch (error) {
+      console.error('Failed to get status:', error)
+    }
+  }, [setLoadingStatus])
+
+  // Track if polling should continue (use ref to avoid re-triggering effect)
+  const shouldPollRef = useRef(true)
+  
+  // Update ref when stage changes
+  useEffect(() => {
+    shouldPollRef.current = loadingStatus.stage !== 'ready' && loadingStatus.stage !== 'error'
+  }, [loadingStatus.stage])
+
+  useEffect(() => {
+    // Initial status check
+    pollStatus()
+    
+    // Poll every 500ms while not ready
+    const interval = setInterval(() => {
+      if (shouldPollRef.current) {
+        pollStatus()
+      }
+    }, 500)
+    
+    return () => clearInterval(interval)
+  }, [pollStatus])
 
   useEffect(() => {
     api.health().then(setHealth).catch(console.error)
@@ -181,14 +216,50 @@ function App() {
     )
   }
 
+  // Compute status display
+  const getStatusDisplay = () => {
+    const { stage, message, detail, progress } = loadingStatus
+    
+    if (stage === 'ready') {
+      return { text: 'Ready', isActive: true, showProgress: false }
+    }
+    if (stage === 'error') {
+      return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false }
+    }
+    if (stage === 'idle') {
+      return { text: 'Initializing...', isActive: false, showProgress: false }
+    }
+    
+    // Active loading states
+    let text = message
+    if (detail) {
+      text = detail
+    }
+    if (progress !== null) {
+      text += ` (${Math.round(progress * 100)}%)`
+    }
+    
+    return { text, isActive: false, showProgress: true, progress }
+  }
+  
+  const statusDisplay = getStatusDisplay()
+
   return (
     <div className="app">
       <Toaster position="top-right" />
       <header className="app-header">
         <h1>Latent Lens</h1>
         <div className="status">
-          <span className={`status-dot ${health?.status === 'healthy' ? 'active' : ''}`} />
-          <span>{health?.model_loaded ? 'Model Ready' : 'Model Not Loaded'}</span>
+          <span className={`status-dot ${statusDisplay.isActive ? 'active' : loadingStatus.stage === 'error' ? 'error' : 'loading'}`} />
+          <span className="status-text">{statusDisplay.text}</span>
+          {statusDisplay.showProgress && statusDisplay.progress !== null && (
+            <div className="status-progress">
+              <div 
+                className="status-progress-bar" 
+                style={{ width: `${Math.round((statusDisplay.progress ?? 0) * 100)}%` }}
+              />
+            </div>
+          )}
         </div>
       </header>
       
@@ -205,6 +276,7 @@ function App() {
             provider={modelProvider}
             onProviderChange={setModelProvider}
           />
+          <SelectionDetails />
           <VisualizationControls />
         </aside>
         

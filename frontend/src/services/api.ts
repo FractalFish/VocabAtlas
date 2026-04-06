@@ -108,10 +108,33 @@ export interface LoadModelResponse {
   model: string
 }
 
+export interface LoadingStatus {
+  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
+  message: string
+  progress: number | null
+  detail: string | null
+  error: string | null
+  modelName: string | null
+  vocabSize: number | null
+}
+
 export const api = {
   health: async (): Promise<HealthResponse> => {
     const { data } = await client.get<HealthResponse>('/health')
     return data
+  },
+
+  getStatus: async (): Promise<LoadingStatus> => {
+    const { data } = await client.get('/status')
+    return {
+      stage: data.stage,
+      message: data.message,
+      progress: data.progress,
+      detail: data.detail,
+      error: data.error,
+      modelName: data.model_name,
+      vocabSize: data.vocab_size,
+    }
   },
 
   embed: async (text: string, provider: string = 'huggingface'): Promise<EmbeddingResponse> => {
