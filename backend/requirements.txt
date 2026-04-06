@@ -15,6 +15,7 @@ accelerate==1.13.0
 
 scikit-learn==1.8.0
 umap-learn==0.5.11
+tbb==2021.11.0  # Thread-safe backend for Numba (used by UMAP)
 # hdbscan - requires complex build, use sklearn DBSCAN instead
 numpy==2.4.4
 pydantic==2.12.5

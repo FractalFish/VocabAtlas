@@ -3,6 +3,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Ensure Numba uses thread-safe TBB backend to prevent workqueue crashes during async UMAP requests
+ENV NUMBA_THREADING_LAYER=tbb
+
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
     curl \
