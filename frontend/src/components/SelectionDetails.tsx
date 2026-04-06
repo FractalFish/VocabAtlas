@@ -13,11 +13,14 @@ import './SelectionDetails.css'
  */
 export default function SelectionDetails() {
   const { 
-    selectedEmbedding, 
+    selectedEmbedding,
+    selectedStepIndex,
     embeddings, 
     clusters,
+    trajectory,
     vocabularyPositions,
     setSelectedEmbedding,
+    setSelectedStepIndex,
   } = useStore()
   
   // Find selected item - could be from embeddings or vocabulary
@@ -145,9 +148,61 @@ export default function SelectionDetails() {
           <label>Model</label>
           <div className="detail-value">{vocabularyPositions?.modelName || 'Unknown'}</div>
         </div>
-      </div>
-    )
-  }
-  
-  return null
+       </div>
+     )
+   }
+   
+   // Handle trajectory step
+   const selectedStep = selectedStepIndex !== null ? trajectory.steps.find(step => step.step === selectedStepIndex) : null
+   if (selectedStep) {
+     return (
+       <div className="selection-details">
+         <div className="selection-header">
+           <h3>Trajectory Step</h3>
+           <button 
+             className="close-btn" 
+             onClick={() => setSelectedStepIndex(null)}
+             title="Clear selection"
+           >
+             ×
+           </button>
+         </div>
+         
+         <div className="detail-section">
+           <label>Step Number</label>
+           <div className="detail-value">{selectedStep.step}</div>
+         </div>
+         
+         <div className="detail-section">
+           <label>Selected Token</label>
+           <div className="detail-value">{selectedStep.token.text || '<special>'}</div>
+         </div>
+         
+         <div className="detail-section">
+           <label>Token ID</label>
+           <div className="detail-value">{selectedStep.token.id}</div>
+         </div>
+         
+         <div className="detail-section">
+           <label>Probability Mass Count</label>
+           <div className="detail-value">{selectedStep.probMassCount ?? selectedStep.token.probability ? 'N/A' : selectedStep.topKTokens.length}</div>
+         </div>
+         
+         <div className="detail-section">
+           <label>Entropy (Confidence)</label>
+           <div className="detail-value">
+             {selectedStep.entropy !== undefined ? selectedStep.entropy.toFixed(4) : 'N/A'} 
+             <small> (lower = more confident)</small>
+           </div>
+         </div>
+         
+         <div className="detail-section">
+           <label>Top-K Alternatives</label>
+           <div className="detail-value">{selectedStep.topKTokens.length}</div>
+         </div>
+       </div>
+     )
+   }
+   
+   return null
 }

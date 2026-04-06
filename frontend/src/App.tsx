@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
@@ -22,7 +22,6 @@ function App() {
     addTrajectoryStep,
     setGenerating,
     setVocabularyPositions,
-    vocabularyLoading,
     setVocabularyLoading,
     setVocabularyError,
     loadingStatus,
@@ -32,38 +31,29 @@ function App() {
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  // Poll loading status
-  const pollStatus = useCallback(async () => {
-    try {
-      const status = await api.getStatus()
-      setLoadingStatus(status)
-    } catch (error) {
-      console.error('Failed to get status:', error)
+  // SSE for real-time status updates (replaces polling)
+  useEffect(() => {
+    let cleanup: (() => void) | undefined
+    
+    const startStatusStream = () => {
+      cleanup = api.streamStatus(
+        (status) => {
+          setLoadingStatus(status)
+        },
+        (error) => {
+          console.error('Status stream error:', error)
+          // Retry after delay on connection error
+          setTimeout(startStatusStream, 3000)
+        }
+      )
+    }
+    
+    startStatusStream()
+    
+    return () => {
+      if (cleanup) cleanup()
     }
   }, [setLoadingStatus])
-
-  // Track if polling should continue (use ref to avoid re-triggering effect)
-  const shouldPollRef = useRef(true)
-  
-  // Update ref when stage changes or when vocabulary is manually loading
-  useEffect(() => {
-    const isActivelyLoading = loadingStatus.stage !== 'ready' && loadingStatus.stage !== 'idle' && loadingStatus.stage !== 'error'
-    shouldPollRef.current = isActivelyLoading || vocabularyLoading
-  }, [loadingStatus.stage, vocabularyLoading])
-
-  useEffect(() => {
-    // Initial status check
-    pollStatus()
-    
-    // Poll every 500ms while not ready
-    const interval = setInterval(() => {
-      if (shouldPollRef.current) {
-        pollStatus()
-      }
-    }, 500)
-    
-    return () => clearInterval(interval)
-  }, [pollStatus])
 
   useEffect(() => {
     let mounted = true

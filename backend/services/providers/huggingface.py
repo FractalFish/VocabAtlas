@@ -94,7 +94,7 @@ class HuggingFaceProvider(ModelProvider):
         # Load model
         self._model = AutoModelForCausalLM.from_pretrained(
             model_path,
-            torch_dtype=self.dtype,
+            dtype=self.dtype,
             device_map=self.device,
             trust_remote_code=kwargs.get("trust_remote_code", True),
         )

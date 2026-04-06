@@ -125,14 +125,16 @@ function createChunks(
 }
 
 // Single chunk with LOD based on camera distance
-function ChunkLOD({ 
-  chunk, 
+function ChunkLOD({
+  chunk,
   lodDistances,
-  cameraPosition 
-}: { 
+  cameraPosition,
+  onPointClick,
+}: {
   chunk: Chunk
   lodDistances: [number, number, number, number]
   cameraPosition: THREE.Vector3
+  onPointClick?: (index: number) => void
 }) {
   const distance = cameraPosition.distanceTo(chunk.centroid)
   
@@ -167,7 +169,7 @@ function ChunkLOD({
   
   // High detail: instanced spheres (only for small chunks nearby)
   if (lodLevel === 0 && chunk.count < 1000) {
-    return <HighDetailChunk chunk={chunk} />
+    return <HighDetailChunk chunk={chunk} onPointClick={onPointClick} />
   }
   
   // All other levels: points with varying sizes
@@ -188,7 +190,7 @@ function ChunkLOD({
 }
 
 // High detail instanced spheres for nearby chunks
-function HighDetailChunk({ chunk }: { chunk: Chunk }) {
+function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?: (index: number) => void }) {
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const tempObject = useMemo(() => new THREE.Object3D(), [])
   const tempColor = useMemo(() => new THREE.Color(), [])
@@ -212,7 +214,16 @@ function HighDetailChunk({ chunk }: { chunk: Chunk }) {
   }, [chunk, tempObject, tempColor])
   
   return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, chunk.count]}>
+    <instancedMesh
+      ref={meshRef}
+      args={[undefined, undefined, chunk.count]}
+      onClick={(e) => {
+        if (onPointClick && e.instanceId !== undefined) {
+          e.stopPropagation()
+          onPointClick(chunk.indices[e.instanceId])
+        }
+      }}
+    >
       <sphereGeometry args={[0.04, 6, 6]} />
       <meshStandardMaterial vertexColors />
     </instancedMesh>
@@ -254,15 +265,15 @@ function ClusterNode({
   )
 }
 
-export function ChunkedLODPointCloud({ 
-  positions, 
-  colors, 
+export function ChunkedLODPointCloud({
+  positions,
+  colors,
   count,
   chunkSize = 500,
   lodDistances = [0, 15, 30, 60],  // 4 boundaries for 4 LOD levels
   clusterThreshold = 80,
   clusterData,
-  // onPointClick - TODO: implement click handling with chunk indices
+  onPointClick,
 }: ChunkedLODPointCloudProps) {
   const { camera } = useThree()
   const [cameraPosition, setCameraPosition] = useState(() => camera.position.clone())
@@ -351,11 +362,12 @@ export function ChunkedLODPointCloud({
   return (
     <group>
       {chunks.map((chunk, idx) => (
-        <ChunkLOD 
+        <ChunkLOD
           key={idx}
           chunk={chunk}
           lodDistances={lodDistances}
           cameraPosition={cameraPosition}
+          onPointClick={onPointClick}
         />
       ))}
     </group>

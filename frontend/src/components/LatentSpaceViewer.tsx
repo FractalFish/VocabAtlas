@@ -120,56 +120,81 @@ function DataPoints() {
   const selectedIdx = selectedEmb ? embeddings.indexOf(selectedEmb) : -1;
   const selectedClusterId = selectedIdx !== -1 ? clusters[selectedIdx] ?? -1 : -1;
   const selectedColor = selectedClusterId === -1 ? '#666' : colors[selectedClusterId % colors.length];
+  
+  // Find trajectory token IDs to highlight in vocabulary point cloud
+  const trajectoryTokenIds = new Set(trajectory.steps.map(step => step.token.id));
+  const trajectoryEmb = embeddings.filter(emb => trajectoryTokenIds.has(emb.id));
 
-  return (
-    <group>
-      {embeddings.length > 0 && (
-        <LODPointCloud 
-          positions={positions} 
-          colors={colorData} 
-          count={embeddings.length}
-          onPointClick={(index) => {
-            const emb = embeddings[index];
-            if (emb) {
-              setSelectedEmbedding(selectedEmbedding === emb.id ? null : emb.id);
-            }
-          }}
-        />
-      )}
-      {selectedEmb && (
-        <group position={selectedEmb.position}>
-          <mesh
-            onClick={() => setSelectedEmbedding(null)}
-            onPointerOver={() => document.body.style.cursor = 'pointer'}
-            onPointerOut={() => document.body.style.cursor = 'auto'}
-          >
-            <sphereGeometry args={[0.15, 16, 16]} />
-            <meshStandardMaterial 
-              color={selectedColor} 
-              emissive={selectedColor}
-              emissiveIntensity={0.5}
-            />
-          </mesh>
-          <Html position={[0, 0.2, 0]} center>
-            <div style={{ 
-              background: 'rgba(0,0,0,0.8)', 
-              padding: '8px 12px', 
-              borderRadius: '4px',
-              color: '#fff',
-              fontSize: '12px',
-              maxWidth: '200px',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis'
-            }}>
-              {selectedEmb.text}
-            </div>
-          </Html>
-        </group>
-      )}
-      <TrajectoryPath />
-    </group>
-  )
+   return (
+     <group>
+       {embeddings.length > 0 && (
+         <>
+           <LODPointCloud 
+             positions={positions} 
+             colors={colorData} 
+             count={embeddings.length}
+             onPointClick={(index) => {
+               const emb = embeddings[index];
+               if (emb) {
+                 setSelectedEmbedding(selectedEmbedding === emb.id ? null : emb.id);
+               }
+             }}
+           />
+           {trajectoryEmb.length > 0 && (
+             <LODPointCloud 
+               positions={new Float32Array(trajectoryEmb.map(e => [e.position[0], e.position[1], e.position[2]]).flat())}
+               colors={new Float32Array(trajectoryEmb.map((_, idx) => {
+                 const clusterId = clusters[embeddings.findIndex(e => e.id === trajectoryEmb[idx].id)] ?? -1;
+                 const hexColor = clusterId === -1 ? '#ff9500' : colors[clusterId % colors.length];
+                 const tempColor = new THREE.Color();
+                 tempColor.set(hexColor);
+                 return [tempColor.r, tempColor.g, tempColor.b];
+               }).flat())}
+               count={trajectoryEmb.length}
+               onPointClick={(index) => {
+                 const emb = trajectoryEmb[index];
+                 if (emb) {
+                   setSelectedEmbedding(selectedEmbedding === emb.id ? null : emb.id);
+                 }
+               }}
+             />
+           )}
+         </>
+       )}
+       {selectedEmb && (
+         <group position={selectedEmb.position}>
+           <mesh
+             onClick={() => setSelectedEmbedding(null)}
+             onPointerOver={() => document.body.style.cursor = 'pointer'}
+             onPointerOut={() => document.body.style.cursor = 'auto'}
+           >
+             <sphereGeometry args={[0.15, 16, 16]} />
+             <meshStandardMaterial 
+               color={selectedColor} 
+               emissive={selectedColor}
+               emissiveIntensity={0.5}
+             />
+           </mesh>
+           <Html position={[0, 0.2, 0]} center>
+             <div style={{ 
+               background: 'rgba(0,0,0,0.8)', 
+               padding: '8px 12px', 
+               borderRadius: '4px',
+               color: '#fff',
+               fontSize: '12px',
+               maxWidth: '200px',
+               whiteSpace: 'nowrap',
+               overflow: 'hidden',
+               textOverflow: 'ellipsis'
+             }}>
+               {selectedEmb.text}
+             </div>
+           </Html>
+         </group>
+       )}
+       <TrajectoryPath />
+     </group>
+   )
 }
 
 function Axes() {

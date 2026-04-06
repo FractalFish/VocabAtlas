@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Line, Html } from '@react-three/drei'
 import * as THREE from 'three'
@@ -123,17 +123,17 @@ function calculateFallbackBranchPositions(
   return positions
 }
 
-// Lookup token position from vocabulary cache by token ID
-function lookupVocabularyPosition(
-  tokenId: number,
+// Build an O(1) lookup map from token ID to position.
+// Called once per vocabulary load via useMemo, not per-lookup.
+function buildVocabPositionMap(
   vocabularyTokens: VocabularyToken[] | undefined
-): [number, number, number] | null {
-  if (!vocabularyTokens || vocabularyTokens.length === 0) return null
-  
-  // Direct lookup - tokens array is indexed by token ID in the backend
-  // If token IDs are sparse, we need to search
-  const token = vocabularyTokens.find(t => t.id === tokenId)
-  return token ? token.position : null
+): Map<number, [number, number, number]> {
+  const map = new Map<number, [number, number, number]>()
+  if (!vocabularyTokens) return map
+  for (const t of vocabularyTokens) {
+    map.set(t.id, t.position)
+  }
+  return map
 }
 
 // Top-k tooltip component with probability bars
@@ -457,12 +457,14 @@ function TrajectoryNode({
   isCurrentStep,
   isGenerating,
   showLabels,
+  onSelectStep,
 }: {
   step: TrajectoryStep
   position: [number, number, number]
   isCurrentStep: boolean
   isGenerating: boolean
   showLabels: boolean
+  onSelectStep?: (stepIndex: number) => void
 }) {
   const [showTopK, setShowTopK] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
@@ -484,11 +486,14 @@ function TrajectoryNode({
   return (
     <group position={position}>
       {/* Node sphere - size and color based on probability */}
-      <mesh
-        onPointerOver={() => setIsHovered(true)}
-        onPointerOut={() => setIsHovered(false)}
-        onClick={() => setShowTopK(!showTopK)}
-      >
+       <mesh
+         onPointerOver={() => setIsHovered(true)}
+         onPointerOut={() => setIsHovered(false)}
+         onClick={() => {
+           setShowTopK(!showTopK)
+           if (onSelectStep) onSelectStep(step.step)
+         }}
+       >
         <sphereGeometry args={[nodeSize, 12, 12]} />
         <meshBasicMaterial
           color={nodeColor}
@@ -595,12 +600,18 @@ function BranchVisualization({
   // Access vocabulary positions from store
   const { vocabularyPositions } = useStore()
   const vocabularyTokens = vocabularyPositions?.tokens
-  
+
+  // Build O(1) position map once per vocabulary load — avoids O(N) find() per branch token
+  const vocabPositionMap = useMemo(
+    () => buildVocabPositionMap(vocabularyTokens),
+    [vocabularyTokens]
+  )
+
   // Filter tokens by probability mass
   const { filtered: filteredTokens, count: branchCount } = useMemo(() => {
     return filterTokensByProbabilityMass(step.topKTokens, topP)
   }, [step.topKTokens, topP])
-  
+
   // Calculate entropy and normalized entropy for confidence breathing
   const { entropy, normalizedEntropy } = useMemo(() => {
     if (filteredTokens.length === 0) {
@@ -611,15 +622,14 @@ function BranchVisualization({
     const normEnt = normalizeEntropy(ent, filteredTokens.length)
     return { entropy: ent, normalizedEntropy: normEnt }
   }, [filteredTokens])
-  
-  // Report metadata via callback instead of mutating step object (React-safe)
-  // This is called during render via useMemo to avoid useEffect timing issues
-  useMemo(() => {
+
+  // Report metadata via callback — useEffect, not useMemo, for side effects
+  useEffect(() => {
     if (onMetadataUpdate) {
       onMetadataUpdate(step.step, { probMassCount: branchCount, entropy })
     }
   }, [step.step, branchCount, entropy, onMetadataUpdate])
-  
+
   // Calculate branch positions - USE REAL VOCABULARY POSITIONS when available
   const branchPositionsWithTokens = useMemo(() => {
     const result: Array<{
@@ -627,17 +637,17 @@ function BranchVisualization({
       position: [number, number, number]
       isRealPosition: boolean  // Flag to indicate if this is a real UMAP position
     }> = []
-    
+
     // Branch length parameters (for fallback positioning)
     const baseBranchLength = 0.3
     const maxBranchLength = 0.6
     const targetBranchLength = baseBranchLength + normalizedEntropy * (maxBranchLength - baseBranchLength)
-    
+
     // For each filtered token, try to get its real UMAP position
     for (let i = 0; i < filteredTokens.length; i++) {
       const token = filteredTokens[i]
-      const realPosition = lookupVocabularyPosition(token.id, vocabularyTokens)
-      
+      const realPosition = vocabPositionMap.get(token.id) ?? null
+
       if (realPosition) {
         // Use real UMAP position from vocabulary cache
         result.push({
@@ -659,9 +669,9 @@ function BranchVisualization({
         })
       }
     }
-    
+
     return result
-  }, [filteredTokens, vocabularyTokens, mainPosition, normalizedEntropy])
+  }, [filteredTokens, vocabPositionMap, mainPosition, normalizedEntropy])
   
   // Glow intensity based on confidence (inverse of normalized entropy)
   const glowIntensity = 1 - normalizedEntropy
@@ -673,11 +683,21 @@ function BranchVisualization({
   const groupRef = useRef<THREE.Group>(null)
   const timeRef = useRef(0)
   
-  // Update time and compute breathing factor (only affects fallback positions)
+  // Update time and apply breathing animation to fallback positions
   useFrame((_state, delta) => {
-    timeRef.current += delta
-    // Breathing animation could be applied here if needed for fallback positions
-    // For real UMAP positions, we don't animate as they represent fixed semantic locations
+    if (groupRef.current) {
+      timeRef.current += delta
+      // Apply breathing animation only to fallback positions (geometric estimates)
+      // Real UMAP positions represent fixed semantic locations and should not animate
+      const offset = Math.sin(timeRef.current * breathingSpeed) * breathingAmplitude
+      groupRef.current.children.forEach((child, index) => {
+        const branchData = branchPositionsWithTokens[index]
+        if (branchData && !branchData.isRealPosition) {
+          // Set absolute Y offset (sine wave around 0) — never use += here, it accumulates
+          child.position.y = offset
+        }
+      })
+    }
   })
   
   if (branchCount === 0) return null
@@ -758,23 +778,11 @@ function BranchVisualization({
 }
 
 export function TrajectoryPath() {
-  const { trajectory, visualizationParams } = useStore()
+  const { trajectory, visualizationParams, setSelectedStepIndex } = useStore()
   const { steps, isGenerating, currentStep } = trajectory
   
   // Show labels after generation completes (not during to reduce clutter)
   const showLabels = !isGenerating && steps.length > 0
-  
-  // Track step metadata (entropy, probMassCount) without mutating step objects
-  const [stepMetadata, setStepMetadata] = useState<Map<number, { probMassCount: number; entropy: number }>>(new Map())
-  
-  // Callback to update metadata from BranchVisualization (React-safe, no object mutation)
-  const handleMetadataUpdate = useCallback((stepIndex: number, metadata: { probMassCount: number; entropy: number }) => {
-    setStepMetadata(prev => {
-      const next = new Map(prev)
-      next.set(stepIndex, metadata)
-      return next
-    })
-  }, [])
   
   // Generate 3D positions from embeddings using simple projection
   // (In production, these would come from UMAP via backend)
@@ -833,6 +841,7 @@ export function TrajectoryPath() {
           isCurrentStep={idx === currentStep}
           isGenerating={isGenerating}
           showLabels={showLabels}
+          onSelectStep={setSelectedStepIndex}
         />
       ))}
       
@@ -854,7 +863,6 @@ export function TrajectoryPath() {
           step={step}
           mainPosition={positions[idx]}
           topP={0.9} // TODO: Make configurable via visualizationParams
-          onMetadataUpdate={handleMetadataUpdate}
         />
       ))}
       

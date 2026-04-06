@@ -141,6 +141,55 @@ async def get_loading_status():
     )
 
 
+async def status_stream_generator() -> AsyncGenerator[str, None]:
+    """Stream status updates as Server-Sent Events.
+    
+    Yields current status whenever it changes.
+    Frontend connects via EventSource to /api/status/stream.
+    """
+    status = get_status_tracker()
+    last_state: Optional[str] = None
+    
+    while True:
+        state = status.get_state()
+        current_state = f"{state.stage.value}:{state.message}:{state.progress}"
+        
+        # Only send if state changed
+        if current_state != last_state:
+            last_state = current_state
+            
+            status_data = {
+                "stage": state.stage.value,
+                "message": state.message,
+                "progress": state.progress,
+                "detail": state.detail,
+                "error": state.error,
+                "model_name": state.model_name,
+                "vocab_size": state.vocab_size,
+            }
+            yield f"data: {json.dumps(status_data)}\n\n"
+        
+        await asyncio.sleep(0.5)
+
+
+@router.get("/status/stream")
+async def stream_loading_status():
+    """Stream status updates via Server-Sent Events.
+    
+    Use EventSource in frontend to receive real-time status updates.
+    This replaces polling /api/status.
+    """
+    return StreamingResponse(
+        status_stream_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
+    )
+
+
 @router.post("/embed", response_model=EmbeddingResponse)
 async def generate_embedding(request: EmbeddingRequest):
     """Generate embedding for input text."""
@@ -370,7 +419,7 @@ async def get_vocabulary_positions(
     """
     try:
         # Get the model provider
-        prov_name = provider_name or "huggingface"
+        prov_name = provider_name or DEFAULT_PROVIDER
         provider = get_model(prov_name)
         
         model_name = provider.model_name

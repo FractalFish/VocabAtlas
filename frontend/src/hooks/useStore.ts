@@ -34,6 +34,7 @@ interface AppState {
   clusters: number[]
   modelProvider: string
   selectedEmbedding: number | null
+  selectedStepIndex: number | null
   lodConfig: LODConfig | null
   cameraDistance: number
   trajectory: TrajectoryState
@@ -51,6 +52,7 @@ interface AppState {
   setClusters: (clusters: number[]) => void
   setModelProvider: (provider: string) => void
   setSelectedEmbedding: (id: number | null) => void
+  setSelectedStepIndex: (index: number | null) => void
   setLODConfig: (config: LODConfig) => void
   setCameraDistance: (distance: number) => void
   
@@ -91,6 +93,7 @@ export const useStore = create<AppState>((set) => ({
   clusters: [],
   modelProvider: 'huggingface',
   selectedEmbedding: null,
+  selectedStepIndex: null,
   lodConfig: null,
   cameraDistance: 5,
   trajectory: {
@@ -147,6 +150,8 @@ export const useStore = create<AppState>((set) => ({
   setModelProvider: (modelProvider) => set({ modelProvider }),
   
   setSelectedEmbedding: (selectedEmbedding) => set({ selectedEmbedding }),
+  
+  setSelectedStepIndex: (selectedStepIndex) => set({ selectedStepIndex }),
   
   setLODConfig: (lodConfig) => set({ lodConfig }),
   
