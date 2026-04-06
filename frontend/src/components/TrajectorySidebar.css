@@ -1,11 +1,65 @@
 .sidebar-right {
-  width: 350px;
+  width: 17.5vw;
+  min-width: 210px;
+  max-width: 315px;
+  flex-shrink: 0;
   background-color: #1a1a1a;
   border-left: 1px solid #333;
-  padding: 1rem;
-  overflow-y: hidden;
   display: flex;
   flex-direction: column;
+  transition: width 0.3s ease, min-width 0.3s ease, padding 0.3s ease;
+}
+
+.sidebar-right.collapsed {
+  width: 40px;
+  min-width: 40px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.sidebar-right-content {
+  padding: 1rem;
+  overflow-y: hidden;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  transition: opacity 0.2s ease;
+}
+
+.sidebar-right.collapsed .sidebar-right-content {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sidebar-right-toggle {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0.5rem;
+  background-color: #222;
+  border-bottom: 1px solid #333;
+}
+
+.sidebar-right.collapsed .sidebar-right-toggle {
+  justify-content: center;
+  padding: 0.5rem 0;
+}
+
+.sidebar-right-toggle-btn {
+  background: none;
+  border: none;
+  color: #888;
+  cursor: pointer;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+}
+
+.sidebar-right-toggle-btn:hover {
+  background-color: #333;
+  color: #fff;
 }
 
 .trajectory-sidebar-header {

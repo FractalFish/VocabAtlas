@@ -22,6 +22,7 @@ function App() {
     addTrajectoryStep,
     setGenerating,
     setVocabularyPositions,
+    vocabularyLoading,
     setVocabularyLoading,
     setVocabularyError,
     loadingStatus,
@@ -54,7 +55,6 @@ function App() {
       if (cleanup) cleanup()
     }
   }, [setLoadingStatus])
-
   useEffect(() => {
     let mounted = true
     const checkHealth = async () => {
@@ -222,13 +222,31 @@ function App() {
 
   // Compute status display
   const getStatusDisplay = () => {
+    if (!health) {
+      return { text: 'Connecting to backend...', isActive: false, showProgress: false, progress: null }
+    }
+
     const { stage, message, detail, progress } = loadingStatus
     
-    if (stage === 'ready' || stage === 'idle') {
-      return { text: 'Ready', isActive: true, showProgress: false }
+    if (stage === 'ready') {
+      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
     }
+    
+    if (stage === 'idle') {
+      // Backend is up but doing nothing background-intensive
+      // If we know vocabulary is loading but status hasn't caught up:
+      if (vocabularyLoading) {
+        return { text: 'Initializing model...', isActive: false, showProgress: true, progress: null }
+      }
+      // If no model is loaded yet:
+      if (!health.model_loaded) {
+        return { text: 'Backend Ready (No Model)', isActive: true, showProgress: false, progress: null }
+      }
+      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
+    }
+    
     if (stage === 'error') {
-      return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false }
+      return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false, progress: null }
     }
     
     // Active loading states
@@ -244,6 +262,8 @@ function App() {
   }
   
   const statusDisplay = getStatusDisplay()
+
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true)
 
   return (
     <div className="app">
@@ -265,20 +285,27 @@ function App() {
       </header>
       
       <main className="app-main">
-        <aside className="sidebar">
-          <ControlPanel
-            onGenerate={handleGenerate}
-            onGenerateBatch={handleGenerateBatch}
-            onGenerateTrajectory={handleGenerateTrajectory}
-            onCluster={handleCluster}
-            onReduce={handleReduceDimensions}
-            loading={loading}
-            isGeneratingTrajectory={trajectory.isGenerating}
-            provider={modelProvider}
-            onProviderChange={setModelProvider}
-          />
-          <SelectionDetails />
-          <VisualizationControls />
+        <aside className={`sidebar ${leftSidebarOpen ? '' : 'collapsed'}`}>
+          <div className="sidebar-toggle">
+            <button className="sidebar-toggle-btn" onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}>
+              {leftSidebarOpen ? '◂ Collapse' : '▸'}
+            </button>
+          </div>
+          <div className="sidebar-content" style={{ display: leftSidebarOpen ? 'flex' : 'none' }}>
+            <ControlPanel
+              onGenerate={handleGenerate}
+              onGenerateBatch={handleGenerateBatch}
+              onGenerateTrajectory={handleGenerateTrajectory}
+              onCluster={handleCluster}
+              onReduce={handleReduceDimensions}
+              loading={loading}
+              isGeneratingTrajectory={trajectory.isGenerating}
+              provider={modelProvider}
+              onProviderChange={setModelProvider}
+            />
+            <SelectionDetails />
+            <VisualizationControls />
+          </div>
         </aside>
         
         <div className="viewer-container">

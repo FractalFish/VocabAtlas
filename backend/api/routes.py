@@ -79,6 +79,7 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
                     status.set_loading_model(model_path)
                     provider.load_model(model_path)
                     logger.info("Successfully loaded model '%s' for provider: %s", model_path, provider_name)
+                    status.set_ready()
                 except Exception as e:
                     logger.exception("Failed to load model for %s", provider_name)
                     status.set_error(f"Failed to load model: {e}")
