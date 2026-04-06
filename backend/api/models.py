@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional
 
 
@@ -162,9 +162,8 @@ class VocabularyPositionsResponse(BaseModel):
     tokens: list[VocabularyToken] = Field(..., description="All tokens with 3D positions")
     is_cached: bool = Field(..., description="Whether positions were loaded from cache")
     
-    class Config:
-        # Allow large response
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "model_name": "gpt2",
                 "vocab_size": 50257,
@@ -172,9 +171,10 @@ class VocabularyPositionsResponse(BaseModel):
                     {"id": 0, "text": "!", "position": [1.2, -0.5, 2.3]},
                     {"id": 1, "text": "\"", "position": [1.1, -0.4, 2.1]},
                 ],
-                "is_cached": True
+                "is_cached": True,
             }
         }
+    )
 
 
 class VocabularyPositionsStatus(BaseModel):

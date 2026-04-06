@@ -83,6 +83,10 @@ class SentenceTransformerProvider(ModelProvider):
         """
         return {}
 
+    def get_tokenizer(self) -> dict:
+        """Sentence transformers don't expose a discrete vocabulary tokenizer."""
+        return {}
+
     def generate(self, prompt: str, **kwargs) -> List[GenerationStep]:
         """Not supported for sentence transformers."""
         raise NotImplementedError(

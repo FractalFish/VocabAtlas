@@ -319,21 +319,22 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: Optional
     """Explicitly load a model provider."""
     try:
         provider = get_provider(provider_name)
-        
-        # Use env var if set for default provider, otherwise use provider's default model
-        if not model_path:
-            if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
-                model_path = DEFAULT_MODEL_PATH
-            else:
-                model_path = provider.get_default_model()
-        
-        if not model_path:
-            raise ValueError(
-                f"No model path provided and provider '{provider_name}' has no default model. "
-                f"Set MODEL_PATH environment variable or provide model_path parameter."
-            )
-                
-        provider.load_model(model_path)
+
+        # Mock provider loads without a model path — skip path resolution
+        if provider_name != "mock":
+            if not model_path:
+                if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
+                    model_path = DEFAULT_MODEL_PATH
+                else:
+                    model_path = provider.get_default_model()
+
+            if not model_path:
+                raise ValueError(
+                    f"No model path provided and provider '{provider_name}' has no default model. "
+                    f"Set MODEL_PATH environment variable or provide model_path parameter."
+                )
+
+        provider.load_model(model_path or "")
         with _registry_lock:
             _model_registry[provider_name] = provider
         
