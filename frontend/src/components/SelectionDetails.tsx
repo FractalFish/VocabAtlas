@@ -23,12 +23,13 @@ export default function SelectionDetails() {
     setSelectedStepIndex,
   } = useStore()
   
-  // Find selected item - could be from embeddings or vocabulary
+  // Find selected item - could be from embeddings, vocabulary, or trajectory
   const selectedEmb = embeddings.find(e => e.id === selectedEmbedding)
   const selectedVocabToken = vocabularyPositions?.tokens.find(t => t.id === selectedEmbedding)
-  
-  const hasSelection = selectedEmb || selectedVocabToken
-  
+  const selectedStep = selectedStepIndex !== null ? trajectory.steps.find(step => step.step === selectedStepIndex) : null
+
+  const hasSelection = selectedEmb || selectedVocabToken || selectedStep
+
   if (!hasSelection) {
     return (
       <div className="selection-details empty">
@@ -153,7 +154,6 @@ export default function SelectionDetails() {
    }
    
    // Handle trajectory step
-   const selectedStep = selectedStepIndex !== null ? trajectory.steps.find(step => step.step === selectedStepIndex) : null
    if (selectedStep) {
      return (
        <div className="selection-details">
@@ -185,7 +185,7 @@ export default function SelectionDetails() {
          
          <div className="detail-section">
            <label>Probability Mass Count</label>
-           <div className="detail-value">{selectedStep.probMassCount ?? selectedStep.token.probability ? 'N/A' : selectedStep.topKTokens.length}</div>
+           <div className="detail-value">{selectedStep.probMassCount !== undefined ? selectedStep.probMassCount : selectedStep.topKTokens.length}</div>
          </div>
          
          <div className="detail-section">

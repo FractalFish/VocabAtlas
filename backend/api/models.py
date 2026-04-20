@@ -106,6 +106,7 @@ class TrajectoryStep(BaseModel):
     top_k_tokens: list[TokenInfoModel] = Field(..., description="Top-k token alternatives at this step")
     embedding: Optional[list[float]] = Field(default=None, description="Token embedding vector if available")
     position_3d: Optional[list[float]] = Field(default=None, description="3D position after UMAP reduction")
+    entropy: Optional[float] = Field(default=None, description="Shannon entropy of full probability distribution (lower = more confident)")
 
 
 class GenerateRequest(BaseModel):

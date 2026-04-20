@@ -8,6 +8,7 @@ const DEFAULT_VIS_PARAMS = {
   linkThickness: 2,
   textOpacity: 1.0,
   labelFadeDistance: 30,
+  lodDistances: [0, 10, 25, 50] as [number, number, number, number],
 }
 
 const DEFAULT_SCENE_PARAMS = {

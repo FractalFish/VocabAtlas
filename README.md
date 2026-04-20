@@ -111,7 +111,7 @@ curl -X POST "http://localhost:8000/api/generate" \
 ```
 
 **Parameters:**
-- `top_k` (int, default: 40): Number of highest probability tokens to consider
+- `top_k` (int, default: 10): Number of highest probability tokens to consider
 - `top_p` (float, default: 0.9): Nucleus sampling threshold (0.0 to 1.0)
 
 ## API Endpoints
@@ -134,9 +134,9 @@ The `/api/generate` endpoint supports the following parameters:
 |-----------|------|---------|-------------|
 | `prompt` | string | required | Input text to generate from |
 | `max_tokens` | int | 50 | Maximum number of tokens to generate |
-| `top_k` | int | 40 | Number of highest probability tokens to consider |
+| `top_k` | int | 10 | Number of highest probability tokens to consider |
 | `top_p` | float | 0.9 | Nucleus sampling threshold (0.0 to 1.0) |
-| `temperature` | float | 1.0 | Sampling temperature |
+| `temperature` | float | 0.7 | Sampling temperature |
 
 ## Model Providers
 

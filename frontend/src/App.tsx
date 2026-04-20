@@ -37,13 +37,13 @@ function App() {
     let cleanup: (() => void) | undefined
     
     const startStatusStream = () => {
+      if (cleanup) cleanup()
       cleanup = api.streamStatus(
         (status) => {
           setLoadingStatus(status)
         },
         (error) => {
           console.error('Status stream error:', error)
-          // Retry after delay on connection error
           setTimeout(startStatusStream, 3000)
         }
       )

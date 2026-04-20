@@ -81,6 +81,7 @@ class MockProvider(ModelProvider):
         max_tokens: int = 100,
         temperature: float = 0.7,
         top_k: int = 20,
+        top_p: float = 0.9,
     ) -> List[GenerationStep]:
         """Generate mock token sequence.
         

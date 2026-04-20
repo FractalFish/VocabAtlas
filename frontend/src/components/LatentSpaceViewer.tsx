@@ -80,7 +80,7 @@ function VocabularyCloud() {
 }
 
 function DataPoints() {
-  const { embeddings, clusters, selectedEmbedding, setSelectedEmbedding, trajectory } = useStore()
+  const { embeddings, clusters, selectedEmbedding, setSelectedEmbedding, trajectory, visualizationParams } = useStore()
   
   const colors = useMemo(() => {
     const palette = ['#ff6b6b', '#4ecdc4', '#45b7d1', '#f9ca24', '#6c5ce7', '#a29bfe']
@@ -129,10 +129,11 @@ function DataPoints() {
      <group>
        {embeddings.length > 0 && (
          <>
-           <LODPointCloud 
-             positions={positions} 
-             colors={colorData} 
+           <LODPointCloud
+             positions={positions}
+             colors={colorData}
              count={embeddings.length}
+             visualizationParams={visualizationParams}
              onPointClick={(index) => {
                const emb = embeddings[index];
                if (emb) {
@@ -141,7 +142,7 @@ function DataPoints() {
              }}
            />
            {trajectoryEmb.length > 0 && (
-             <LODPointCloud 
+             <LODPointCloud
                positions={new Float32Array(trajectoryEmb.map(e => [e.position[0], e.position[1], e.position[2]]).flat())}
                colors={new Float32Array(trajectoryEmb.map((_, idx) => {
                  const clusterId = clusters[embeddings.findIndex(e => e.id === trajectoryEmb[idx].id)] ?? -1;
@@ -151,6 +152,7 @@ function DataPoints() {
                  return [tempColor.r, tempColor.g, tempColor.b];
                }).flat())}
                count={trajectoryEmb.length}
+               visualizationParams={visualizationParams}
                onPointClick={(index) => {
                  const emb = trajectoryEmb[index];
                  if (emb) {

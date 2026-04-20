@@ -153,7 +153,7 @@ async def status_stream_generator() -> AsyncGenerator[str, None]:
     
     while True:
         state = status.get_state()
-        current_state = f"{state.stage.value}:{state.message}:{state.progress}"
+        current_state = f"{state.stage.value}:{state.message}:{state.progress}:{state.detail}:{state.error}:{state.model_name}:{state.vocab_size}"
         
         # Only send if state changed
         if current_state != last_state:
@@ -623,6 +623,7 @@ async def generate_trajectory_stream(
                 ],
                 embedding=step.embedding,
                 position_3d=positions_3d[i],
+                entropy=step.entropy,
             )
             
             # Format as SSE

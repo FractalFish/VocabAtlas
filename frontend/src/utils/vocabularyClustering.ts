@@ -108,7 +108,7 @@ export function computeVocabularyClusters(
   const clusterTokenIndices: number[][] = []
   
   let clusterId = 0
-  for (const [_, cell] of clusterMap.entries()) {
+  for (const cell of clusterMap.values()) {
     if (cell.tokens.length === 0) continue
     
     // Compute centroid

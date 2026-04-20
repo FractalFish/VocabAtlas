@@ -21,15 +21,6 @@ function probabilityToColor(probability: number): THREE.Color {
   return color
 }
 
-// Probability to node size (higher prob = larger)
-function probabilityToSize(probability: number, isHovered: boolean): number {
-  const baseSize = 0.03
-  const maxSize = 0.08
-  const p = Math.max(0, Math.min(1, probability))
-  const size = baseSize + p * (maxSize - baseSize)
-  return isHovered ? size * 1.4 : size
-}
-
 // Calculate Shannon entropy from probability distribution
 function calculateEntropy(probabilities: number[]): number {
   if (probabilities.length === 0) return 0
@@ -458,6 +449,8 @@ function TrajectoryNode({
   isGenerating,
   showLabels,
   onSelectStep,
+  baseNodeSize = 0.03,
+  textOpacity = 1.0,
 }: {
   step: TrajectoryStep
   position: [number, number, number]
@@ -465,20 +458,25 @@ function TrajectoryNode({
   isGenerating: boolean
   showLabels: boolean
   onSelectStep?: (stepIndex: number) => void
+  baseNodeSize?: number
+  textOpacity?: number
 }) {
   const [showTopK, setShowTopK] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
-  
+
   // Compute color and size based on probability
   const nodeColor = useMemo(() => {
     if (isCurrentStep) return new THREE.Color('#00ff00')
     if (isHovered) return new THREE.Color('#ffcc00')
     return probabilityToColor(step.token.probability)
   }, [step.token.probability, isCurrentStep, isHovered])
-  
+
   const nodeSize = useMemo(() => {
-    return probabilityToSize(step.token.probability, isHovered)
-  }, [step.token.probability, isHovered])
+    const maxSize = baseNodeSize * 2.5
+    const p = Math.max(0, Math.min(1, step.token.probability))
+    const size = baseNodeSize + p * (maxSize - baseNodeSize)
+    return isHovered ? size * 1.4 : size
+  }, [step.token.probability, isHovered, baseNodeSize])
   
   // Format probability for label
   const probPercent = (step.token.probability * 100).toFixed(1)
@@ -510,8 +508,8 @@ function TrajectoryNode({
           position={[0, nodeSize + 0.08, 0]}
         >
           <div style={{
-            background: isCurrentStep 
-              ? 'rgba(0, 255, 0, 0.9)' 
+            background: isCurrentStep
+              ? 'rgba(0, 255, 0, 0.9)'
               : `rgba(${Math.round(nodeColor.r * 255)}, ${Math.round(nodeColor.g * 255)}, ${Math.round(nodeColor.b * 255)}, 0.85)`,
             padding: '2px 6px',
             borderRadius: '3px',
@@ -521,6 +519,7 @@ function TrajectoryNode({
             whiteSpace: 'nowrap',
             userSelect: 'none',
             textShadow: step.token.probability > 0.5 ? 'none' : '0 0 2px rgba(0,0,0,0.5)',
+            opacity: textOpacity,
           }}>
             {step.token.text || '␣'} <span style={{ opacity: 0.7 }}>({probPercent}%)</span>
           </div>
@@ -842,6 +841,8 @@ export function TrajectoryPath() {
           isGenerating={isGenerating}
           showLabels={showLabels}
           onSelectStep={setSelectedStepIndex}
+          baseNodeSize={visualizationParams.nodeSize}
+          textOpacity={visualizationParams.textOpacity}
         />
       ))}
       

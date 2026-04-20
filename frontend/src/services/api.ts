@@ -74,6 +74,7 @@ export const streamGenerate = (
                 topKTokens: data.top_k_tokens,
                 embedding: data.embedding,
                 position3d: data.position_3d,
+                entropy: data.entropy ?? undefined,
               }
               onStep(step)
             } else if (eventType === 'done') {
