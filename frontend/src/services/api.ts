@@ -12,6 +12,7 @@ export interface GenerateRequest {
   max_tokens?: number
   temperature?: number
   top_k?: number
+  top_p?: number
 }
 
 export const streamGenerate = (
@@ -33,6 +34,7 @@ export const streamGenerate = (
       max_tokens: request.max_tokens ?? 50,
       temperature: request.temperature ?? 0.7,
       top_k: request.top_k ?? 10,
+      top_p: request.top_p ?? 0.9,
     }),
     signal: controller.signal,
   })
@@ -72,6 +74,7 @@ export const streamGenerate = (
                 topKTokens: data.top_k_tokens,
                 embedding: data.embedding,
                 position3d: data.position_3d,
+                entropy: data.entropy ?? undefined,
               }
               onStep(step)
             } else if (eventType === 'done') {
@@ -108,10 +111,64 @@ export interface LoadModelResponse {
   model: string
 }
 
+export interface LoadingStatus {
+  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
+  message: string
+  progress: number | null
+  detail: string | null
+  error: string | null
+  modelName: string | null
+  vocabSize: number | null
+}
+
 export const api = {
   health: async (): Promise<HealthResponse> => {
     const { data } = await client.get<HealthResponse>('/health')
     return data
+  },
+
+  getStatus: async (): Promise<LoadingStatus> => {
+    const { data } = await client.get('/status')
+    return {
+      stage: data.stage,
+      message: data.message,
+      progress: data.progress,
+      detail: data.detail,
+      error: data.error,
+      modelName: data.model_name,
+      vocabSize: data.vocab_size,
+    }
+  },
+
+  // SSE streaming for real-time status updates
+  streamStatus: (onStatus: (status: LoadingStatus) => void, onError?: (error: Event) => void): () => void => {
+    const eventSource = new EventSource('/api/status/stream')
+    
+    eventSource.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        onStatus({
+          stage: data.stage,
+          message: data.message,
+          progress: data.progress,
+          detail: data.detail,
+          error: data.error,
+          modelName: data.model_name,
+          vocabSize: data.vocab_size,
+        })
+      } catch (e) {
+        console.error('Failed to parse status update:', e)
+      }
+    }
+    
+    if (onError) {
+      eventSource.onerror = onError
+    }
+    
+    // Return cleanup function
+    return () => {
+      eventSource.close()
+    }
   },
 
   embed: async (text: string, provider: string = 'huggingface'): Promise<EmbeddingResponse> => {

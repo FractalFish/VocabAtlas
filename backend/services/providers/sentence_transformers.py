@@ -3,7 +3,7 @@ Sentence Transformers Provider
 Lightweight embedding provider using sentence-transformers library.
 Designed specifically for generating text embeddings efficiently.
 """
-from typing import List
+from typing import List, Optional, Callable
 from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 
 
@@ -72,8 +72,19 @@ class SentenceTransformerProvider(ModelProvider):
         embedding = self._model.encode(text, convert_to_numpy=True)
         return embedding.tolist()
 
-    def get_vocab_embeddings(self) -> dict:
-        """Not applicable for sentence transformers."""
+    def get_vocab_embeddings(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> dict:
+        """Not applicable for sentence transformers.
+        
+        Args:
+            progress_callback: Ignored (no vocab to iterate).
+        """
+        return {}
+
+    def get_tokenizer(self) -> dict:
+        """Sentence transformers don't expose a discrete vocabulary tokenizer."""
         return {}
 
     def generate(self, prompt: str, **kwargs) -> List[GenerationStep]:

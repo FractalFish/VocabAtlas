@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional
 
 
@@ -106,6 +106,7 @@ class TrajectoryStep(BaseModel):
     top_k_tokens: list[TokenInfoModel] = Field(..., description="Top-k token alternatives at this step")
     embedding: Optional[list[float]] = Field(default=None, description="Token embedding vector if available")
     position_3d: Optional[list[float]] = Field(default=None, description="3D position after UMAP reduction")
+    entropy: Optional[float] = Field(default=None, description="Shannon entropy of full probability distribution (lower = more confident)")
 
 
 class GenerateRequest(BaseModel):
@@ -118,6 +119,7 @@ class GenerateRequest(BaseModel):
     max_tokens: int = Field(default=50, ge=1, le=500, description="Maximum tokens to generate")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
     top_k: int = Field(default=10, ge=1, le=100, description="Number of top tokens to return at each step")
+    top_p: float = Field(default=0.9, gt=0.0, le=1.0, description="Nucleus sampling probability mass")
 
 
 class GenerateResponse(BaseModel):
@@ -161,9 +163,8 @@ class VocabularyPositionsResponse(BaseModel):
     tokens: list[VocabularyToken] = Field(..., description="All tokens with 3D positions")
     is_cached: bool = Field(..., description="Whether positions were loaded from cache")
     
-    class Config:
-        # Allow large response
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "model_name": "gpt2",
                 "vocab_size": 50257,
@@ -171,9 +172,10 @@ class VocabularyPositionsResponse(BaseModel):
                     {"id": 0, "text": "!", "position": [1.2, -0.5, 2.3]},
                     {"id": 1, "text": "\"", "position": [1.1, -0.4, 2.1]},
                 ],
-                "is_cached": True
+                "is_cached": True,
             }
         }
+    )
 
 
 class VocabularyPositionsStatus(BaseModel):
@@ -182,3 +184,20 @@ class VocabularyPositionsStatus(BaseModel):
     model_name: Optional[str] = Field(default=None, description="Model name if fitted")
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if fitted")
     cache_path: Optional[str] = Field(default=None, description="Cache file path")
+
+
+# ==================== Loading Status Models ====================
+
+class LoadingStatusResponse(BaseModel):
+    """Response model for loading status endpoint.
+    
+    Provides detailed progress information for long-running operations
+    like model loading and vocabulary UMAP fitting.
+    """
+    stage: str = Field(..., description="Current loading stage: idle, loading_model, extracting_embeddings, fitting_umap, ready, error")
+    message: str = Field(..., description="Human-readable status message")
+    progress: Optional[float] = Field(default=None, description="Progress 0.0-1.0, null if indeterminate")
+    detail: Optional[str] = Field(default=None, description="Additional detail like current sub-task")
+    error: Optional[str] = Field(default=None, description="Error message if stage is 'error'")
+    model_name: Optional[str] = Field(default=None, description="Name of model being loaded")
+    vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if known")

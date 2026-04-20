@@ -4,14 +4,22 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: latent-lens-backend
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
     volumes:
       - ./backend:/app
       - model-cache:/root/.cache/huggingface
+      - umap-cache:/root/.cache/latent_lens
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       - PYTHONUNBUFFERED=1
       - TRANSFORMERS_CACHE=/root/.cache/huggingface
+      - LD_LIBRARY_PATH=/usr/local/lib
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
       interval: 30s
@@ -30,6 +38,11 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       - VITE_API_URL=http://backend:8000
     depends_on:
@@ -39,6 +52,7 @@ services:
 
 volumes:
   model-cache:
+  umap-cache:
 
 networks:
   latent-lens-network:

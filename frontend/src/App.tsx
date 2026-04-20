@@ -2,6 +2,9 @@ import { useState, useEffect, useRef } from 'react'
 import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
+import VisualizationControls from './components/VisualizationControls'
+import SelectionDetails from './components/SelectionDetails'
+import TrajectorySidebar from './components/TrajectorySidebar'
 import { useStore } from './hooks/useStore'
 import { api, streamGenerate } from './services/api'
 import './App.css'
@@ -19,15 +22,52 @@ function App() {
     addTrajectoryStep,
     setGenerating,
     setVocabularyPositions,
+    vocabularyLoading,
     setVocabularyLoading,
     setVocabularyError,
+    loadingStatus,
+    setLoadingStatus,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
 
+  // SSE for real-time status updates (replaces polling)
   useEffect(() => {
-    api.health().then(setHealth).catch(console.error)
+    let cleanup: (() => void) | undefined
+    
+    const startStatusStream = () => {
+      if (cleanup) cleanup()
+      cleanup = api.streamStatus(
+        (status) => {
+          setLoadingStatus(status)
+        },
+        (error) => {
+          console.error('Status stream error:', error)
+          setTimeout(startStatusStream, 3000)
+        }
+      )
+    }
+    
+    startStatusStream()
+    
+    return () => {
+      if (cleanup) cleanup()
+    }
+  }, [setLoadingStatus])
+  useEffect(() => {
+    let mounted = true
+    const checkHealth = async () => {
+      try {
+        const data = await api.health()
+        if (mounted) setHealth(data)
+      } catch (error) {
+        console.error('Health check failed, retrying in 2s...', error)
+        if (mounted) setTimeout(checkHealth, 2000)
+      }
+    }
+    checkHealth()
+    return () => { mounted = false }
   }, [])
 
   // Load vocabulary positions on startup (triggers model load if needed)
@@ -180,35 +220,101 @@ function App() {
     )
   }
 
+  // Compute status display
+  const getStatusDisplay = () => {
+    if (!health) {
+      return { text: 'Connecting to backend...', isActive: false, showProgress: false, progress: null }
+    }
+
+    const { stage, message, detail, progress } = loadingStatus
+    
+    if (stage === 'ready') {
+      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
+    }
+    
+    if (stage === 'idle') {
+      // Backend is up but doing nothing background-intensive
+      // If we know vocabulary is loading but status hasn't caught up:
+      if (vocabularyLoading) {
+        return { text: 'Initializing model...', isActive: false, showProgress: true, progress: null }
+      }
+      // If no model is loaded yet:
+      if (!health.model_loaded) {
+        return { text: 'Backend Ready (No Model)', isActive: true, showProgress: false, progress: null }
+      }
+      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
+    }
+    
+    if (stage === 'error') {
+      return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false, progress: null }
+    }
+    
+    // Active loading states
+    let text = message
+    if (detail) {
+      text = detail
+    }
+    if (progress !== null) {
+      text += ` (${Math.round(progress * 100)}%)`
+    }
+    
+    return { text, isActive: false, showProgress: true, progress }
+  }
+  
+  const statusDisplay = getStatusDisplay()
+
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true)
+
   return (
     <div className="app">
       <Toaster position="top-right" />
       <header className="app-header">
         <h1>Latent Lens</h1>
         <div className="status">
-          <span className={`status-dot ${health?.status === 'healthy' ? 'active' : ''}`} />
-          <span>{health?.model_loaded ? 'Model Ready' : 'Model Not Loaded'}</span>
+          <span className={`status-dot ${statusDisplay.isActive ? 'active' : loadingStatus.stage === 'error' ? 'error' : 'loading'}`} />
+          <span className="status-text">{statusDisplay.text}</span>
+          {statusDisplay.showProgress && statusDisplay.progress !== null && (
+            <div className="status-progress">
+              <div 
+                className="status-progress-bar" 
+                style={{ width: `${Math.round((statusDisplay.progress ?? 0) * 100)}%` }}
+              />
+            </div>
+          )}
         </div>
       </header>
       
       <main className="app-main">
-        <aside className="sidebar">
-          <ControlPanel
-            onGenerate={handleGenerate}
-            onGenerateBatch={handleGenerateBatch}
-            onGenerateTrajectory={handleGenerateTrajectory}
-            onCluster={handleCluster}
-            onReduce={handleReduceDimensions}
-            loading={loading}
-            isGeneratingTrajectory={trajectory.isGenerating}
-            provider={modelProvider}
-            onProviderChange={setModelProvider}
-          />
+        <aside className={`sidebar ${leftSidebarOpen ? '' : 'collapsed'}`}>
+          <div className="sidebar-toggle">
+            <button className="sidebar-toggle-btn" onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}>
+              {leftSidebarOpen ? '◂ Collapse' : '▸'}
+            </button>
+          </div>
+          <div className="sidebar-content" style={{ display: leftSidebarOpen ? 'flex' : 'none' }}>
+            <ControlPanel
+              onGenerate={handleGenerate}
+              onGenerateBatch={handleGenerateBatch}
+              onGenerateTrajectory={handleGenerateTrajectory}
+              onCluster={handleCluster}
+              onReduce={handleReduceDimensions}
+              loading={loading}
+              isGeneratingTrajectory={trajectory.isGenerating}
+              provider={modelProvider}
+              onProviderChange={setModelProvider}
+            />
+            <SelectionDetails />
+            <VisualizationControls />
+          </div>
         </aside>
         
         <div className="viewer-container">
           <LatentSpaceViewer />
         </div>
+        
+        {trajectory.steps.length > 0 || trajectory.isGenerating ? (
+          <TrajectorySidebar />
+        ) : null}
       </main>
     </div>
   )

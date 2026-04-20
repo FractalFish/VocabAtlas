@@ -54,6 +54,8 @@ export interface TrajectoryStep {
   topKTokens: TokenInfo[]
   embedding: number[] | null
   position3d: [number, number, number] | null
+  probMassCount?: number // Number of tokens within probability mass (top_p)
+  entropy?: number // Shannon entropy of probability distribution (confidence measure)
 }
 
 export interface TrajectoryState {

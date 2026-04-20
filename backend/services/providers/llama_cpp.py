@@ -2,7 +2,8 @@
 Llama.cpp Model Provider
 Implementation using llama-cpp-python bindings.
 """
-from typing import List, Dict, Optional
+import math
+from typing import Any, List, Dict, Optional, Callable
 from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 
 
@@ -98,7 +99,10 @@ class LlamaCppProvider(ModelProvider):
             # Real implementation would use model hidden states
             return [float(t) / len(tokens) for t in tokens[:128]] + [0.0] * (128 - len(tokens))
 
-    def get_vocab_embeddings(self) -> Dict[str, List[float]]:
+    def get_vocab_embeddings(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> Dict[str, List[float]]:
         """Get embeddings for all tokens.
 
         llama-cpp-python does not expose token-level embeddings directly in a
@@ -106,6 +110,9 @@ class LlamaCppProvider(ModelProvider):
         require access to internal forward-pass activations or a separate
         embedding model, which is outside the current llama-cpp-python API
         surface used here.
+        
+        Args:
+            progress_callback: Ignored (not applicable).
         
         Raises:
             NotImplementedError: Vocabulary embeddings are not available via
@@ -124,53 +131,89 @@ class LlamaCppProvider(ModelProvider):
         max_tokens: int = 100,
         temperature: float = 0.7,
         top_k: int = 20,
+        top_p: float = 0.9,
     ) -> List[GenerationStep]:
-        """Generate text and return trajectory with top-k logits.
+        """Generate text and return trajectory with Top-p/k hybrid candidates.
 
-        Note: This is a simplified implementation. Accurate logit extraction
-        requires llama-cpp-python with logits_all=True support.
+        Probability flow (scientifically correct):
+        1. Use llama.cpp logprobs (already log-probabilities from the model)
+        2. Convert to probabilities via exp() for display
+        3. Calculate entropy on full distribution when available
+        4. Store ORIGINAL probabilities, not re-normalized ones
+        5. Apply top-p filtering then cap at top-k for candidate selection
         """
         if self._model is None:
             raise RuntimeError("Model not loaded")
 
         steps = []
         
-        # Use llama.cpp's generation with logits output
-        # Note: Full logits access requires specific llama-cpp-python version
-        # This is a simplified implementation
-        # TODO(thesis limitation): replace placeholder logit/probability values
-        # with real per-token logits once logits_all=True support is available.
-        output = self._model(
-            prompt,
+        # Use llama.cpp's generation with logits/logprobs output when possible.
+        # The provider keeps the output shape stable even when logits are absent.
+        generation_kwargs = dict(
             max_tokens=max_tokens,
             temperature=temperature,
             top_k=top_k,
+            top_p=top_p,
             echo=False,
             stream=False,
+            logprobs=top_k,  # Request top-k logprobs per token
         )
+        try:
+            output = self._model(prompt, **generation_kwargs)
+        except TypeError:
+            # Older bindings may not accept top_p in the direct call signature.
+            generation_kwargs.pop("top_p", None)
+            output = self._model(prompt, **generation_kwargs)
         
         # Extract tokens and build trajectory
-        tokens = output["choices"][0]["logprobs"]["tokens"]
+        choice = output["choices"][0]
+        tokens = choice.get("logprobs", {}).get("tokens", [])
+        logprobs = choice.get("logprobs")
         
         for i, token_text in enumerate(tokens):
-            # Get top-k at this step (simplified - actual implementation
-            # needs logit access at each decoding step)
-            top_k_tokens = self._get_top_k_logits(top_k)
+            # Get the actual token ID by looking up the token text
+            token_id = self._get_token_id(token_text)
+            
+            # Use per-step logprobs when available; otherwise keep placeholders.
+            top_k_tokens, entropy = self._get_top_p_k_tokens_with_entropy(logprobs, i, top_k, top_p)
+            token_logit, token_probability = self._get_step_token_scores(logprobs, i)
             
             step = GenerationStep(
                 step=i,
                 token=TokenInfo(
-                    id=i,
+                    id=token_id,  # Use actual token ID, not step index
                     text=token_text,
-                    logit=0.0,  # Placeholder
-                    probability=0.0,  # Placeholder
+                    logit=token_logit,
+                    probability=token_probability,
                 ),
                 top_k_tokens=top_k_tokens,
                 embedding=None,
+                entropy=entropy,  # Shannon entropy of candidate distribution
             )
             steps.append(step)
         
         return steps
+    
+    def _get_token_id(self, token_text: str) -> int:
+        """Get token ID from token text using the tokenizer mapping."""
+        if self._tokenizer is None:
+            return 0
+        
+        # Reverse lookup: find token ID from text
+        for token_id, text in self._tokenizer.items():
+            if text == token_text:
+                return token_id
+        
+        # Fallback: try to tokenize the text directly
+        if self._model is not None:
+            try:
+                tokens = self._model.tokenize(token_text.encode(), add_bos=False)
+                if tokens:
+                    return tokens[0]
+            except Exception:
+                pass
+        
+        return 0  # Fallback to 0 if not found
 
     def _get_top_k_logits(self, k: int) -> List[TokenInfo]:
         """Get top-k tokens with their logits.
@@ -191,6 +234,102 @@ class LlamaCppProvider(ModelProvider):
             )
             for i in range(k)
         ]
+
+    def _get_step_token_scores(
+        self,
+        logprobs: Optional[Dict[str, Any]],
+        step_index: int,
+    ) -> tuple[float, float]:
+        """Extract chosen-token scores for a decode step if available."""
+        if not isinstance(logprobs, dict):
+            return 0.0, 0.0
+
+        token_logprobs = logprobs.get("token_logprobs")
+        if isinstance(token_logprobs, list) and step_index < len(token_logprobs):
+            token_logprob = token_logprobs[step_index]
+            if token_logprob is not None:
+                probability = math.exp(float(token_logprob))
+                return float(token_logprob), probability
+
+        return 0.0, 0.0
+
+    def _get_top_p_k_tokens_with_entropy(
+        self,
+        logprobs: Optional[Dict[str, Any]],
+        step_index: int,
+        top_k: int,
+        top_p: float,
+    ) -> tuple[List[TokenInfo], Optional[float]]:
+        """Return top-p tokens capped by top-k for a decode step, with entropy.
+
+        When llama.cpp provides per-step candidate logprobs:
+        1. Convert logprobs to probabilities (these are ORIGINAL probs from model)
+        2. Calculate entropy on the candidate distribution
+        3. Apply nucleus filtering (top_p) then cap at top_k
+        4. Store ORIGINAL probabilities (not re-normalized)
+        
+        Returns:
+            Tuple of (top_k_tokens, entropy)
+        """
+        if not isinstance(logprobs, dict):
+            return self._get_top_k_logits(top_k), None
+
+        top_logprobs = logprobs.get("top_logprobs")
+        if not isinstance(top_logprobs, list) or step_index >= len(top_logprobs):
+            return self._get_top_k_logits(top_k), None
+
+        step_candidates = top_logprobs[step_index]
+        if not isinstance(step_candidates, dict) or not step_candidates:
+            return self._get_top_k_logits(top_k), None
+
+        candidates: List[TokenInfo] = []
+        for token_text, token_logprob in step_candidates.items():
+            if token_logprob is None:
+                continue
+            # Convert log-probability to probability
+            probability = math.exp(float(token_logprob))
+            # Get actual token ID from tokenizer
+            token_id = self._get_token_id(str(token_text))
+            candidates.append(
+                TokenInfo(
+                    id=token_id,  # Use actual token ID, not sequential index
+                    text=str(token_text),
+                    logit=float(token_logprob),
+                    probability=probability,  # Original probability from model
+                )
+            )
+
+        if not candidates:
+            return self._get_top_k_logits(top_k), None
+
+        # Calculate entropy on the candidate distribution (before filtering)
+        # H = -sum(p * log(p)) for p > 0
+        entropy = 0.0
+        for candidate in candidates:
+            p = candidate.probability
+            if p > 0:
+                entropy -= p * math.log(p)
+
+        # Sort by probability descending
+        candidates.sort(key=lambda item: item.probability, reverse=True)
+
+        # Apply nucleus filtering (top_p) - filter but keep ORIGINAL probabilities
+        if top_p < 1.0:
+            filtered: List[TokenInfo] = []
+            cumulative_probability = 0.0
+            for candidate in candidates:
+                filtered.append(candidate)
+                cumulative_probability += candidate.probability
+                if cumulative_probability >= top_p:
+                    break
+            candidates = filtered or candidates[:1]
+
+        # Cap at top_k (keep original probabilities)
+        result = candidates[: max(top_k, 1)]
+        if result:
+            return result, entropy
+        else:
+            return self._get_top_k_logits(top_k), None
 
 
 __all__ = ["LlamaCppProvider"]

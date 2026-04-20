@@ -5,7 +5,7 @@ Provides random embeddings for testing without requiring actual models.
 Thread-safe: Uses random.Random instances instead of global random state.
 """
 import random
-from typing import List, Dict
+from typing import List, Dict, Optional, Callable
 from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 
 
@@ -47,16 +47,33 @@ class MockProvider(ModelProvider):
         rng = random.Random(hash(text) % (2**32))
         return [rng.gauss(0, 1) for _ in range(self.embedding_dim)]
 
-    def get_vocab_embeddings(self) -> Dict[str, List[float]]:
+    def get_vocab_embeddings(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> Dict[str, List[float]]:
         """Get random embeddings for vocabulary tokens.
         
         Thread-safe: Uses local Random instance.
+        
+        Args:
+            progress_callback: Optional callback(processed, total) for progress reporting.
         """
         rng = random.Random(42)
-        return {
-            token: [rng.gauss(0, 1) for _ in range(self.embedding_dim)]
-            for token in self._mock_vocab.values()
-        }
+        total = len(self._mock_vocab)
+        
+        if progress_callback:
+            progress_callback(0, total)
+        
+        embeddings = {}
+        for i, token in enumerate(self._mock_vocab.values()):
+            embeddings[token] = [rng.gauss(0, 1) for _ in range(self.embedding_dim)]
+            if progress_callback and (i + 1) % 1000 == 0:
+                progress_callback(i + 1, total)
+        
+        if progress_callback:
+            progress_callback(total, total)
+        
+        return embeddings
 
     def generate(
         self,
@@ -64,6 +81,7 @@ class MockProvider(ModelProvider):
         max_tokens: int = 100,
         temperature: float = 0.7,
         top_k: int = 20,
+        top_p: float = 0.9,
     ) -> List[GenerationStep]:
         """Generate mock token sequence.
         

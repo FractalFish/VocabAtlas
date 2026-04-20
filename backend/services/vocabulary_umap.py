@@ -148,7 +148,7 @@ class VocabularyUMAPService:
         self._scaler = StandardScaler()
         scaled_embeddings = self._scaler.fit_transform(embeddings)
         
-        # Fit UMAP
+        # Fit UMAP with memory-optimized settings for large vocabularies
         actual_neighbors = min(self.n_neighbors, vocab_size - 1)
         self._reducer = umap.UMAP(
             n_components=self.n_components,
@@ -157,6 +157,8 @@ class VocabularyUMAPService:
             metric=self.metric,
             random_state=self.random_state,
             verbose=True,  # Show progress for large vocabularies
+            low_memory=True,  # Use slower but memory-efficient algorithm
+            n_jobs=1,  # Single-threaded to prevent parallel memory explosion
         )
         
         positions_3d = self._reducer.fit_transform(scaled_embeddings)

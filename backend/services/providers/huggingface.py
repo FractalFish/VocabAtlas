@@ -5,12 +5,12 @@ Implementation using Transformers library (GPT-2, Llama, etc.)
 NOTE: Dependencies are imported lazily to allow optional installation.
 Install with: pip install transformers torch
 """
-from typing import List, Dict, Optional, TYPE_CHECKING
+from typing import List, Dict, Optional, Callable, TYPE_CHECKING
 
 # Lazy imports - only import when actually needed
 if TYPE_CHECKING:
-    import torch
-    from transformers import (
+    import torch  # type: ignore[reportMissingImports]
+    from transformers import (  # type: ignore[reportMissingImports]
         AutoModelForCausalLM,
         AutoTokenizer,
         PreTrainedModel,
@@ -23,7 +23,7 @@ from ..model_provider import ModelProvider, TokenInfo, GenerationStep
 def _import_torch():
     """Lazy import of torch."""
     try:
-        import torch
+        import torch  # type: ignore[reportMissingImports]
         return torch
     except ImportError:
         raise ImportError(
@@ -34,7 +34,7 @@ def _import_torch():
 def _import_transformers():
     """Lazy import of transformers."""
     try:
-        from transformers import (
+        from transformers import (  # type: ignore[reportMissingImports]
             AutoModelForCausalLM,
             AutoTokenizer,
         )
@@ -94,7 +94,7 @@ class HuggingFaceProvider(ModelProvider):
         # Load model
         self._model = AutoModelForCausalLM.from_pretrained(
             model_path,
-            torch_dtype=self.dtype,
+            dtype=self.dtype,
             device_map=self.device,
             trust_remote_code=kwargs.get("trust_remote_code", True),
         )
@@ -147,23 +147,52 @@ class HuggingFaceProvider(ModelProvider):
         
         return embedding
 
-    def get_vocab_embeddings(self) -> Dict[str, List[float]]:
-        """Get embeddings for all tokens in the vocabulary."""
+    def get_vocab_embeddings(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> Dict[str, List[float]]:
+        """Get embeddings for all tokens in the vocabulary.
+        
+        Args:
+            progress_callback: Optional callback(processed, total) for progress reporting.
+        """
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("Model not loaded")
 
         torch = _import_torch()
         
         vocab = self._tokenizer.get_vocab()
+        total = len(vocab)
         embeddings = {}
+        
+        # Report initial progress
+        if progress_callback:
+            progress_callback(0, total)
 
         with torch.no_grad():
-            for token_str, token_id in vocab.items():
+            # Process in batches - single GPU->CPU transfer per batch (not per token)
+            batch_size = 1000
+            items = list(vocab.items())
+            
+            for batch_start in range(0, total, batch_size):
+                batch_end = min(batch_start + batch_size, total)
+                batch = items[batch_start:batch_end]
+                
                 if self._embedding_matrix is not None:
-                    emb = self._embedding_matrix[token_id].cpu().numpy().tolist()
-                    embeddings[token_str] = emb
+                    # Extract all token IDs for this batch
+                    batch_ids = [token_id for _, token_id in batch]
+                    # Single bulk GPU->CPU transfer for entire batch
+                    batch_embeddings = self._embedding_matrix[batch_ids].cpu().numpy()
+                    # Assign to dictionary
+                    for i, (token_str, _) in enumerate(batch):
+                        embeddings[token_str] = batch_embeddings[i].tolist()
                 else:
-                    embeddings[token_str] = []
+                    for token_str, _ in batch:
+                        embeddings[token_str] = []
+                
+                # Report progress after each batch
+                if progress_callback:
+                    progress_callback(batch_end, total)
 
         return embeddings
 
@@ -173,8 +202,19 @@ class HuggingFaceProvider(ModelProvider):
         max_tokens: int = 100,
         temperature: float = 0.7,
         top_k: int = 20,
+        top_p: float = 0.9,
     ) -> List[GenerationStep]:
-        """Generate text and return trajectory with top-k logits at each step."""
+        """Generate text and return trajectory with top-p/top-k logits at each step.
+        
+        Probability flow (scientifically correct):
+        1. Get raw logits from model
+        2. Apply temperature scaling
+        3. Compute softmax on FULL logits → full probability distribution
+        4. Calculate entropy on full distribution (true model uncertainty)
+        5. Apply top-p filter (nucleus sampling)
+        6. Apply top-k cap
+        7. Store ORIGINAL probabilities (from step 3) for display
+        """
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("Model not loaded")
 
@@ -196,27 +236,48 @@ class HuggingFaceProvider(ModelProvider):
                 if temperature != 1.0:
                     logits = logits / temperature
 
-                # Get top-k tokens
-                top_k_logits, top_k_indices = torch.topk(logits, top_k, dim=-1)
+                # Step 3: Compute softmax on FULL logits (before any filtering)
+                full_probs = torch.softmax(logits, dim=-1)
                 
-                # Convert to probabilities
-                probs = torch.softmax(top_k_logits, dim=-1)
+                # Step 4: Calculate Shannon entropy on full distribution
+                # H = -sum(p * log(p)) for p > 0
+                log_probs = torch.log(full_probs + 1e-10)  # Add epsilon to avoid log(0)
+                entropy = -torch.sum(full_probs * log_probs, dim=-1).item()
 
-                # Build token info for top-k
+                # Sort tokens by probability for nucleus selection
+                sorted_probs, sorted_indices = torch.sort(full_probs, descending=True, dim=-1)
+                cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
+
+                # Step 5: Select nucleus tokens until cumulative probability reaches top_p
+                nucleus_cutoff = torch.nonzero(
+                    cumulative_probs[0] >= top_p,
+                    as_tuple=False,
+                )
+                if nucleus_cutoff.numel() > 0:
+                    nucleus_size = nucleus_cutoff[0].item() + 1
+                else:
+                    nucleus_size = sorted_probs.size(-1)
+
+                # Step 6: Cap at top_k while preserving nucleus ordering
+                selection_size = min(max(1, top_k), nucleus_size)
+                selected_indices = sorted_indices[:, :selection_size]
+
+                # Step 7: Build token info using ORIGINAL probabilities (from full_probs)
                 top_k_tokens = []
-                for logit, idx, prob in zip(
-                    top_k_logits[0], top_k_indices[0], probs[0]
-                ):
-                    token_text = self._tokenizer.decode(idx.item())
+                for i in range(selection_size):
+                    idx = selected_indices[0, i].item()
+                    original_prob = full_probs[0, idx].item()  # Use original probability
+                    original_logit = logits[0, idx].item()
+                    token_text = self._tokenizer.decode(idx)
                     top_k_tokens.append(TokenInfo(
-                        id=idx.item(),
+                        id=idx,
                         text=token_text,
-                        logit=logit.item(),
-                        probability=prob.item(),
+                        logit=original_logit,
+                        probability=original_prob,  # Original probability, not re-normalized
                     ))
 
-                # Sample next token (greedy for reproducibility)
-                next_token_id = top_k_indices[0, 0].item()
+                # Sample next token (greedy from top of filtered set)
+                next_token_id = selected_indices[0, 0].item()
                 next_token_text = self._tokenizer.decode(next_token_id)
 
                 # Get embedding for this token if available
@@ -224,17 +285,18 @@ class HuggingFaceProvider(ModelProvider):
                 if self._embedding_matrix is not None:
                     embedding = self._embedding_matrix[next_token_id].cpu().numpy().tolist()
 
-                # Create generation step
+                # Create generation step with entropy
                 generation_step = GenerationStep(
                     step=step,
                     token=TokenInfo(
                         id=next_token_id,
                         text=next_token_text,
-                        logit=top_k_logits[0, 0].item(),
-                        probability=probs[0, 0].item(),
+                        logit=logits[0, next_token_id].item(),
+                        probability=full_probs[0, next_token_id].item(),  # Original probability
                     ),
                     top_k_tokens=top_k_tokens,
                     embedding=embedding,
+                    entropy=entropy,  # Shannon entropy of full distribution
                 )
                 steps.append(generation_step)
 

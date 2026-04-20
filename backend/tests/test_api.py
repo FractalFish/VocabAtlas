@@ -125,18 +125,18 @@ def test_embed_invalid_provider():
 
 
 def test_embed_default_provider():
-    """Test embedding without specifying provider uses huggingface by default."""
+    """Test embedding without specifying provider uses sentence-transformers by default."""
     response = client.post("/api/embed", json={
         "text": "Hello, world!"
     })
     assert response.status_code == 200
     data = response.json()
-    # Default provider should be huggingface
-    assert data["provider"] == "huggingface"
+    # Default provider is sentence-transformers (set in EmbeddingRequest and DEFAULT_PROVIDER)
+    assert data["provider"] == "sentence-transformers"
 
 
 def test_embed_batch_default_provider():
-    """Test batch embedding without specifying provider uses huggingface by default."""
+    """Test batch embedding without specifying provider uses sentence-transformers by default."""
     response = client.post("/api/embed/batch", json=[
         {"text": "Hello"},
         {"text": "World"}
@@ -144,9 +144,9 @@ def test_embed_batch_default_provider():
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 2
-    # Default provider should be huggingface
-    assert data[0]["provider"] == "huggingface"
-    assert data[1]["provider"] == "huggingface"
+    # Default provider is sentence-transformers
+    assert data[0]["provider"] == "sentence-transformers"
+    assert data[1]["provider"] == "sentence-transformers"
 
 
 if __name__ == "__main__":

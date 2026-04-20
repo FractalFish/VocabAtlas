@@ -9,6 +9,7 @@ from api.models import (
     GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
     EvaluationRequest, EvaluationResponse,
     VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
+    LoadingStatusResponse,
 )
 from services.model_provider import ModelProvider
 from services.providers.registry import get_provider
@@ -16,6 +17,7 @@ from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
 from services.evaluation import evaluate_clustering
 from services.vocabulary_umap import get_vocabulary_umap_service, VocabularyUMAPService
+from services.status_tracker import get_status_tracker, LoadingStage
 import os
 import logging
 import json
@@ -49,10 +51,13 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
     2. Provider's DEFAULT_MODEL class attribute
     
     Thread-safe: Uses _registry_lock to protect registry access.
+    Updates status tracker during model loading.
     """
     # Use default provider if none specified
     if provider_name is None:
         provider_name = DEFAULT_PROVIDER
+    
+    status = get_status_tracker()
     
     with _registry_lock:
         if provider_name not in _model_registry:
@@ -71,10 +76,13 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
                         f"Set MODEL_PATH environment variable or use a provider with a default model."
                     )
                 try:
+                    status.set_loading_model(model_path)
                     provider.load_model(model_path)
                     logger.info("Successfully loaded model '%s' for provider: %s", model_path, provider_name)
+                    status.set_ready()
                 except Exception as e:
                     logger.exception("Failed to load model for %s", provider_name)
+                    status.set_error(f"Failed to load model: {e}")
                     # Don't register failed providers
                     raise RuntimeError(f"Failed to load model for provider '{provider_name}': {e}")
             _model_registry[provider_name] = provider
@@ -102,6 +110,84 @@ async def health_check():
         status="healthy" if model_loaded else "degraded",
         model_loaded=model_loaded,
         provider=provider_status
+    )
+
+
+@router.get("/status", response_model=LoadingStatusResponse)
+async def get_loading_status():
+    """Get detailed loading status for long-running operations.
+    
+    Returns current stage, progress, and human-readable messages.
+    Poll this endpoint to show loading progress in the UI.
+    
+    Stages:
+    - idle: Nothing happening
+    - loading_model: Model weights being loaded
+    - extracting_embeddings: Getting vocabulary embeddings
+    - fitting_umap: Computing UMAP positions (can take minutes)
+    - ready: All operations complete
+    - error: An error occurred
+    """
+    status = get_status_tracker()
+    state = status.get_state()
+    
+    return LoadingStatusResponse(
+        stage=state.stage.value,
+        message=state.message,
+        progress=state.progress,
+        detail=state.detail,
+        error=state.error,
+        model_name=state.model_name,
+        vocab_size=state.vocab_size,
+    )
+
+
+async def status_stream_generator() -> AsyncGenerator[str, None]:
+    """Stream status updates as Server-Sent Events.
+    
+    Yields current status whenever it changes.
+    Frontend connects via EventSource to /api/status/stream.
+    """
+    status = get_status_tracker()
+    last_state: Optional[str] = None
+    
+    while True:
+        state = status.get_state()
+        current_state = f"{state.stage.value}:{state.message}:{state.progress}:{state.detail}:{state.error}:{state.model_name}:{state.vocab_size}"
+        
+        # Only send if state changed
+        if current_state != last_state:
+            last_state = current_state
+            
+            status_data = {
+                "stage": state.stage.value,
+                "message": state.message,
+                "progress": state.progress,
+                "detail": state.detail,
+                "error": state.error,
+                "model_name": state.model_name,
+                "vocab_size": state.vocab_size,
+            }
+            yield f"data: {json.dumps(status_data)}\n\n"
+        
+        await asyncio.sleep(0.5)
+
+
+@router.get("/status/stream")
+async def stream_loading_status():
+    """Stream status updates via Server-Sent Events.
+    
+    Use EventSource in frontend to receive real-time status updates.
+    This replaces polling /api/status.
+    """
+    return StreamingResponse(
+        status_stream_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
     )
 
 
@@ -234,21 +320,22 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: Optional
     """Explicitly load a model provider."""
     try:
         provider = get_provider(provider_name)
-        
-        # Use env var if set for default provider, otherwise use provider's default model
-        if not model_path:
-            if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
-                model_path = DEFAULT_MODEL_PATH
-            else:
-                model_path = provider.get_default_model()
-        
-        if not model_path:
-            raise ValueError(
-                f"No model path provided and provider '{provider_name}' has no default model. "
-                f"Set MODEL_PATH environment variable or provide model_path parameter."
-            )
-                
-        provider.load_model(model_path)
+
+        # Mock provider loads without a model path — skip path resolution
+        if provider_name != "mock":
+            if not model_path:
+                if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
+                    model_path = DEFAULT_MODEL_PATH
+                else:
+                    model_path = provider.get_default_model()
+
+            if not model_path:
+                raise ValueError(
+                    f"No model path provided and provider '{provider_name}' has no default model. "
+                    f"Set MODEL_PATH environment variable or provide model_path parameter."
+                )
+
+        provider.load_model(model_path or "")
         with _registry_lock:
             _model_registry[provider_name] = provider
         
@@ -334,13 +421,14 @@ async def get_vocabulary_positions(
     """
     try:
         # Get the model provider
-        prov_name = provider_name or "huggingface"
+        prov_name = provider_name or DEFAULT_PROVIDER
         provider = get_model(prov_name)
         
         model_name = provider.model_name
         vocab_size = provider.vocab_size
         
         service = get_vocabulary_umap_service()
+        status = get_status_tracker()
         
         # Try to load from cache first
         is_cached = False
@@ -348,6 +436,7 @@ async def get_vocabulary_positions(
             cache = service.load(model_name, vocab_size)
             if cache is not None:
                 is_cached = True
+                status.set_ready()
         else:
             cache = None
         
@@ -356,18 +445,23 @@ async def get_vocabulary_positions(
             logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", model_name, vocab_size)
             
             # Get all vocabulary embeddings from provider
+            status.set_extracting_embeddings(vocab_size)
             loop = asyncio.get_event_loop()
             vocab_embeddings = await loop.run_in_executor(
                 None,
-                lambda: provider.get_vocab_embeddings()
+                lambda: provider.get_vocab_embeddings(
+                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                )
             )
             
             # Fit UMAP (this can take a while)
+            status.set_fitting_umap(vocab_size)
             cache = await loop.run_in_executor(
                 None,
                 lambda: service.fit(vocab_embeddings, model_name)
             )
             is_cached = False  # Just fitted, not from cache
+            status.set_ready()
         
         # Build response
         tokens = [
@@ -478,11 +572,13 @@ async def generate_trajectory_stream(
     max_tokens: int,
     temperature: float,
     top_k: int,
+    top_p: float,
 ) -> AsyncGenerator[str, None]:
     """Stream generation trajectory as Server-Sent Events.
     
     Each event contains a TrajectoryStep with token info, embedding, and 3D position.
     3D positions are computed via UMAP after all tokens are generated.
+    Uses the provider's Top-p/k hybrid sampling path for backward-compatible generation.
     """
     try:
         # Generate full trajectory (provider.generate is synchronous)
@@ -495,6 +591,7 @@ async def generate_trajectory_stream(
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_k=top_k,
+                top_p=top_p,
             )
         )
         
@@ -526,6 +623,7 @@ async def generate_trajectory_stream(
                 ],
                 embedding=step.embedding,
                 position_3d=positions_3d[i],
+                entropy=step.entropy,
             )
             
             # Format as SSE
@@ -552,6 +650,7 @@ async def generate_trajectory(request: GenerateRequest):
     - Selected token and its logit/probability
     - Top-k alternative tokens at each step
     - Token embedding (if available from provider)
+    - Top-p/k hybrid sampling controls forwarded to the provider
     
     Events:
     - `trajectory_step`: Each token generation step
@@ -573,6 +672,7 @@ async def generate_trajectory(request: GenerateRequest):
                 max_tokens=request.max_tokens,
                 temperature=request.temperature,
                 top_k=request.top_k,
+                top_p=request.top_p,
             ),
             media_type="text/event-stream",
             headers={

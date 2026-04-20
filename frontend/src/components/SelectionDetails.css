@@ -1,0 +1,132 @@
+.selection-details {
+  background: #252525;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-top: 1rem;
+}
+
+.selection-details.empty {
+  opacity: 0.7;
+}
+
+.selection-details h3 {
+  margin: 0 0 0.75rem 0;
+  font-size: 0.9rem;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.selection-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.selection-header h3 {
+  margin: 0;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  color: #666;
+  font-size: 1.25rem;
+  cursor: pointer;
+  padding: 0.25rem;
+  line-height: 1;
+  border-radius: 4px;
+  transition: background 0.2s, color 0.2s;
+}
+
+.close-btn:hover {
+  background: #333;
+  color: #fff;
+}
+
+.empty-message {
+  color: #666;
+  font-size: 0.85rem;
+  font-style: italic;
+  margin: 0;
+}
+
+.detail-section {
+  margin-bottom: 0.75rem;
+}
+
+.detail-section:last-child {
+  margin-bottom: 0;
+}
+
+.detail-section label {
+  display: block;
+  font-size: 0.7rem;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.25rem;
+}
+
+.detail-value {
+  font-size: 0.9rem;
+  color: #eee;
+  background: #1a1a1a;
+  padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+}
+
+.text-value {
+  word-break: break-word;
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.token-text {
+  font-family: 'SF Mono', 'Consolas', monospace;
+  background: #1a1a2e;
+  border-left: 3px solid #646cff;
+}
+
+.cluster-badge {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border-radius: 12px;
+  font-weight: 500;
+  font-size: 0.8rem;
+}
+
+.cluster-badge[data-cluster="0"] { background: #4a90d9; }
+.cluster-badge[data-cluster="1"] { background: #d94a4a; }
+.cluster-badge[data-cluster="2"] { background: #4ad94a; }
+.cluster-badge[data-cluster="3"] { background: #d9d94a; }
+.cluster-badge[data-cluster="4"] { background: #d94ad9; }
+.cluster-badge[data-cluster="5"] { background: #4ad9d9; }
+.cluster-badge[data-cluster="6"] { background: #d9904a; }
+.cluster-badge[data-cluster="7"] { background: #904ad9; }
+.cluster-badge[data-cluster="8"] { background: #4a7bd9; }
+.cluster-badge[data-cluster="9"] { background: #7bd94a; }
+
+.position-value {
+  display: flex;
+  gap: 1rem;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 0.8rem;
+}
+
+.position-value span {
+  color: #999;
+}
+
+.vector-info {
+  display: flex;
+  justify-content: space-between;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 0.8rem;
+}
+
+.vector-info span:last-child {
+  color: #646cff;
+}

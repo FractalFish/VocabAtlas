@@ -4,7 +4,7 @@ Defines the contract for all LLM backends (llama.cpp, Hugging Face, etc.)
 """
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable
 
 
 @dataclass
@@ -23,6 +23,7 @@ class GenerationStep:
     token: TokenInfo
     top_k_tokens: List[TokenInfo]
     embedding: Optional[List[float]] = None
+    entropy: Optional[float] = None  # Shannon entropy of full probability distribution (pre-filter)
 
 
 class ModelProvider(ABC):
@@ -57,8 +58,15 @@ class ModelProvider(ABC):
         pass
 
     @abstractmethod
-    def get_vocab_embeddings(self) -> Dict[str, List[float]]:
-        """Get embeddings for all tokens in the vocabulary."""
+    def get_vocab_embeddings(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> Dict[str, List[float]]:
+        """Get embeddings for all tokens in the vocabulary.
+        
+        Args:
+            progress_callback: Optional callback(processed, total) for progress reporting.
+        """
         pass
 
     @abstractmethod
@@ -68,8 +76,12 @@ class ModelProvider(ABC):
         max_tokens: int = 100,
         temperature: float = 0.7,
         top_k: int = 20,
+        top_p: float = 0.9,
     ) -> List[GenerationStep]:
-        """Generate text and return trajectory with top-k logits at each step."""
+        """Generate text and return trajectory with top-k logits at each step.
+
+        Uses a Top-p/k hybrid sampling approach for nucleus-aware generation.
+        """
         pass
 
     @abstractmethod

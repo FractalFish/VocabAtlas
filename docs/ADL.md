@@ -193,3 +193,41 @@ The fitted UMAP model will be cached using joblib and invalidated when the model
 1. **Keep per-generation fit:** Simpler, but loses cross-session comparability
 2. **Fit on sample (10K tokens):** Faster, but incomplete coverage
 3. **Use PCA instead of UMAP:** Faster, but worse structure preservation
+
+---
+
+## ADR-009: Top-p/k Hybrid Sampling for Generation
+
+**Date:** 2026-04-02
+**Status:** Accepted
+
+### Context
+The generation trajectory visualization needs to show not just the chosen token but also the alternative candidates considered at each step. Standard Top-k sampling shows a fixed number of alternatives regardless of probability distribution, while Top-p (nucleus) sampling adapts to the distribution but can show too many or too few candidates.
+
+### Decision
+Implement a hybrid Top-p/k sampling approach that:
+1. First applies nucleus sampling (Top-p) to select tokens whose cumulative probability exceeds a threshold
+2. Then caps the result to a maximum of k tokens for visualization consistency
+3. Returns both the chosen token and the filtered alternatives with their probabilities
+
+**Implementation:**
+- `backend/services/model_provider.py`: Added `top_p` parameter to `generate()` method
+- `backend/services/providers/huggingface.py`: Implements nucleus filtering with cumulative probability
+- `backend/services/providers/llama_cpp.py`: Uses logprobs API with Top-p/k filtering
+- `backend/api/models.py`: Added `top_p` field to generation request model
+
+**Default Parameters:**
+- `top_k`: 40 (maximum candidates to show)
+- `top_p`: 0.9 (nucleus sampling threshold)
+
+### Consequences
+- **Positive:** Adaptive candidate selection based on probability distribution
+- **Positive:** Consistent visualization with bounded number of alternatives
+- **Positive:** Backward compatible with existing Top-k only implementations
+- **Negative:** Slightly more complex filtering logic
+- **Negative:** Requires careful tuning of both parameters for optimal results
+
+### Alternatives Considered
+1. **Top-k only:** Simpler but shows low-probability candidates when distribution is peaked
+2. **Top-p only:** Adaptive but can show too many candidates in flat distributions
+3. **Temperature scaling:** Affects distribution shape but doesn't solve candidate selection
