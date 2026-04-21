@@ -2,38 +2,70 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useStore } from '../hooks/useStore'
 import './TrajectorySidebar.css'
 
+function formatProbability(prob: number): string {
+  return (prob * 100).toFixed(2) + '%'
+}
+
 const TrajectorySidebar: React.FC = () => {
-  const { trajectory } = useStore()
+  const {
+    trajectory,
+    selectedStepIndex,
+    setCameraFocusTarget,
+    refocusTrajectory,
+    hoveredStepIndex,
+    setHoveredStepIndex,
+    hoveredAltTokenId,
+    setHoveredAltTokenId,
+    selectedStepIndices,
+    setSelectedStepIndices,
+    toggleSelectedStepIndex,
+    selectedAltTokenIds,
+    toggleSelectedAltTokenId,
+  } = useStore()
+
   const [searchTerm, setSearchTerm] = useState('')
   const [isOpen, setIsOpen] = useState(true)
+  const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set())
   const listRef = useRef<HTMLDivElement>(null)
+  const itemRefs = useRef<Record<number, HTMLDivElement | null>>({})
 
-  // Auto-scroll to bottom when new steps are added and user is not searching
-  useEffect(() => {
-    if (!searchTerm && listRef.current && isOpen) {
-      listRef.current.scrollTop = listRef.current.scrollHeight
-    }
-  }, [trajectory.steps, searchTerm, isOpen])
-
-  if (trajectory.steps.length === 0 && !trajectory.isGenerating && !trajectory.prompt) {
-    return null; // Don't show the sidebar if no trajectory exists
+  const toggleExpanded = (stepIdx: number) => {
+    setExpandedSteps(prev => {
+      const next = new Set(prev)
+      if (next.has(stepIdx)) next.delete(stepIdx)
+      else next.add(stepIdx)
+      return next
+    })
   }
 
-  const formatProbability = (prob: number) => {
-    return (prob * 100).toFixed(2) + '%'
+  // Auto-scroll to bottom during generation when not searching
+  useEffect(() => {
+    if (!searchTerm && listRef.current && isOpen && trajectory.isGenerating) {
+      listRef.current.scrollTop = listRef.current.scrollHeight
+    }
+  }, [trajectory.steps, searchTerm, isOpen, trajectory.isGenerating])
+
+  // When a node is clicked in the 3D view, expand and scroll to that card
+  useEffect(() => {
+    if (selectedStepIndex === null) return
+    setExpandedSteps(prev => new Set([...prev, selectedStepIndex]))
+    const el = itemRefs.current[selectedStepIndex]
+    if (el && listRef.current) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [selectedStepIndex])
+
+  if (trajectory.steps.length === 0 && !trajectory.isGenerating && !trajectory.prompt) {
+    return null
   }
 
   const filteredSteps = trajectory.steps.filter(step => {
     if (!searchTerm) return true
     const term = searchTerm.toLowerCase()
-    
-    // Check main token
-    if (step.token.text.toLowerCase().includes(term)) return true
-    
-    // Check top K tokens
-    if (step.topKTokens.some(t => t.text.toLowerCase().includes(term))) return true
-    
-    return false
+    return (
+      step.token.text.toLowerCase().includes(term) ||
+      step.topKTokens.some(t => t.text.toLowerCase().includes(term))
+    )
   })
 
   return (
@@ -46,33 +78,58 @@ const TrajectorySidebar: React.FC = () => {
 
       <div className="sidebar-right-content" style={{ display: isOpen ? 'flex' : 'none' }}>
         <div className="trajectory-sidebar-header">
-          <h2>Generated Tokens</h2>
+          <div className="trajectory-sidebar-title-row">
+            <h2>Generated Tokens</h2>
+            <button
+              className="refocus-btn"
+              onClick={refocusTrajectory}
+              title="Re-centre camera on full trajectory"
+            >
+              Re-focus
+            </button>
+          </div>
           <input
             type="text"
             className="trajectory-search"
-            placeholder="Search tokens..."
+            placeholder="Search tokens…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
           {trajectory.prompt && (
-            <div style={{ fontSize: '0.8rem', color: '#888', marginTop: '0.5rem', fontStyle: 'italic' }}>
-              Prompt: "{trajectory.prompt}"
+            <div className="trajectory-prompt-label">
+              "{trajectory.prompt}"
             </div>
           )}
         </div>
 
         <div className="trajectory-list" ref={listRef}>
           {trajectory.steps.length === 0 && trajectory.isGenerating ? (
-            <div className="trajectory-empty">Generating...</div>
+            <div className="trajectory-empty">Generating…</div>
           ) : filteredSteps.length === 0 && searchTerm ? (
-            <div className="trajectory-empty">No matching tokens found.</div>
+            <div className="trajectory-empty">No matching tokens.</div>
           ) : (
             filteredSteps.map((step) => {
-              const isMatch = searchTerm && step.token.text.toLowerCase().includes(searchTerm.toLowerCase());
+              const isExpanded = expandedSteps.has(step.step)
+              const isAnySelected = selectedStepIndices.includes(step.step) || selectedStepIndex === step.step
+              const isSearchMatch = !!searchTerm && step.token.text.toLowerCase().includes(searchTerm.toLowerCase())
+              const position = step.position3d
+              const isCardHovered = hoveredStepIndex === step.step && !isAnySelected
+
               return (
-                <div 
-                  key={step.step} 
-                  className={`trajectory-item ${isMatch ? 'highlight' : ''}`}
+                <div
+                  key={step.step}
+                  ref={(el) => { itemRefs.current[step.step] = el }}
+                  className={`trajectory-item ${isAnySelected ? 'selected' : ''} ${isSearchMatch ? 'highlight' : ''} ${isCardHovered ? 'hovered' : ''}`}
+                  onMouseEnter={() => setHoveredStepIndex(step.step)}
+                  onMouseLeave={() => setHoveredStepIndex(null)}
+                  onClick={(e) => {
+                    if (e.ctrlKey || e.metaKey) {
+                      toggleSelectedStepIndex(step.step)
+                    } else {
+                      setSelectedStepIndices([step.step])
+                      toggleExpanded(step.step)
+                    }
+                  }}
                 >
                   <div className="trajectory-item-header">
                     <span className="trajectory-step">Step {step.step + 1}</span>
@@ -83,20 +140,82 @@ const TrajectorySidebar: React.FC = () => {
                       {step.token.text.replace(/ /g, '\u2581').replace(/\n/g, '\\n')}
                     </span>
                   </div>
-                  
-                  {step.topKTokens.length > 1 && (
-                    <div className="trajectory-alternatives">
-                      Top Alternatives:
-                      <ul>
-                        {step.topKTokens.slice(1, 5).map((alt, idx) => (
-                          <li key={idx} style={{ 
-                            color: searchTerm && alt.text.toLowerCase().includes(searchTerm.toLowerCase()) ? '#646cff' : 'inherit'
-                          }}>
-                            <span>{alt.text.replace(/ /g, '\u2581').replace(/\n/g, '\\n')}</span>
-                            <span>{formatProbability(alt.probability)}</span>
-                          </li>
-                        ))}
-                      </ul>
+
+                  {/* Expanded detail — shown when this card is expanded */}
+                  {isExpanded && (
+                    <div className="trajectory-item-detail">
+                      <div className="detail-row">
+                        <span className="detail-label">Token ID</span>
+                        <span>{step.token.id}</span>
+                      </div>
+                      {step.entropy !== undefined && (
+                        <div className="detail-row">
+                          <span className="detail-label">Entropy</span>
+                          <span>{step.entropy.toFixed(4)} <small>(lower = more confident)</small></span>
+                        </div>
+                      )}
+                      {position && (
+                        <div className="detail-row">
+                          <span className="detail-label">Position</span>
+                          <span className="position-value">
+                            {position[0].toFixed(2)}, {position[1].toFixed(2)}, {position[2].toFixed(2)}
+                          </span>
+                        </div>
+                      )}
+                      {step.topKTokens.length > 0 && (() => {
+                        const tokens = step.topKTokens.slice(0, 8)
+                        const maxLogit = Math.max(...tokens.map(t => t.logit))
+                        const minLogit = Math.min(...tokens.map(t => t.logit))
+                        const logitRange = maxLogit - minLogit || 1
+                        return (
+                          <div className="detail-alternatives">
+                            <span className="detail-label">Top alternatives</span>
+                            <ul>
+                              {tokens.map((t, idx) => {
+                                const barWidth = ((t.logit - minLogit) / logitRange) * 100
+                                const isChosen = t.id === step.token.id
+                                const isAltSelected = selectedAltTokenIds.includes(t.id)
+                                const isAltHovered = hoveredAltTokenId === t.id
+                                return (
+                                  <li
+                                    key={idx}
+                                    className={[
+                                      isChosen ? 'alt-chosen' : '',
+                                      isAltHovered ? 'alt-hovered' : '',
+                                      isAltSelected && !isAltHovered ? 'alt-multi-selected' : '',
+                                    ].filter(Boolean).join(' ')}
+                                    onMouseEnter={() => setHoveredAltTokenId(t.id)}
+                                    onMouseLeave={() => setHoveredAltTokenId(null)}
+                                    onClick={(e) => { if (e.ctrlKey || e.metaKey) { e.stopPropagation(); toggleSelectedAltTokenId(t.id) } }}
+                                  >
+                                    <span className="alt-token">
+                                      {t.text.replace(/ /g, '\u2581').replace(/\n/g, '\\n') || '[sp]'}
+                                    </span>
+                                    <div className="alt-bar-wrap">
+                                      <div
+                                        className={`alt-bar ${isChosen ? 'alt-bar-chosen' : ''}`}
+                                        style={{ width: `${barWidth}%` }}
+                                      />
+                                    </div>
+                                    <span className="alt-prob">{formatProbability(t.probability)}</span>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          </div>
+                        )
+                      })()}
+                      {position && (
+                        <button
+                          className="focus-node-btn"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setCameraFocusTarget(position)
+                          }}
+                        >
+                          Focus camera on this node
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

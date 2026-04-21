@@ -86,6 +86,24 @@ interface AppState {
   
   // Loading status actions
   setLoadingStatus: (status: LoadingStatus) => void
+
+  // Camera focus — set a world-space position for the camera to animate to
+  cameraFocusTarget: [number, number, number] | null
+  setCameraFocusTarget: (target: [number, number, number] | null) => void
+  refocusTrajectory: () => void  // re-trigger trajectory-overview focus
+  refocusRequestId: number
+
+  // Hover and multi-select state
+  hoveredStepIndex: number | null
+  setHoveredStepIndex: (index: number | null) => void
+  hoveredAltTokenId: number | null
+  setHoveredAltTokenId: (id: number | null) => void
+  selectedStepIndices: number[]
+  setSelectedStepIndices: (indices: number[]) => void
+  toggleSelectedStepIndex: (index: number) => void
+  selectedAltTokenIds: number[]
+  setSelectedAltTokenIds: (ids: number[]) => void
+  toggleSelectedAltTokenId: (id: number) => void
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -130,7 +148,13 @@ export const useStore = create<AppState>((set) => ({
     modelName: null,
     vocabSize: null,
   },
-  
+  cameraFocusTarget: null,
+  refocusRequestId: 0,
+  hoveredStepIndex: null,
+  hoveredAltTokenId: null,
+  selectedStepIndices: [],
+  selectedAltTokenIds: [],
+
   setEmbeddings: (embeddings) => set((state) => ({
     embeddings: typeof embeddings === 'function' ? embeddings(state.embeddings) : embeddings
   })),
@@ -157,8 +181,12 @@ export const useStore = create<AppState>((set) => ({
   
   setCameraDistance: (cameraDistance) => set({ cameraDistance }),
   
-  startGeneration: (prompt) => set({ 
-    trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt } 
+  startGeneration: (prompt) => set({
+    trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt },
+    selectedStepIndices: [],
+    selectedAltTokenIds: [],
+    hoveredStepIndex: null,
+    hoveredAltTokenId: null,
   }),
 
   addTrajectoryStep: (step) => set((state) => ({
@@ -170,7 +198,11 @@ export const useStore = create<AppState>((set) => ({
   })),
 
   clearTrajectory: () => set({
-    trajectory: { steps: [], isGenerating: false, currentStep: -1, prompt: '' }
+    trajectory: { steps: [], isGenerating: false, currentStep: -1, prompt: '' },
+    selectedStepIndices: [],
+    selectedAltTokenIds: [],
+    hoveredStepIndex: null,
+    hoveredAltTokenId: null,
   }),
 
   setGenerating: (isGenerating) => set((state) => ({
@@ -230,4 +262,24 @@ export const useStore = create<AppState>((set) => ({
   
   // Loading status actions
   setLoadingStatus: (loadingStatus) => set({ loadingStatus }),
+
+  // Camera focus actions
+  setCameraFocusTarget: (cameraFocusTarget) => set({ cameraFocusTarget }),
+  refocusTrajectory: () => set((s) => ({ refocusRequestId: s.refocusRequestId + 1 })),
+
+  // Hover / multi-select actions
+  setHoveredStepIndex: (hoveredStepIndex) => set({ hoveredStepIndex }),
+  setHoveredAltTokenId: (hoveredAltTokenId) => set({ hoveredAltTokenId }),
+  setSelectedStepIndices: (selectedStepIndices) => set({ selectedStepIndices }),
+  toggleSelectedStepIndex: (index) => set((s) => ({
+    selectedStepIndices: s.selectedStepIndices.includes(index)
+      ? s.selectedStepIndices.filter((i) => i !== index)
+      : [...s.selectedStepIndices, index],
+  })),
+  setSelectedAltTokenIds: (selectedAltTokenIds) => set({ selectedAltTokenIds }),
+  toggleSelectedAltTokenId: (id) => set((s) => ({
+    selectedAltTokenIds: s.selectedAltTokenIds.includes(id)
+      ? s.selectedAltTokenIds.filter((i) => i !== id)
+      : [...s.selectedAltTokenIds, id],
+  })),
 }))

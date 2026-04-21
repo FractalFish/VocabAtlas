@@ -7,20 +7,25 @@ interface ControlPanelProps {
   onGenerateTrajectory: (prompt: string) => void
   onCluster: () => void
   onReduce: () => void
+  embeddingCount: number
   loading: boolean
   isGeneratingTrajectory: boolean
   provider: string
   onProviderChange: (provider: string) => void
 }
 
-// Preset prompts for quick testing
 const PRESET_PROMPTS = [
-  "Hello world",
-  "The capital of France is",
-  "machine learning",
-  "artificial intelligence",
-  "What is the meaning of life?",
-  "The quick brown fox jumps over the lazy dog"
+  'Hello world',
+  'The capital of France is',
+  'machine learning',
+  'The quick brown fox',
+]
+
+const PROVIDERS = [
+  { value: 'huggingface', label: 'Hugging Face (Transformers)', hint: 'Downloads GPT-2 on first use' },
+  { value: 'sentence-transformers', label: 'Sentence Transformers', hint: 'Lightweight semantic embeddings' },
+  { value: 'llama-cpp', label: 'llama.cpp (Local GGUF)', hint: 'Runs locally using GGUF models' },
+  { value: 'mock', label: 'Mock (Testing)', hint: 'Random embeddings — no model needed' },
 ]
 
 export default function ControlPanel({
@@ -29,132 +34,64 @@ export default function ControlPanel({
   onGenerateTrajectory,
   onCluster,
   onReduce,
+  embeddingCount,
   loading,
   isGeneratingTrajectory,
   provider,
-  onProviderChange
+  onProviderChange,
 }: ControlPanelProps) {
   const [prompt, setPrompt] = useState('')
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
-  
+
+  const isBatchMode = prompt.includes('\n')
+  const selectedProvider = PROVIDERS.find(p => p.value === provider)
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (prompt.trim()) {
-      onGenerate(prompt.trim())
-      setPrompt('')
+    if (isBatchMode) {
+      const lines = prompt.split('\n').filter(l => l.trim())
+      if (lines.length > 0) { onGenerateBatch(lines); setPrompt('') }
+    } else {
+      if (prompt.trim()) { onGenerate(prompt.trim()); setPrompt('') }
     }
   }
-  
-  const handleBatchSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const lines = prompt.split('\n').filter(line => line.trim())
-    if (lines.length > 0) {
-      onGenerateBatch(lines)
-      setPrompt('')
-    }
-  }
-  
-  const handlePresetSubmit = (preset: string) => {
-    onGenerate(preset)
-  }
-  
-  const isBatchMode = prompt.includes('\n')
 
   return (
     <div className="control-panel">
       <section className="control-section">
-        <h3 id="provider-heading">Model Provider</h3>
-        <select 
-          value={provider} 
+        <h3>Model Provider</h3>
+        <select
+          value={provider}
           onChange={(e) => onProviderChange(e.target.value)}
           className="provider-select"
-          aria-labelledby="provider-heading"
-          aria-describedby="provider-hint"
         >
-          <option value="huggingface">Hugging Face (Transformers)</option>
-          <option value="llama-cpp">llama.cpp (Local GGUF)</option>
-          <option value="mock">Mock (Testing - No Models Needed)</option>
-        </select>
-        <p className="hint" id="provider-hint">
-          {provider === 'huggingface' 
-            ? 'Uses Hugging Face transformers - downloads GPT-2 on first use'
-            : provider === 'llama-cpp' 
-              ? 'Runs locally using GGUF models' 
-              : 'Random embeddings for testing - no model download needed'}
-        </p>
-      </section>
-      
-      <section className="control-section">
-        <h3 id="generate-heading">Generate Embedding</h3>
-        
-        {/* Preset Examples */}
-        <div className="preset-buttons" role="group" aria-label="Preset text examples">
-          <span className="preset-label">Try:</span>
-          {PRESET_PROMPTS.slice(0, 4).map((preset) => (
-            <button 
-              key={`preset-${preset.slice(0, 10)}`}
-              type="button"
-              className="preset-btn"
-              onClick={() => handlePresetSubmit(preset)}
-              disabled={loading}
-              title={preset}
-              aria-label={`Generate embedding for: ${preset}`}
-            >
-              {preset.length > 15 ? preset.substring(0, 15) + '...' : preset}
-            </button>
+          {PROVIDERS.map(p => (
+            <option key={p.value} value={p.value}>{p.label}</option>
           ))}
-        </div>
-        
-        <form onSubmit={isBatchMode ? handleBatchSubmit : handleSubmit} className="generate-form">
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder={isBatchMode 
-              ? "Multiple lines detected - will process all\nOne text per line" 
-              : "Enter text to embed...\n(Use multiple lines for batch)"}
-            rows={isBatchMode ? 5 : 3}
-            aria-labelledby="generate-heading"
-            aria-describedby="batch-hint"
-          />
-          <p id="batch-hint" className="sr-only">
-            Enter text to generate embeddings. Use multiple lines for batch processing.
-          </p>
-          {isBatchMode ? (
-            <button type="submit" disabled={loading || !prompt.trim()} className="batch-submit">
-              {loading ? 'Processing...' : `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`}
-            </button>
-          ) : (
-            <button type="submit" disabled={loading || !prompt.trim()}>
-              {loading ? 'Generating...' : 'Generate'}
-            </button>
-          )}
-        </form>
+        </select>
+        {selectedProvider && (
+          <p className="hint">{selectedProvider.hint}</p>
+        )}
       </section>
-      
+
       <section className="control-section">
-        <h3 id="trajectory-heading">Generate Trajectory</h3>
-        <p className="hint">
-          Watch LLM generation unfold in 3D latent space
-        </p>
-        <form 
+        <h3>Generate Trajectory</h3>
+        <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (trajectoryPrompt.trim()) {
-              onGenerateTrajectory(trajectoryPrompt.trim())
-            }
-          }} 
+            if (trajectoryPrompt.trim()) onGenerateTrajectory(trajectoryPrompt.trim())
+          }}
           className="generate-form"
         >
           <input
             type="text"
             value={trajectoryPrompt}
             onChange={(e) => setTrajectoryPrompt(e.target.value)}
-            placeholder="Enter prompt for trajectory..."
-            aria-labelledby="trajectory-heading"
+            placeholder="Enter prompt..."
             disabled={isGeneratingTrajectory}
           />
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             disabled={loading || isGeneratingTrajectory || !trajectoryPrompt.trim()}
             className={isGeneratingTrajectory ? 'generating' : ''}
           >
@@ -162,36 +99,62 @@ export default function ControlPanel({
           </button>
         </form>
       </section>
-      
+
+      <section className="control-section">
+        <h3>Generate Embedding</h3>
+        <div className="preset-buttons">
+          <span className="preset-label">Try:</span>
+          {PRESET_PROMPTS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className="preset-btn"
+              onClick={() => onGenerate(preset)}
+              disabled={loading}
+              title={preset}
+            >
+              {preset.length > 15 ? preset.slice(0, 15) + '…' : preset}
+            </button>
+          ))}
+        </div>
+        <form onSubmit={handleSubmit} className="generate-form">
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder={isBatchMode
+              ? 'Multiple lines — one text per line'
+              : 'Enter text to embed…\n(Multiple lines = batch)'}
+            rows={isBatchMode ? 5 : 3}
+          />
+          <button type="submit" disabled={loading || !prompt.trim()}>
+            {loading
+              ? 'Processing…'
+              : isBatchMode
+                ? `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`
+                : 'Generate'}
+          </button>
+        </form>
+      </section>
       <section className="control-section">
         <h3>Analysis</h3>
-        <div className="button-group">
-          <button 
-            onClick={onReduce} 
-            disabled={loading}
-            className="action-btn"
+        <div className="analysis-buttons">
+          <button
+            type="button"
+            onClick={onReduce}
+            disabled={loading || embeddingCount === 0}
+            title={embeddingCount === 0 ? 'Generate embeddings first' : 'Run UMAP dimensionality reduction'}
           >
-            Reduce Dimensions (UMAP)
+            UMAP Reduce
           </button>
-          <button 
-            onClick={onCluster} 
-            disabled={loading}
-            className="action-btn"
+          <button
+            type="button"
+            onClick={onCluster}
+            disabled={loading || embeddingCount === 0}
+            title={embeddingCount === 0 ? 'Generate embeddings first' : 'Run HDBSCAN clustering'}
           >
-            Cluster (HDBSCAN)
+            HDBSCAN Cluster
           </button>
         </div>
-      </section>
-      
-      <section className="control-section">
-        <h3>Instructions</h3>
-        <ol className="instructions">
-          <li>Select Hugging Face provider for real embeddings</li>
-          <li>Click preset buttons or enter custom text</li>
-          <li>For multiple: enter one text per line</li>
-          <li>Click "Reduce Dimensions" to visualize</li>
-          <li>Click "Cluster" to find semantic groups</li>
-        </ol>
       </section>
     </div>
   )

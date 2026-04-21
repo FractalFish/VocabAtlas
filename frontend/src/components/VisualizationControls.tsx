@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef, useState } from 'react'
+import { useEffect, useCallback, useRef, useState, memo } from 'react'
 import { useStore } from '../hooks/useStore'
 import './VisualizationControls.css'
 
@@ -145,7 +145,8 @@ function ToggleControl({ label, checked, onChange }: ToggleControlProps) {
   )
 }
 
-export default function VisualizationControls() {
+function VisualizationControls() {
+  const [panelOpen, setPanelOpen] = useState(false)
   const { 
     visualizationParams, 
     sceneParams,
@@ -210,6 +211,16 @@ export default function VisualizationControls() {
   }, [handlePreset, sceneParams.autoRotate, sceneParams.showGrid, sceneParams.showAxes, setAutoRotate, setShowGrid, setShowAxes])
 
   return (
+    <div className="visualization-controls-overlay">
+      <button
+        className="visualization-controls-toggle"
+        onClick={() => setPanelOpen(o => !o)}
+        title="Toggle visualization controls"
+      >
+        <span>View Controls</span>
+        <span>{panelOpen ? '▾' : '▸'}</span>
+      </button>
+      {!panelOpen ? null : (
     <div className="visualization-controls">
       <section className="control-section">
         <h3>Quick Presets</h3>
@@ -354,5 +365,9 @@ export default function VisualizationControls() {
         </button>
       </section>
     </div>
+      )}
+    </div>
   )
 }
+
+export default memo(VisualizationControls)

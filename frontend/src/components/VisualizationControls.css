@@ -1,8 +1,51 @@
+.visualization-controls-overlay {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  z-index: 10;
+  width: 220px;
+  pointer-events: auto;
+}
+
+.visualization-controls-toggle {
+  background: rgba(26, 26, 26, 0.9);
+  border: 1px solid #444;
+  color: #aaa;
+  cursor: pointer;
+  padding: 0.35rem 0.7rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  backdrop-filter: blur(4px);
+}
+
+.visualization-controls-toggle:hover {
+  background: rgba(40, 40, 40, 0.95);
+  color: #fff;
+  border-color: #666;
+}
+
 .visualization-controls {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 0.75rem;
+  background: rgba(20, 20, 20, 0.92);
+  border: 1px solid #383838;
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin-top: 0.4rem;
+  backdrop-filter: blur(6px);
+  max-height: 70vh;
+  overflow-y: auto;
 }
+
+.visualization-controls::-webkit-scrollbar { width: 4px; }
+.visualization-controls::-webkit-scrollbar-track { background: transparent; }
+.visualization-controls::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
 
 .control-section {
   background: #222;

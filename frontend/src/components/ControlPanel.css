@@ -74,16 +74,16 @@
   cursor: not-allowed;
 }
 
-.instructions {
-  margin: 0;
-  padding-left: 1.25rem;
-  font-size: 0.85rem;
-  color: #888;
-  line-height: 1.6;
+/* Analysis buttons */
+.analysis-buttons {
+  display: flex;
+  gap: 0.5rem;
 }
 
-.instructions li {
-  margin-bottom: 0.25rem;
+.analysis-buttons button {
+  flex: 1;
+  padding: 0.5rem;
+  font-size: 0.8rem;
 }
 
 /* Preset buttons */
