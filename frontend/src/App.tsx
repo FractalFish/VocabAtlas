@@ -3,16 +3,15 @@ import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
-import SelectionDetails from './components/SelectionDetails'
 import TrajectorySidebar from './components/TrajectorySidebar'
 import { useStore } from './hooks/useStore'
 import { api, streamGenerate } from './services/api'
 import './App.css'
 
 function App() {
-  const { 
-    embeddings, 
-    addEmbedding, 
+  const {
+    addEmbedding,
+    embeddings,
     setEmbeddings,
     setClusters,
     modelProvider,
@@ -142,57 +141,6 @@ function App() {
     }
   }
 
-  const handleCluster = async () => {
-    if (embeddings.length === 0) return
-    setLoading(true)
-    toast.loading('Clustering...', { id: 'cluster' })
-    try {
-      const vectors = embeddings.map(e => e.vector)
-      const response = await api.cluster(vectors)
-      setClusters(response.labels)
-      toast.success(`Found ${response.num_clusters} clusters`, { id: 'cluster' })
-    } catch (error) {
-      console.error('Failed to cluster:', error)
-      toast.error('Clustering failed', { id: 'cluster' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleReduceDimensions = async () => {
-    if (embeddings.length === 0) return
-    setLoading(true)
-    toast.loading('Reducing dimensions...', { id: 'reduce' })
-    try {
-      const vectors = embeddings.map(e => e.vector)
-      const response = await api.reduce(vectors)
-      
-      // Use functional update to work with latest state and guard against length mismatches
-      setEmbeddings(prevEmbeddings => {
-        if (!response.coordinates || response.coordinates.length !== prevEmbeddings.length) {
-          console.warn(
-            'Dimensionality reduction response mismatch: expected',
-            prevEmbeddings.length,
-            'coordinates but received',
-            response.coordinates ? response.coordinates.length : 0
-          )
-          return prevEmbeddings
-        }
-        return prevEmbeddings.map((e, i) => ({
-          ...e,
-          position: response.coordinates[i] as [number, number, number]
-        }))
-      })
-      
-      toast.success('Dimensions reduced!', { id: 'reduce' })
-    } catch (error) {
-      console.error('Failed to reduce dimensions:', error)
-      toast.error('Dimensionality reduction failed', { id: 'reduce' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleGenerateTrajectory = (prompt: string) => {
     // Cancel any existing generation
     if (abortControllerRef.current) {
@@ -218,6 +166,43 @@ function App() {
         abortControllerRef.current = null
       }
     )
+  }
+
+  const handleReduceDimensions = async () => {
+    if (embeddings.length === 0) return
+    setLoading(true)
+    toast.loading('Running UMAP...', { id: 'umap' })
+    try {
+      const vectors = embeddings.map(e => e.vector)
+      const response = await api.reduce(vectors)
+      setEmbeddings(embeddings.map((e, i) => ({
+        ...e,
+        position: response.coordinates[i] as [number, number, number],
+      })))
+      toast.success('UMAP complete!', { id: 'umap' })
+    } catch (error) {
+      console.error('UMAP failed:', error)
+      toast.error('UMAP reduction failed', { id: 'umap' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleCluster = async () => {
+    if (embeddings.length === 0) return
+    setLoading(true)
+    toast.loading('Running HDBSCAN...', { id: 'cluster' })
+    try {
+      const vectors = embeddings.map(e => e.vector)
+      const response = await api.cluster(vectors)
+      setClusters(response.labels)
+      toast.success(`Found ${response.num_clusters} clusters!`, { id: 'cluster' })
+    } catch (error) {
+      console.error('Clustering failed:', error)
+      toast.error('Clustering failed', { id: 'cluster' })
+    } finally {
+      setLoading(false)
+    }
   }
 
   // Compute status display
@@ -298,18 +283,18 @@ function App() {
               onGenerateTrajectory={handleGenerateTrajectory}
               onCluster={handleCluster}
               onReduce={handleReduceDimensions}
+              embeddingCount={embeddings.length}
               loading={loading}
               isGeneratingTrajectory={trajectory.isGenerating}
               provider={modelProvider}
               onProviderChange={setModelProvider}
             />
-            <SelectionDetails />
-            <VisualizationControls />
           </div>
         </aside>
-        
+
         <div className="viewer-container">
           <LatentSpaceViewer />
+          <VisualizationControls />
         </div>
         
         {trajectory.steps.length > 0 || trajectory.isGenerating ? (

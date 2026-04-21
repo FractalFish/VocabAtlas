@@ -127,110 +127,6 @@ function buildVocabPositionMap(
   return map
 }
 
-// Top-k tooltip component with probability bars
-function TopKTooltip({ step, onClose }: { step: TrajectoryStep; onClose: () => void }) {
-  const maxLogit = Math.max(...step.topKTokens.map(t => t.logit))
-  const minLogit = Math.min(...step.topKTokens.map(t => t.logit))
-  const logitRange = maxLogit - minLogit || 1
-  
-  return (
-    <div
-      style={{
-        background: 'rgba(30, 30, 40, 0.95)',
-        border: '1px solid rgba(255, 149, 0, 0.5)',
-        borderRadius: '8px',
-        padding: '8px 12px',
-        minWidth: '180px',
-        maxWidth: '250px',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-      }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: '8px',
-        borderBottom: '1px solid rgba(255,255,255,0.1)',
-        paddingBottom: '6px',
-      }}>
-        <span style={{ color: '#ff9500', fontWeight: 'bold', fontSize: '12px' }}>
-          Step {step.step}: "{step.token.text}"
-        </span>
-        <button
-          onClick={onClose}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: '#888',
-            cursor: 'pointer',
-            fontSize: '14px',
-            padding: '0 4px',
-          }}
-        >
-          ×
-        </button>
-      </div>
-      <div style={{ fontSize: '10px', color: '#aaa', marginBottom: '6px' }}>
-        Top-{step.topKTokens.length} alternatives:
-      </div>
-      {step.topKTokens.map((token, i) => {
-        const barWidth = ((token.logit - minLogit) / logitRange) * 100
-        const isSelected = token.id === step.token.id
-        return (
-          <div
-            key={i}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              marginBottom: '4px',
-              opacity: isSelected ? 1 : 0.7,
-            }}
-          >
-            <div style={{
-              width: '50px',
-              fontSize: '10px',
-              color: isSelected ? '#00ff00' : '#fff',
-              fontFamily: 'monospace',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              marginRight: '6px',
-            }}>
-              {token.text || '␣'}
-            </div>
-            <div style={{
-              flex: 1,
-              height: '12px',
-              background: 'rgba(255,255,255,0.1)',
-              borderRadius: '2px',
-              overflow: 'hidden',
-              marginRight: '6px',
-            }}>
-              <div style={{
-                width: `${barWidth}%`,
-                height: '100%',
-                background: isSelected 
-                  ? 'linear-gradient(90deg, #00ff00, #00cc00)'
-                  : 'linear-gradient(90deg, #ff9500, #cc7700)',
-                borderRadius: '2px',
-              }} />
-            </div>
-            <div style={{
-              fontSize: '9px',
-              color: '#888',
-              width: '35px',
-              textAlign: 'right',
-            }}>
-              {(token.probability * 100).toFixed(1)}%
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
 // Edge tooltip component showing relationship data
 function EdgeTooltip({
   stepFrom,
@@ -447,7 +343,6 @@ function TrajectoryNode({
   position,
   isCurrentStep,
   isGenerating,
-  showLabels,
   onSelectStep,
   baseNodeSize = 0.03,
   textOpacity = 1.0,
@@ -456,52 +351,72 @@ function TrajectoryNode({
   position: [number, number, number]
   isCurrentStep: boolean
   isGenerating: boolean
-  showLabels: boolean
   onSelectStep?: (stepIndex: number) => void
   baseNodeSize?: number
   textOpacity?: number
 }) {
-  const [showTopK, setShowTopK] = useState(false)
-  const [isHovered, setIsHovered] = useState(false)
+  const [isLocalHovered, setIsLocalHovered] = useState(false)
+
+  // Per-node selectors — each node only re-renders when its own state changes
+  const isExternallyHovered = useStore((s) => s.hoveredStepIndex === step.step)
+  const isMultiSelected = useStore((s) => s.selectedStepIndices.includes(step.step))
+  const setHoveredStepIndex = useStore((s) => s.setHoveredStepIndex)
+  const toggleSelectedStepIndex = useStore((s) => s.toggleSelectedStepIndex)
+  const setSelectedStepIndices = useStore((s) => s.setSelectedStepIndices)
+
+  const isHovered = isLocalHovered || isExternallyHovered
 
   // Compute color and size based on probability
   const nodeColor = useMemo(() => {
+    if (isMultiSelected) return new THREE.Color('#646cff')
     if (isCurrentStep) return new THREE.Color('#00ff00')
     if (isHovered) return new THREE.Color('#ffcc00')
     return probabilityToColor(step.token.probability)
-  }, [step.token.probability, isCurrentStep, isHovered])
+  }, [step.token.probability, isCurrentStep, isHovered, isMultiSelected])
 
   const nodeSize = useMemo(() => {
     const maxSize = baseNodeSize * 2.5
     const p = Math.max(0, Math.min(1, step.token.probability))
     const size = baseNodeSize + p * (maxSize - baseNodeSize)
-    return isHovered ? size * 1.4 : size
-  }, [step.token.probability, isHovered, baseNodeSize])
-  
+    return isHovered || isMultiSelected ? size * 1.4 : size
+  }, [step.token.probability, isHovered, isMultiSelected, baseNodeSize])
+
   // Format probability for label
   const probPercent = (step.token.probability * 100).toFixed(1)
-  
+
   return (
     <group position={position}>
-      {/* Node sphere - size and color based on probability */}
-       <mesh
-         onPointerOver={() => setIsHovered(true)}
-         onPointerOut={() => setIsHovered(false)}
-         onClick={() => {
-           setShowTopK(!showTopK)
-           if (onSelectStep) onSelectStep(step.step)
-         }}
-       >
+      {/* Node sphere — size and color based on probability */}
+      <mesh
+        onPointerOver={() => { setIsLocalHovered(true); setHoveredStepIndex(step.step) }}
+        onPointerOut={() => { setIsLocalHovered(false); setHoveredStepIndex(null) }}
+        onClick={(e) => {
+          if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) {
+            toggleSelectedStepIndex(step.step)
+          } else {
+            setSelectedStepIndices([step.step])
+            if (onSelectStep) onSelectStep(step.step)
+          }
+        }}
+      >
         <sphereGeometry args={[nodeSize, 12, 12]} />
         <meshBasicMaterial
           color={nodeColor}
           transparent
-          opacity={isCurrentStep ? 1 : isHovered ? 0.95 : 0.75}
+          opacity={isCurrentStep ? 1 : isHovered || isMultiSelected ? 0.95 : 0.75}
         />
       </mesh>
-      
-      {/* Token label with probability - always visible after generation */}
-      {(showLabels || (isGenerating && isCurrentStep)) && (
+
+      {/* Multi-select ring */}
+      {isMultiSelected && (
+        <mesh>
+          <torusGeometry args={[nodeSize * 1.6, nodeSize * 0.2, 8, 24]} />
+          <meshBasicMaterial color="#646cff" transparent opacity={0.8} />
+        </mesh>
+      )}
+
+      {/* Token label — visible on hover or for the active step during generation */}
+      {(isHovered || (isGenerating && isCurrentStep)) && (
         <Html
           center
           style={{ pointerEvents: 'none' }}
@@ -525,13 +440,8 @@ function TrajectoryNode({
           </div>
         </Html>
       )}
-      
-      {/* Top-k tooltip on click */}
-      {showTopK && step.topKTokens.length > 0 && (
-        <Html center position={[0, nodeSize + 0.25, 0]}>
-          <TopKTooltip step={step} onClose={() => setShowTopK(false)} />
-        </Html>
-      )}
+
+      {/* Top-k detail shown in right sidebar on selection — not inline */}
     </group>
   )
 }
@@ -596,8 +506,9 @@ function BranchVisualization({
   topP?: number
   onMetadataUpdate?: (stepIndex: number, metadata: { probMassCount: number; entropy: number }) => void
 }) {
-  // Access vocabulary positions from store
+  // Access vocabulary positions and hover state from store
   const { vocabularyPositions } = useStore()
+  const hoveredAltTokenId = useStore((s) => s.hoveredAltTokenId)
   const vocabularyTokens = vocabularyPositions?.tokens
 
   // Build O(1) position map once per vocabulary load — avoids O(N) find() per branch token
@@ -723,52 +634,33 @@ function BranchVisualization({
         
         const lineStyle = isRealPosition ? false : true  // Dashed for fallback, solid for real
         
+        const isAltHovered = hoveredAltTokenId === token.id
+        const highlightColor = isAltHovered ? new THREE.Color('#ffcc00') : branchColor
+
         return (
           <group key={index}>
             {/* Branch line - connects chosen token to alternative's position */}
             <Line
               points={linePoints}
-              color={branchColor}
-              lineWidth={isRealPosition ? 1.5 : 1}
+              color={isAltHovered ? '#ffcc00' : branchColor}
+              lineWidth={isRealPosition ? (isAltHovered ? 2.5 : 1.5) : (isAltHovered ? 2 : 1)}
               dashed={lineStyle}
-              opacity={isRealPosition ? 0.7 : 0.4}
+              opacity={isAltHovered ? 1 : (isRealPosition ? 0.7 : 0.4)}
             />
-            
+
             {/* Branch node at alternative token's position */}
             <mesh position={position}>
-              <sphereGeometry args={[isRealPosition ? 0.025 : 0.02, 8, 8]} />
+              <sphereGeometry args={[isRealPosition ? (isAltHovered ? 0.04 : 0.025) : (isAltHovered ? 0.035 : 0.02), 8, 8]} />
               <meshStandardMaterial
-                color={branchColor}
+                color={highlightColor}
                 transparent
-                opacity={nodeOpacity}
-                emissive={branchColor}
-                emissiveIntensity={glowIntensity * 0.5}
+                opacity={isAltHovered ? 1 : nodeOpacity}
+                emissive={highlightColor}
+                emissiveIntensity={isAltHovered ? 0.8 : glowIntensity * 0.5}
               />
             </mesh>
-            
-            {/* Token label (small) */}
-            <Html
-              center
-              position={[position[0], position[1] + 0.04, position[2]]}
-              style={{ pointerEvents: 'none' }}
-            >
-              <div style={{
-                background: isRealPosition 
-                  ? 'rgba(0, 100, 50, 0.85)' 
-                  : 'rgba(30, 30, 40, 0.8)',
-                padding: '1px 3px',
-                borderRadius: '2px',
-                fontSize: '8px',
-                color: '#fff',
-                fontFamily: 'monospace',
-                whiteSpace: 'nowrap',
-                opacity: isRealPosition ? 0.9 : 0.7,
-                border: isRealPosition ? '1px solid rgba(0, 200, 100, 0.5)' : 'none',
-              }}>
-                {token.text || '␣'} ({(token.probability * 100).toFixed(0)}%)
-                {!isRealPosition && <span style={{ color: '#ff9500', marginLeft: '2px' }}>*</span>}
-              </div>
-            </Html>
+
+            {/* Branch labels intentionally omitted — detail shown in right sidebar */}
           </group>
         )
       })}
@@ -779,9 +671,8 @@ function BranchVisualization({
 export function TrajectoryPath() {
   const { trajectory, visualizationParams, setSelectedStepIndex } = useStore()
   const { steps, isGenerating, currentStep } = trajectory
-  
-  // Show labels after generation completes (not during to reduce clutter)
-  const showLabels = !isGenerating && steps.length > 0
+  const selectedStepIndices = useStore((s) => s.selectedStepIndices)
+  const hoveredStepIndex = useStore((s) => s.hoveredStepIndex)
   
   // Generate 3D positions from embeddings using simple projection
   // (In production, these would come from UMAP via backend)
@@ -806,6 +697,22 @@ export function TrajectoryPath() {
   }, [steps])
   
   const linePoints = useMemo(() => positions.map(p => new THREE.Vector3(...p)), [positions])
+
+  // Compute which edge indices should be highlighted
+  const highlightedEdgeIndices = useMemo(() => {
+    const set = new Set<number>()
+    // Consecutive multi-selected steps form highlighted edges
+    const sorted = [...selectedStepIndices].sort((a, b) => a - b)
+    for (let i = 0; i < sorted.length - 1; i++) {
+      if (sorted[i + 1] === sorted[i] + 1) set.add(sorted[i])
+    }
+    // Edges adjacent to hovered node
+    if (hoveredStepIndex !== null) {
+      if (hoveredStepIndex > 0) set.add(hoveredStepIndex - 1)
+      if (hoveredStepIndex < steps.length - 1) set.add(hoveredStepIndex)
+    }
+    return set
+  }, [selectedStepIndices, hoveredStepIndex, steps.length])
   
   // Animated current position sphere during generation
   const sphereRef = useRef<THREE.Mesh>(null)
@@ -830,6 +737,22 @@ export function TrajectoryPath() {
           dashed={false}
         />
       )}
+
+      {/* Highlighted edge overlays */}
+      {linePoints.length >= 2 && Array.from(highlightedEdgeIndices).map((edgeIdx) => {
+        if (edgeIdx < 0 || edgeIdx >= linePoints.length - 1) return null
+        return (
+          <Line
+            key={`hl-edge-${edgeIdx}`}
+            points={[linePoints[edgeIdx], linePoints[edgeIdx + 1]]}
+            color="#ffcc00"
+            lineWidth={visualizationParams.linkThickness * 2.5}
+            dashed={false}
+            transparent
+            opacity={0.85}
+          />
+        )
+      })}
       
       {/* Trajectory nodes with labels and top-k on click */}
       {steps.map((step, idx) => (
@@ -839,7 +762,6 @@ export function TrajectoryPath() {
           position={positions[idx]}
           isCurrentStep={idx === currentStep}
           isGenerating={isGenerating}
-          showLabels={showLabels}
           onSelectStep={setSelectedStepIndex}
           baseNodeSize={visualizationParams.nodeSize}
           textOpacity={visualizationParams.textOpacity}
@@ -881,8 +803,8 @@ export function TrajectoryPath() {
         </mesh>
       )}
       
-      {/* Probability color legend - show after generation */}
-      {showLabels && <ProbabilityLegend />}
+      {/* Probability color legend — always show when trajectory exists */}
+      {steps.length > 0 && !isGenerating && <ProbabilityLegend />}
     </group>
   )
 }

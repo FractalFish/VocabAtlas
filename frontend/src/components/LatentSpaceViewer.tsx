@@ -1,4 +1,4 @@
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas, useThree, useFrame } from '@react-three/fiber'
 import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei'
 import { useStore } from '../hooks/useStore'
 import { useMemo, useEffect, useRef } from 'react'
@@ -227,9 +227,43 @@ interface CameraControllerProps {
 
 function CameraController({ controlsRef }: CameraControllerProps) {
   const { camera } = useThree()
-  const { trajectory, embeddings } = useStore()
+  const { trajectory, embeddings, cameraFocusTarget, setCameraFocusTarget, refocusRequestId } = useStore()
   const hasFocusedThisGeneration = useRef(false)
   const prevIsGenerating = useRef(false)
+
+  // Smooth camera animation state
+  const cameraAnim = useRef<{
+    active: boolean
+    t: number
+    startPos: THREE.Vector3
+    targetPos: THREE.Vector3
+    startLook: THREE.Vector3
+    targetLook: THREE.Vector3
+  }>({ active: false, t: 0, startPos: new THREE.Vector3(), targetPos: new THREE.Vector3(), startLook: new THREE.Vector3(), targetLook: new THREE.Vector3() })
+
+  function startAnim(targetPos: THREE.Vector3, targetLook: THREE.Vector3) {
+    if (!controlsRef.current) return
+    cameraAnim.current = {
+      active: true,
+      t: 0,
+      startPos: camera.position.clone(),
+      targetPos: targetPos.clone(),
+      startLook: controlsRef.current.target.clone(),
+      targetLook: targetLook.clone(),
+    }
+  }
+
+  useFrame((_state, delta) => {
+    const anim = cameraAnim.current
+    if (!anim.active || !controlsRef.current) return
+    anim.t = Math.min(anim.t + delta * 2.0, 1)
+    // Ease-in-out cubic
+    const t = anim.t < 0.5 ? 4 * anim.t * anim.t * anim.t : 1 - Math.pow(-2 * anim.t + 2, 3) / 2
+    camera.position.lerpVectors(anim.startPos, anim.targetPos, t)
+    controlsRef.current.target.lerpVectors(anim.startLook, anim.targetLook, t)
+    controlsRef.current.update()
+    if (anim.t >= 1) anim.active = false
+  })
   
   // Compute focus target from trajectory or embeddings
   const focusTarget = useMemo(() => {
@@ -306,26 +340,39 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     
     if (shouldFocus) {
       hasFocusedThisGeneration.current = true
-      
       const { centroid, radius } = focusTarget
-      const controls = controlsRef.current
-      
-      // Update OrbitControls target to centroid
-      controls.target.set(centroid[0], centroid[1], centroid[2])
-      
-      // Position camera at a good viewing distance
       const distance = radius * 2.5
-      camera.position.set(
-        centroid[0] + distance,
-        centroid[1] + distance,
-        centroid[2] + distance
+      startAnim(
+        new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
+        new THREE.Vector3(centroid[0], centroid[1], centroid[2])
       )
-      
-      controls.update()
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- trajectory object reference changes too frequently, only re-run on specific properties
   }, [focusTarget, camera, controlsRef, trajectory.steps.length, trajectory.isGenerating])
-  
+
+  // Programmatic focus: animate camera to a specific node position from the sidebar
+  useEffect(() => {
+    if (!cameraFocusTarget) return
+    startAnim(
+      new THREE.Vector3(cameraFocusTarget[0] + 2, cameraFocusTarget[1] + 2, cameraFocusTarget[2] + 2),
+      new THREE.Vector3(...cameraFocusTarget)
+    )
+    setCameraFocusTarget(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraFocusTarget, setCameraFocusTarget])
+
+  // Re-focus button: animate back to trajectory overview
+  useEffect(() => {
+    if (refocusRequestId === 0 || !focusTarget) return
+    const { centroid, radius } = focusTarget
+    const distance = radius * 2.5
+    startAnim(
+      new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
+      new THREE.Vector3(centroid[0], centroid[1], centroid[2])
+    )
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refocusRequestId])
+
   return null
 }
 
