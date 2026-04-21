@@ -101,9 +101,9 @@ interface AppState {
   selectedStepIndices: number[]
   setSelectedStepIndices: (indices: number[]) => void
   toggleSelectedStepIndex: (index: number) => void
-  selectedAltTokenIds: number[]
-  setSelectedAltTokenIds: (ids: number[]) => void
-  toggleSelectedAltTokenId: (id: number) => void
+  selectedAltTokenPairs: Array<{ stepIndex: number; tokenId: number }>
+  setSelectedAltTokenPairs: (pairs: Array<{ stepIndex: number; tokenId: number }>) => void
+  toggleSelectedAltTokenPair: (pair: { stepIndex: number; tokenId: number }) => void
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -153,7 +153,7 @@ export const useStore = create<AppState>((set) => ({
   hoveredStepIndex: null,
   hoveredAltTokenId: null,
   selectedStepIndices: [],
-  selectedAltTokenIds: [],
+  selectedAltTokenPairs: [],
 
   setEmbeddings: (embeddings) => set((state) => ({
     embeddings: typeof embeddings === 'function' ? embeddings(state.embeddings) : embeddings
@@ -184,7 +184,7 @@ export const useStore = create<AppState>((set) => ({
   startGeneration: (prompt) => set({
     trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt },
     selectedStepIndices: [],
-    selectedAltTokenIds: [],
+    selectedAltTokenPairs: [],
     hoveredStepIndex: null,
     hoveredAltTokenId: null,
   }),
@@ -200,7 +200,7 @@ export const useStore = create<AppState>((set) => ({
   clearTrajectory: () => set({
     trajectory: { steps: [], isGenerating: false, currentStep: -1, prompt: '' },
     selectedStepIndices: [],
-    selectedAltTokenIds: [],
+    selectedAltTokenPairs: [],
     hoveredStepIndex: null,
     hoveredAltTokenId: null,
   }),
@@ -276,10 +276,13 @@ export const useStore = create<AppState>((set) => ({
       ? s.selectedStepIndices.filter((i) => i !== index)
       : [...s.selectedStepIndices, index],
   })),
-  setSelectedAltTokenIds: (selectedAltTokenIds) => set({ selectedAltTokenIds }),
-  toggleSelectedAltTokenId: (id) => set((s) => ({
-    selectedAltTokenIds: s.selectedAltTokenIds.includes(id)
-      ? s.selectedAltTokenIds.filter((i) => i !== id)
-      : [...s.selectedAltTokenIds, id],
-  })),
+  setSelectedAltTokenPairs: (selectedAltTokenPairs) => set({ selectedAltTokenPairs }),
+  toggleSelectedAltTokenPair: ({ stepIndex, tokenId }) => set((s) => {
+    const exists = s.selectedAltTokenPairs.some(p => p.stepIndex === stepIndex && p.tokenId === tokenId)
+    return {
+      selectedAltTokenPairs: exists
+        ? s.selectedAltTokenPairs.filter(p => !(p.stepIndex === stepIndex && p.tokenId === tokenId))
+        : [...s.selectedAltTokenPairs, { stepIndex, tokenId }],
+    }
+  }),
 }))

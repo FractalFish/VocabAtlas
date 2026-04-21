@@ -495,11 +495,13 @@ function ProbabilityLegend() {
 // Uses REAL vocabulary UMAP positions when available for scientifically accurate visualization
 function BranchVisualization({
   step,
+  stepIndex,
   mainPosition,
   topP = 0.9,
   onMetadataUpdate,
 }: {
   step: TrajectoryStep
+  stepIndex: number
   mainPosition: [number, number, number]
   topP?: number
   onMetadataUpdate?: (stepIndex: number, metadata: { probMassCount: number; entropy: number }) => void
@@ -507,7 +509,7 @@ function BranchVisualization({
   // Access vocabulary positions and interaction state from store
   const { vocabularyPositions } = useStore()
   const hoveredAltTokenId = useStore((s) => s.hoveredAltTokenId)
-  const selectedAltTokenIds = useStore((s) => s.selectedAltTokenIds)
+  const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
   const vocabularyTokens = vocabularyPositions?.tokens
 
   // Build O(1) position map once per vocabulary load — avoids O(N) find() per branch token
@@ -634,7 +636,7 @@ function BranchVisualization({
         const lineStyle = isRealPosition ? false : true  // Dashed for fallback, solid for real
         
         const isAltHovered = hoveredAltTokenId === token.id
-        const isAltSelected = selectedAltTokenIds.includes(token.id)
+        const isAltSelected = selectedAltTokenPairs.some(p => p.stepIndex === stepIndex && p.tokenId === token.id)
         const isActive = isAltHovered || isAltSelected
         const activeColor = isActive ? '#ffcc00' : null
         const highlightColor = activeColor ? new THREE.Color(activeColor) : branchColor
@@ -686,7 +688,7 @@ export function TrajectoryPath() {
   const { steps, isGenerating, currentStep } = trajectory
   const selectedStepIndices = useStore((s) => s.selectedStepIndices)
   const hoveredStepIndex = useStore((s) => s.hoveredStepIndex)
-  const selectedAltTokenIds = useStore((s) => s.selectedAltTokenIds)
+  const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
   
   // Generate 3D positions from embeddings using simple projection
   // (In production, these would come from UMAP via backend)
@@ -719,11 +721,7 @@ export function TrajectoryPath() {
     // Build the full set of "represented" step indices:
     // a step is represented if its main node is multi-selected OR any of its alt tokens is selected
     const represented = new Set<number>(selectedStepIndices)
-    steps.forEach((step, idx) => {
-      if (step.topKTokens.some((t) => selectedAltTokenIds.includes(t.id))) {
-        represented.add(idx)
-      }
-    })
+    selectedAltTokenPairs.forEach(({ stepIndex }) => represented.add(stepIndex))
 
     // Edges adjacent to every represented step (persists selection like hover does)
     for (const idx of represented) {
@@ -737,7 +735,7 @@ export function TrajectoryPath() {
       if (hoveredStepIndex < steps.length - 1) set.add(hoveredStepIndex)
     }
     return set
-  }, [selectedStepIndices, selectedAltTokenIds, hoveredStepIndex, steps])
+  }, [selectedStepIndices, selectedAltTokenPairs, hoveredStepIndex, steps])
   
   // Animated current position sphere during generation
   const sphereRef = useRef<THREE.Mesh>(null)
@@ -809,8 +807,9 @@ export function TrajectoryPath() {
         <BranchVisualization
           key={`branch-${idx}`}
           step={step}
+          stepIndex={idx}
           mainPosition={positions[idx]}
-          topP={0.9} // TODO: Make configurable via visualizationParams
+          topP={0.9}
         />
       ))}
       
