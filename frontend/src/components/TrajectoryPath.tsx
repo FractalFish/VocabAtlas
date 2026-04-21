@@ -725,10 +725,10 @@ export function TrajectoryPath() {
       }
     })
 
-    // Consecutive represented steps → highlight the edge between them
-    const sortedRepr = [...represented].sort((a, b) => a - b)
-    for (let i = 0; i < sortedRepr.length - 1; i++) {
-      if (sortedRepr[i + 1] === sortedRepr[i] + 1) set.add(sortedRepr[i])
+    // Edges adjacent to every represented step (persists selection like hover does)
+    for (const idx of represented) {
+      if (idx > 0) set.add(idx - 1)
+      if (idx < steps.length - 1) set.add(idx)
     }
 
     // Edges adjacent to hovered node
