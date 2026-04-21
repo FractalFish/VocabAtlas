@@ -20,6 +20,8 @@ const TrajectorySidebar: React.FC = () => {
     selectedStepIndices,
     setSelectedStepIndices,
     toggleSelectedStepIndex,
+    selectedAltTokenIds,
+    toggleSelectedAltTokenId,
   } = useStore()
 
   const [searchTerm, setSearchTerm] = useState('')
@@ -163,12 +165,19 @@ const TrajectorySidebar: React.FC = () => {
                               {tokens.map((t, idx) => {
                                 const barWidth = ((t.logit - minLogit) / logitRange) * 100
                                 const isChosen = t.id === step.token.id
+                                const isAltSelected = selectedAltTokenIds.includes(t.id)
+                                const isAltHovered = hoveredAltTokenId === t.id
                                 return (
                                   <li
                                     key={idx}
-                                    className={`${isChosen ? 'alt-chosen' : ''} ${hoveredAltTokenId === t.id ? 'alt-hovered' : ''}`}
+                                    className={[
+                                      isChosen ? 'alt-chosen' : '',
+                                      isAltHovered ? 'alt-hovered' : '',
+                                      isAltSelected && !isAltHovered ? 'alt-multi-selected' : '',
+                                    ].filter(Boolean).join(' ')}
                                     onMouseEnter={() => setHoveredAltTokenId(t.id)}
                                     onMouseLeave={() => setHoveredAltTokenId(null)}
+                                    onClick={(e) => { if (e.ctrlKey || e.metaKey) { e.stopPropagation(); toggleSelectedAltTokenId(t.id) } }}
                                   >
                                     <span className="alt-token">
                                       {t.text.replace(/ /g, '\u2581').replace(/\n/g, '\\n') || '[sp]'}

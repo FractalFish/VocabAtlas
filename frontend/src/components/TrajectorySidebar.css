@@ -265,6 +265,13 @@
   outline: 1px solid #ffcc0066;
 }
 
+.detail-alternatives li.alt-multi-selected {
+  opacity: 1;
+  background-color: #1e1e3a;
+  border-radius: 3px;
+  outline: 1px solid #646cff88;
+}
+
 .alt-token {
   font-family: monospace;
   background: #2e2e2e;

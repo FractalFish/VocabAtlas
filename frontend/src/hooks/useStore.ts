@@ -101,6 +101,9 @@ interface AppState {
   selectedStepIndices: number[]
   setSelectedStepIndices: (indices: number[]) => void
   toggleSelectedStepIndex: (index: number) => void
+  selectedAltTokenIds: number[]
+  setSelectedAltTokenIds: (ids: number[]) => void
+  toggleSelectedAltTokenId: (id: number) => void
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -150,6 +153,7 @@ export const useStore = create<AppState>((set) => ({
   hoveredStepIndex: null,
   hoveredAltTokenId: null,
   selectedStepIndices: [],
+  selectedAltTokenIds: [],
 
   setEmbeddings: (embeddings) => set((state) => ({
     embeddings: typeof embeddings === 'function' ? embeddings(state.embeddings) : embeddings
@@ -180,6 +184,7 @@ export const useStore = create<AppState>((set) => ({
   startGeneration: (prompt) => set({
     trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt },
     selectedStepIndices: [],
+    selectedAltTokenIds: [],
     hoveredStepIndex: null,
     hoveredAltTokenId: null,
   }),
@@ -195,6 +200,7 @@ export const useStore = create<AppState>((set) => ({
   clearTrajectory: () => set({
     trajectory: { steps: [], isGenerating: false, currentStep: -1, prompt: '' },
     selectedStepIndices: [],
+    selectedAltTokenIds: [],
     hoveredStepIndex: null,
     hoveredAltTokenId: null,
   }),
@@ -269,5 +275,11 @@ export const useStore = create<AppState>((set) => ({
     selectedStepIndices: s.selectedStepIndices.includes(index)
       ? s.selectedStepIndices.filter((i) => i !== index)
       : [...s.selectedStepIndices, index],
+  })),
+  setSelectedAltTokenIds: (selectedAltTokenIds) => set({ selectedAltTokenIds }),
+  toggleSelectedAltTokenId: (id) => set((s) => ({
+    selectedAltTokenIds: s.selectedAltTokenIds.includes(id)
+      ? s.selectedAltTokenIds.filter((i) => i !== id)
+      : [...s.selectedAltTokenIds, id],
   })),
 }))

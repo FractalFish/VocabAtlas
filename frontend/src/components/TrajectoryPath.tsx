@@ -366,11 +366,11 @@ function TrajectoryNode({
 
   const isHovered = isLocalHovered || isExternallyHovered
 
-  // Compute color and size based on probability
+  // Compute color and size based on probability — hover always beats multi-select
   const nodeColor = useMemo(() => {
-    if (isMultiSelected) return new THREE.Color('#646cff')
     if (isCurrentStep) return new THREE.Color('#00ff00')
     if (isHovered) return new THREE.Color('#ffcc00')
+    if (isMultiSelected) return new THREE.Color('#646cff')
     return probabilityToColor(step.token.probability)
   }, [step.token.probability, isCurrentStep, isHovered, isMultiSelected])
 
@@ -407,8 +407,8 @@ function TrajectoryNode({
         />
       </mesh>
 
-      {/* Multi-select ring */}
-      {isMultiSelected && (
+      {/* Multi-select ring — hidden when hovered (hover effect takes over) */}
+      {isMultiSelected && !isHovered && (
         <mesh>
           <torusGeometry args={[nodeSize * 1.6, nodeSize * 0.2, 8, 24]} />
           <meshBasicMaterial color="#646cff" transparent opacity={0.8} />
@@ -506,9 +506,10 @@ function BranchVisualization({
   topP?: number
   onMetadataUpdate?: (stepIndex: number, metadata: { probMassCount: number; entropy: number }) => void
 }) {
-  // Access vocabulary positions and hover state from store
+  // Access vocabulary positions and interaction state from store
   const { vocabularyPositions } = useStore()
   const hoveredAltTokenId = useStore((s) => s.hoveredAltTokenId)
+  const selectedAltTokenIds = useStore((s) => s.selectedAltTokenIds)
   const vocabularyTokens = vocabularyPositions?.tokens
 
   // Build O(1) position map once per vocabulary load — avoids O(N) find() per branch token
@@ -635,30 +636,45 @@ function BranchVisualization({
         const lineStyle = isRealPosition ? false : true  // Dashed for fallback, solid for real
         
         const isAltHovered = hoveredAltTokenId === token.id
-        const highlightColor = isAltHovered ? new THREE.Color('#ffcc00') : branchColor
+        const isAltSelected = selectedAltTokenIds.includes(token.id)
+        // Hover beats multi-select
+        const isActive = isAltHovered || isAltSelected
+        const activeColor = isAltHovered ? '#ffcc00' : isAltSelected ? '#646cff' : null
+        const highlightColor = activeColor ? new THREE.Color(activeColor) : branchColor
+        const nodeRadius = isRealPosition
+          ? (isActive ? 0.04 : 0.025)
+          : (isActive ? 0.035 : 0.02)
 
         return (
           <group key={index}>
-            {/* Branch line - connects chosen token to alternative's position */}
+            {/* Branch line */}
             <Line
               points={linePoints}
-              color={isAltHovered ? '#ffcc00' : branchColor}
-              lineWidth={isRealPosition ? (isAltHovered ? 2.5 : 1.5) : (isAltHovered ? 2 : 1)}
+              color={activeColor ?? branchColor}
+              lineWidth={isRealPosition ? (isActive ? 2.5 : 1.5) : (isActive ? 2 : 1)}
               dashed={lineStyle}
-              opacity={isAltHovered ? 1 : (isRealPosition ? 0.7 : 0.4)}
+              opacity={isActive ? 1 : (isRealPosition ? 0.7 : 0.4)}
             />
 
-            {/* Branch node at alternative token's position */}
+            {/* Branch node */}
             <mesh position={position}>
-              <sphereGeometry args={[isRealPosition ? (isAltHovered ? 0.04 : 0.025) : (isAltHovered ? 0.035 : 0.02), 8, 8]} />
+              <sphereGeometry args={[nodeRadius, 8, 8]} />
               <meshStandardMaterial
                 color={highlightColor}
                 transparent
-                opacity={isAltHovered ? 1 : nodeOpacity}
+                opacity={isActive ? 1 : nodeOpacity}
                 emissive={highlightColor}
-                emissiveIntensity={isAltHovered ? 0.8 : glowIntensity * 0.5}
+                emissiveIntensity={isAltHovered ? 0.8 : isAltSelected ? 0.5 : glowIntensity * 0.5}
               />
             </mesh>
+
+            {/* Multi-select ring on branch node — hidden when hovered */}
+            {isAltSelected && !isAltHovered && (
+              <mesh position={position}>
+                <torusGeometry args={[nodeRadius * 1.7, nodeRadius * 0.25, 8, 24]} />
+                <meshBasicMaterial color="#646cff" transparent opacity={0.8} />
+              </mesh>
+            )}
 
             {/* Branch labels intentionally omitted — detail shown in right sidebar */}
           </group>
@@ -673,6 +689,7 @@ export function TrajectoryPath() {
   const { steps, isGenerating, currentStep } = trajectory
   const selectedStepIndices = useStore((s) => s.selectedStepIndices)
   const hoveredStepIndex = useStore((s) => s.hoveredStepIndex)
+  const selectedAltTokenIds = useStore((s) => s.selectedAltTokenIds)
   
   // Generate 3D positions from embeddings using simple projection
   // (In production, these would come from UMAP via backend)
@@ -701,18 +718,29 @@ export function TrajectoryPath() {
   // Compute which edge indices should be highlighted
   const highlightedEdgeIndices = useMemo(() => {
     const set = new Set<number>()
-    // Consecutive multi-selected steps form highlighted edges
-    const sorted = [...selectedStepIndices].sort((a, b) => a - b)
-    for (let i = 0; i < sorted.length - 1; i++) {
-      if (sorted[i + 1] === sorted[i] + 1) set.add(sorted[i])
+
+    // Build the full set of "represented" step indices:
+    // a step is represented if its main node is multi-selected OR any of its alt tokens is selected
+    const represented = new Set<number>(selectedStepIndices)
+    steps.forEach((step, idx) => {
+      if (step.topKTokens.some((t) => selectedAltTokenIds.includes(t.id))) {
+        represented.add(idx)
+      }
+    })
+
+    // Consecutive represented steps → highlight the edge between them
+    const sortedRepr = [...represented].sort((a, b) => a - b)
+    for (let i = 0; i < sortedRepr.length - 1; i++) {
+      if (sortedRepr[i + 1] === sortedRepr[i] + 1) set.add(sortedRepr[i])
     }
+
     // Edges adjacent to hovered node
     if (hoveredStepIndex !== null) {
       if (hoveredStepIndex > 0) set.add(hoveredStepIndex - 1)
       if (hoveredStepIndex < steps.length - 1) set.add(hoveredStepIndex)
     }
     return set
-  }, [selectedStepIndices, hoveredStepIndex, steps.length])
+  }, [selectedStepIndices, selectedAltTokenIds, hoveredStepIndex, steps])
   
   // Animated current position sphere during generation
   const sphereRef = useRef<THREE.Mesh>(null)
