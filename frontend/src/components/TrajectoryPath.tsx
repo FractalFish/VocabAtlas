@@ -366,11 +366,10 @@ function TrajectoryNode({
 
   const isHovered = isLocalHovered || isExternallyHovered
 
-  // Compute color and size based on probability — hover always beats multi-select
+  // Compute color — hover and multi-select both use yellow; current step is green
   const nodeColor = useMemo(() => {
     if (isCurrentStep) return new THREE.Color('#00ff00')
-    if (isHovered) return new THREE.Color('#ffcc00')
-    if (isMultiSelected) return new THREE.Color('#646cff')
+    if (isHovered || isMultiSelected) return new THREE.Color('#ffcc00')
     return probabilityToColor(step.token.probability)
   }, [step.token.probability, isCurrentStep, isHovered, isMultiSelected])
 
@@ -407,16 +406,16 @@ function TrajectoryNode({
         />
       </mesh>
 
-      {/* Multi-select ring — hidden when hovered (hover effect takes over) */}
+      {/* Ring indicates selected state — hidden while hovering */}
       {isMultiSelected && !isHovered && (
         <mesh>
           <torusGeometry args={[nodeSize * 1.6, nodeSize * 0.2, 8, 24]} />
-          <meshBasicMaterial color="#646cff" transparent opacity={0.8} />
+          <meshBasicMaterial color="#ffcc00" transparent opacity={0.8} />
         </mesh>
       )}
 
-      {/* Token label — visible on hover or for the active step during generation */}
-      {(isHovered || (isGenerating && isCurrentStep)) && (
+      {/* Token label — visible on hover, multi-select, or active generation step */}
+      {(isHovered || isMultiSelected || (isGenerating && isCurrentStep)) && (
         <Html
           center
           style={{ pointerEvents: 'none' }}
@@ -428,12 +427,11 @@ function TrajectoryNode({
               : `rgba(${Math.round(nodeColor.r * 255)}, ${Math.round(nodeColor.g * 255)}, ${Math.round(nodeColor.b * 255)}, 0.85)`,
             padding: '2px 6px',
             borderRadius: '3px',
-            color: isCurrentStep || step.token.probability > 0.5 ? '#000' : '#fff',
+            color: '#000',
             fontSize: '10px',
             fontFamily: 'monospace',
             whiteSpace: 'nowrap',
             userSelect: 'none',
-            textShadow: step.token.probability > 0.5 ? 'none' : '0 0 2px rgba(0,0,0,0.5)',
             opacity: textOpacity,
           }}>
             {step.token.text || '␣'} <span style={{ opacity: 0.7 }}>({probPercent}%)</span>
@@ -637,9 +635,8 @@ function BranchVisualization({
         
         const isAltHovered = hoveredAltTokenId === token.id
         const isAltSelected = selectedAltTokenIds.includes(token.id)
-        // Hover beats multi-select
         const isActive = isAltHovered || isAltSelected
-        const activeColor = isAltHovered ? '#ffcc00' : isAltSelected ? '#646cff' : null
+        const activeColor = isActive ? '#ffcc00' : null
         const highlightColor = activeColor ? new THREE.Color(activeColor) : branchColor
         const nodeRadius = isRealPosition
           ? (isActive ? 0.04 : 0.025)
@@ -668,11 +665,11 @@ function BranchVisualization({
               />
             </mesh>
 
-            {/* Multi-select ring on branch node — hidden when hovered */}
+            {/* Ring indicates selected (not just hovered) — hidden while hovering */}
             {isAltSelected && !isAltHovered && (
               <mesh position={position}>
                 <torusGeometry args={[nodeRadius * 1.7, nodeRadius * 0.25, 8, 24]} />
-                <meshBasicMaterial color="#646cff" transparent opacity={0.8} />
+                <meshBasicMaterial color="#ffcc00" transparent opacity={0.8} />
               </mesh>
             )}
 

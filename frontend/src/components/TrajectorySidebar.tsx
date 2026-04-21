@@ -10,7 +10,6 @@ const TrajectorySidebar: React.FC = () => {
   const {
     trajectory,
     selectedStepIndex,
-    setSelectedStepIndex,
     setCameraFocusTarget,
     refocusTrajectory,
     hoveredStepIndex,
@@ -26,8 +25,18 @@ const TrajectorySidebar: React.FC = () => {
 
   const [searchTerm, setSearchTerm] = useState('')
   const [isOpen, setIsOpen] = useState(true)
+  const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set())
   const listRef = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Record<number, HTMLDivElement | null>>({})
+
+  const toggleExpanded = (stepIdx: number) => {
+    setExpandedSteps(prev => {
+      const next = new Set(prev)
+      if (next.has(stepIdx)) next.delete(stepIdx)
+      else next.add(stepIdx)
+      return next
+    })
+  }
 
   // Auto-scroll to bottom during generation when not searching
   useEffect(() => {
@@ -36,9 +45,10 @@ const TrajectorySidebar: React.FC = () => {
     }
   }, [trajectory.steps, searchTerm, isOpen, trajectory.isGenerating])
 
-  // Scroll to and expand selected step when selection comes from the 3D view
+  // When a node is clicked in the 3D view, expand and scroll to that card
   useEffect(() => {
     if (selectedStepIndex === null) return
+    setExpandedSteps(prev => new Set([...prev, selectedStepIndex]))
     const el = itemRefs.current[selectedStepIndex]
     if (el && listRef.current) {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -99,18 +109,17 @@ const TrajectorySidebar: React.FC = () => {
             <div className="trajectory-empty">No matching tokens.</div>
           ) : (
             filteredSteps.map((step) => {
-              const isSelected = selectedStepIndex === step.step
+              const isExpanded = expandedSteps.has(step.step)
+              const isAnySelected = selectedStepIndices.includes(step.step) || selectedStepIndex === step.step
               const isSearchMatch = !!searchTerm && step.token.text.toLowerCase().includes(searchTerm.toLowerCase())
               const position = step.position3d
-
-              const isCardHovered = hoveredStepIndex === step.step && !isSelected
-              const isMultiSelected = selectedStepIndices.includes(step.step)
+              const isCardHovered = hoveredStepIndex === step.step && !isAnySelected
 
               return (
                 <div
                   key={step.step}
                   ref={(el) => { itemRefs.current[step.step] = el }}
-                  className={`trajectory-item ${isSelected ? 'selected' : ''} ${isSearchMatch ? 'highlight' : ''} ${isCardHovered ? 'hovered' : ''} ${isMultiSelected && !isSelected ? 'multi-selected' : ''}`}
+                  className={`trajectory-item ${isAnySelected ? 'selected' : ''} ${isSearchMatch ? 'highlight' : ''} ${isCardHovered ? 'hovered' : ''}`}
                   onMouseEnter={() => setHoveredStepIndex(step.step)}
                   onMouseLeave={() => setHoveredStepIndex(null)}
                   onClick={(e) => {
@@ -118,7 +127,7 @@ const TrajectorySidebar: React.FC = () => {
                       toggleSelectedStepIndex(step.step)
                     } else {
                       setSelectedStepIndices([step.step])
-                      setSelectedStepIndex(isSelected ? null : step.step)
+                      toggleExpanded(step.step)
                     }
                   }}
                 >
@@ -132,8 +141,8 @@ const TrajectorySidebar: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Expanded detail — shown when this step is selected */}
-                  {isSelected && (
+                  {/* Expanded detail — shown when this card is expanded */}
+                  {isExpanded && (
                     <div className="trajectory-item-detail">
                       <div className="detail-row">
                         <span className="detail-label">Token ID</span>

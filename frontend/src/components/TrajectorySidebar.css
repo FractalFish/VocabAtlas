@@ -163,11 +163,6 @@
   background-color: #2a2a18;
 }
 
-.trajectory-item.multi-selected {
-  border-color: #646cff;
-  background-color: #1e1e3a;
-  box-shadow: 0 0 0 1px #646cff44;
-}
 
 .trajectory-item-header {
   display: flex;
@@ -267,9 +262,9 @@
 
 .detail-alternatives li.alt-multi-selected {
   opacity: 1;
-  background-color: #1e1e3a;
+  background-color: #2a2a18;
   border-radius: 3px;
-  outline: 1px solid #646cff88;
+  outline: 1px solid #ffcc0088;
 }
 
 .alt-token {
