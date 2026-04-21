@@ -508,7 +508,7 @@ function BranchVisualization({
 }) {
   // Access vocabulary positions and interaction state from store
   const { vocabularyPositions } = useStore()
-  const hoveredAltTokenId = useStore((s) => s.hoveredAltTokenId)
+  const hoveredAltToken = useStore((s) => s.hoveredAltToken)
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
   const vocabularyTokens = vocabularyPositions?.tokens
 
@@ -635,7 +635,7 @@ function BranchVisualization({
         
         const lineStyle = isRealPosition ? false : true  // Dashed for fallback, solid for real
         
-        const isAltHovered = hoveredAltTokenId === token.id
+        const isAltHovered = hoveredAltToken?.stepIndex === stepIndex && hoveredAltToken?.tokenId === token.id
         const isAltSelected = selectedAltTokenPairs.some(p => p.stepIndex === stepIndex && p.tokenId === token.id)
         const isActive = isAltHovered || isAltSelected
         const activeColor = isActive ? '#ffcc00' : null

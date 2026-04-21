@@ -14,8 +14,8 @@ const TrajectorySidebar: React.FC = () => {
     refocusTrajectory,
     hoveredStepIndex,
     setHoveredStepIndex,
-    hoveredAltTokenId,
-    setHoveredAltTokenId,
+    hoveredAltToken,
+    setHoveredAltToken,
     selectedStepIndices,
     setSelectedStepIndices,
     toggleSelectedStepIndex,
@@ -175,7 +175,7 @@ const TrajectorySidebar: React.FC = () => {
                                 const barWidth = ((t.logit - minLogit) / logitRange) * 100
                                 const isChosen = t.id === step.token.id
                                 const isAltSelected = selectedAltTokenPairs.some(p => p.stepIndex === step.step && p.tokenId === t.id)
-                                const isAltHovered = hoveredAltTokenId === t.id
+                                const isAltHovered = hoveredAltToken?.stepIndex === step.step && hoveredAltToken?.tokenId === t.id
                                 return (
                                   <li
                                     key={idx}
@@ -184,8 +184,8 @@ const TrajectorySidebar: React.FC = () => {
                                       isAltHovered ? 'alt-hovered' : '',
                                       isAltSelected && !isAltHovered ? 'alt-multi-selected' : '',
                                     ].filter(Boolean).join(' ')}
-                                    onMouseEnter={() => setHoveredAltTokenId(t.id)}
-                                    onMouseLeave={() => setHoveredAltTokenId(null)}
+                                    onMouseEnter={() => setHoveredAltToken({ stepIndex: step.step, tokenId: t.id })}
+                                    onMouseLeave={() => setHoveredAltToken(null)}
                                     onClick={(e) => { if (e.ctrlKey || e.metaKey) { e.stopPropagation(); toggleSelectedAltTokenPair({ stepIndex: step.step, tokenId: t.id }) } }}
                                   >
                                     <span className="alt-token">

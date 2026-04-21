@@ -96,8 +96,8 @@ interface AppState {
   // Hover and multi-select state
   hoveredStepIndex: number | null
   setHoveredStepIndex: (index: number | null) => void
-  hoveredAltTokenId: number | null
-  setHoveredAltTokenId: (id: number | null) => void
+  hoveredAltToken: { stepIndex: number; tokenId: number } | null
+  setHoveredAltToken: (pair: { stepIndex: number; tokenId: number } | null) => void
   selectedStepIndices: number[]
   setSelectedStepIndices: (indices: number[]) => void
   toggleSelectedStepIndex: (index: number) => void
@@ -151,7 +151,7 @@ export const useStore = create<AppState>((set) => ({
   cameraFocusTarget: null,
   refocusRequestId: 0,
   hoveredStepIndex: null,
-  hoveredAltTokenId: null,
+  hoveredAltToken: null,
   selectedStepIndices: [],
   selectedAltTokenPairs: [],
 
@@ -186,7 +186,7 @@ export const useStore = create<AppState>((set) => ({
     selectedStepIndices: [],
     selectedAltTokenPairs: [],
     hoveredStepIndex: null,
-    hoveredAltTokenId: null,
+    hoveredAltToken: null,
   }),
 
   addTrajectoryStep: (step) => set((state) => ({
@@ -202,7 +202,7 @@ export const useStore = create<AppState>((set) => ({
     selectedStepIndices: [],
     selectedAltTokenPairs: [],
     hoveredStepIndex: null,
-    hoveredAltTokenId: null,
+    hoveredAltToken: null,
   }),
 
   setGenerating: (isGenerating) => set((state) => ({
@@ -269,7 +269,7 @@ export const useStore = create<AppState>((set) => ({
 
   // Hover / multi-select actions
   setHoveredStepIndex: (hoveredStepIndex) => set({ hoveredStepIndex }),
-  setHoveredAltTokenId: (hoveredAltTokenId) => set({ hoveredAltTokenId }),
+  setHoveredAltToken: (hoveredAltToken) => set({ hoveredAltToken }),
   setSelectedStepIndices: (selectedStepIndices) => set({ selectedStepIndices }),
   toggleSelectedStepIndex: (index) => set((s) => ({
     selectedStepIndices: s.selectedStepIndices.includes(index)
