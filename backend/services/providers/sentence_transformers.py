@@ -4,7 +4,7 @@ Lightweight embedding provider using sentence-transformers library.
 Designed specifically for generating text embeddings efficiently.
 """
 from typing import List, Optional, Callable
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, get_default_device
 
 
 def _import_sentence_transformers():
@@ -66,12 +66,12 @@ class SentenceTransformerProvider(ModelProvider):
         self,
         model_name: str = None,
         model_path: str = None,  # alias accepted from registry
-        device: str = "cpu",
+        device: str = None,
     ):
         """Initialize Sentence Transformer provider."""
         super().__init__()
         self._model_id = model_name or model_path  # accept either kwarg
-        self.device = device
+        self.device = device or get_default_device()
         self._model = None
 
     def load_model(self, model_path: str = None, **kwargs) -> None:

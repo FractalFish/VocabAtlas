@@ -18,7 +18,7 @@ if TYPE_CHECKING:
         PreTrainedTokenizer,
     )
 
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, get_default_device
 
 
 def _import_torch():
@@ -101,7 +101,7 @@ class HuggingFaceProvider(ModelProvider):
     def __init__(
         self,
         model_path: str = None,
-        device: str = "cpu",
+        device: str = None,
         dtype: str = "float32",
         token: Optional[str] = None,
     ):
@@ -115,7 +115,7 @@ class HuggingFaceProvider(ModelProvider):
         """
         super().__init__()
         self.model_path = model_path
-        self.device = device
+        self.device = device or get_default_device()
         self.dtype_name = dtype
         self._token = token or os.environ.get("HF_TOKEN")
         self._embedding_matrix = None

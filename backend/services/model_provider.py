@@ -7,6 +7,15 @@ from dataclasses import dataclass
 from typing import List, Dict, Any, Optional, Callable
 
 
+def get_default_device() -> str:
+    """Return 'cuda' if a CUDA GPU is available, otherwise 'cpu'."""
+    try:
+        import torch
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        return "cpu"
+
+
 @dataclass
 class TokenInfo:
     """Information about a single token."""
