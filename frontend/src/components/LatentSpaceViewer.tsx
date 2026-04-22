@@ -77,7 +77,7 @@ function VocabularyCloud() {
       count={vocabularyPositions.tokens.length}
       chunkSize={500}  // ~100 chunks for 50K tokens
       lodDistances={[0, 10, 25, 50]}  // Tune based on your scene scale
-      clusterThreshold={15}  // Show clusters when camera distance > 15 (UMAP space spans ~10-15 units)
+      clusterThreshold={30}  // Show clusters when camera distance > 15 (UMAP space spans ~10-15 units)
       clusterData={clusterData ?? undefined}
       onPointClick={(index) => {
         const token = vocabularyPositions.tokens[index]
