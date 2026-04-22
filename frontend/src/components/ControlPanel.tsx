@@ -128,24 +128,13 @@ export default function ControlPanel({
               : 'Enter text to embed…\n(Multiple lines = batch)'}
             rows={isBatchMode ? 5 : 3}
           />
-          <div className="embed-actions">
-            <button type="submit" disabled={loading || !prompt.trim()}>
-              {loading
-                ? 'Processing…'
-                : isBatchMode
-                  ? `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`
-                  : 'Generate'}
-            </button>
-            <button
-              type="button"
-              className="clear-btn"
-              onClick={onClearEmbeddings}
-              disabled={embeddingCount === 0}
-              title={embeddingCount === 0 ? 'No embeddings to clear' : `Clear all ${embeddingCount} embedding${embeddingCount === 1 ? '' : 's'}`}
-            >
-              Clear
-            </button>
-          </div>
+          <button type="submit" disabled={loading || !prompt.trim()}>
+            {loading
+              ? 'Processing…'
+              : isBatchMode
+                ? `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`
+                : 'Generate'}
+          </button>
         </form>
       </section>
       <section className="control-section">
@@ -168,6 +157,15 @@ export default function ControlPanel({
             HDBSCAN Cluster
           </button>
         </div>
+        <button
+          type="button"
+          className="clear-btn"
+          onClick={onClearEmbeddings}
+          disabled={embeddingCount === 0}
+          title={embeddingCount === 0 ? 'No embeddings to clear' : `Remove all ${embeddingCount} embedding${embeddingCount === 1 ? '' : 's'} from the scene`}
+        >
+          {embeddingCount > 0 ? `Clear Embeddings (${embeddingCount})` : 'Clear Embeddings'}
+        </button>
       </section>
     </div>
   )

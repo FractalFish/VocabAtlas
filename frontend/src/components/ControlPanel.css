@@ -136,22 +136,14 @@
   background: #3a5a3a;
 }
 
-/* Embed actions row (generate + clear) */
-.embed-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.embed-actions button:first-child {
-  flex: 1;
-}
-
 .clear-btn {
+  width: 100%;
+  margin-top: 0.5rem;
   background: #3a1a1a;
   border-color: #5a2a2a;
   color: #cc6666;
-  flex-shrink: 0;
-  padding: 0.5rem 0.75rem;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.85rem;
 }
 
 .clear-btn:hover:not(:disabled) {

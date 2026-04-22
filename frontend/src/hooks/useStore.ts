@@ -45,8 +45,6 @@ interface AppState {
   visualizationParams: VisualizationParams
   sceneParams: SceneParams
   loadingStatus: LoadingStatus
-  viewMode: 'embedding' | 'trajectory'
-  setViewMode: (mode: 'embedding' | 'trajectory') => void
   
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
@@ -153,7 +151,6 @@ export const useStore = create<AppState>((set) => ({
     modelName: null,
     vocabSize: null,
   },
-  viewMode: 'embedding',
   cameraFocusTarget: null,
   refocusRequestId: 0,
   hoveredStepIndex: null,
@@ -193,7 +190,6 @@ export const useStore = create<AppState>((set) => ({
     selectedAltTokenPairs: [],
     hoveredStepIndex: null,
     hoveredAltToken: null,
-    viewMode: 'trajectory',
   }),
 
   addTrajectoryStep: (step) => set((state) => ({
@@ -210,7 +206,6 @@ export const useStore = create<AppState>((set) => ({
     selectedAltTokenPairs: [],
     hoveredStepIndex: null,
     hoveredAltToken: null,
-    viewMode: 'embedding',
   }),
 
   setGenerating: (isGenerating) => set((state) => ({
@@ -273,8 +268,6 @@ export const useStore = create<AppState>((set) => ({
   
   // Loading status actions
   setLoadingStatus: (loadingStatus) => set({ loadingStatus }),
-
-  setViewMode: (viewMode) => set({ viewMode }),
 
   // Camera focus actions
   setCameraFocusTarget: (cameraFocusTarget) => set({ cameraFocusTarget }),

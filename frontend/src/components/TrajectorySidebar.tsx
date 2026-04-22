@@ -12,6 +12,7 @@ const TrajectorySidebar: React.FC = () => {
     selectedStepIndex,
     setCameraFocusTarget,
     refocusTrajectory,
+    clearTrajectory,
     hoveredStepIndex,
     setHoveredStepIndex,
     hoveredAltToken,
@@ -80,13 +81,22 @@ const TrajectorySidebar: React.FC = () => {
         <div className="trajectory-sidebar-header">
           <div className="trajectory-sidebar-title-row">
             <h2>Generated Tokens</h2>
-            <button
-              className="refocus-btn"
-              onClick={refocusTrajectory}
-              title="Re-centre camera on full trajectory"
-            >
-              Re-focus
-            </button>
+            <div className="trajectory-header-actions">
+              <button
+                className="refocus-btn"
+                onClick={refocusTrajectory}
+                title="Re-centre camera on full trajectory"
+              >
+                Re-focus
+              </button>
+              <button
+                className="clear-trajectory-btn"
+                onClick={clearTrajectory}
+                title="Clear trajectory"
+              >
+                Clear
+              </button>
+            </div>
           </div>
           <input
             type="text"

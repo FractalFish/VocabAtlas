@@ -331,7 +331,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
 
 // Single status overlay to avoid overlapping messages
 function StatusOverlay() {
-  const { vocabularyLoading, embeddings, trajectory, viewMode } = useStore()
+  const { vocabularyLoading, embeddings, trajectory } = useStore()
 
   if (vocabularyLoading) {
     return (
@@ -344,23 +344,12 @@ function StatusOverlay() {
     )
   }
 
-  if (viewMode === 'embedding' && embeddings.length === 0) {
+  if (embeddings.length === 0 && trajectory.steps.length === 0 && !trajectory.isGenerating) {
     return (
       <Html center>
         <div style={{ color: '#888', textAlign: 'center' }}>
-          <p>No embeddings yet</p>
-          <p style={{ fontSize: '0.8em' }}>Generate embeddings using the panel on the left</p>
-        </div>
-      </Html>
-    )
-  }
-
-  if (viewMode === 'trajectory' && trajectory.steps.length === 0 && !trajectory.isGenerating) {
-    return (
-      <Html center>
-        <div style={{ color: '#888', textAlign: 'center' }}>
-          <p>No trajectory yet</p>
-          <p style={{ fontSize: '0.8em' }}>Generate a trajectory using the panel on the left</p>
+          <p>Nothing to show yet</p>
+          <p style={{ fontSize: '0.8em' }}>Generate embeddings or a trajectory using the panel on the left</p>
         </div>
       </Html>
     )
@@ -369,61 +358,34 @@ function StatusOverlay() {
   return null
 }
 
-const tabStyle = (active: boolean): React.CSSProperties => ({
-  flex: 1,
-  padding: '0 16px',
-  background: active ? '#2a2a2a' : 'transparent',
-  border: 'none',
-  borderBottom: active ? '2px solid #ffcc00' : '2px solid transparent',
-  color: active ? '#fff' : '#888',
-  fontSize: '13px',
-  cursor: 'pointer',
-  fontFamily: 'monospace',
-  letterSpacing: '0.03em',
-  transition: 'color 0.15s',
-})
-
 export default function LatentSpaceViewer() {
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
   const { sceneParams } = useStore()
-  const viewMode = useStore(s => s.viewMode)
-  const setViewMode = useStore(s => s.setViewMode)
 
   return (
     <ErrorBoundary>
-      <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ display: 'flex', height: '36px', background: '#111', borderBottom: '1px solid #2a2a2a', flexShrink: 0 }}>
-          <button style={tabStyle(viewMode === 'embedding')} onClick={() => setViewMode('embedding')}>
-            Embedding Space
-          </button>
-          <button style={tabStyle(viewMode === 'trajectory')} onClick={() => setViewMode('trajectory')}>
-            Trajectory
-          </button>
-        </div>
-        <div style={{ flex: 1, minHeight: 0 }}>
-          <Canvas camera={{ position: [5, 5, 5], fov: sceneParams.fov }}>
-            <color attach="background" args={[sceneParams.backgroundColor]} />
-            <PerformanceMonitor>
-              <ambientLight intensity={sceneParams.ambientIntensity} />
-              <pointLight position={[10, 10, 10]} intensity={1} />
-              <OrbitControls
-                ref={controlsRef}
-                enableDamping
-                autoRotate={sceneParams.autoRotate}
-                autoRotateSpeed={sceneParams.autoRotateSpeed}
-              />
-              <CameraController controlsRef={controlsRef} />
-              <StatusOverlay />
-              {sceneParams.showAxes && <Axes />}
-              <VocabularyCloud />
-              {viewMode === 'embedding' ? <DataPoints /> : <TrajectoryPath />}
-              {sceneParams.showGrid && (
-                <gridHelper args={[10, 10, '#333', '#222']} position={[0, -0.01, 0]} />
-              )}
-            </PerformanceMonitor>
-          </Canvas>
-        </div>
-      </div>
+      <Canvas camera={{ position: [5, 5, 5], fov: sceneParams.fov }}>
+        <color attach="background" args={[sceneParams.backgroundColor]} />
+        <PerformanceMonitor>
+          <ambientLight intensity={sceneParams.ambientIntensity} />
+          <pointLight position={[10, 10, 10]} intensity={1} />
+          <OrbitControls
+            ref={controlsRef}
+            enableDamping
+            autoRotate={sceneParams.autoRotate}
+            autoRotateSpeed={sceneParams.autoRotateSpeed}
+          />
+          <CameraController controlsRef={controlsRef} />
+          <StatusOverlay />
+          {sceneParams.showAxes && <Axes />}
+          <VocabularyCloud />
+          <DataPoints />
+          <TrajectoryPath />
+          {sceneParams.showGrid && (
+            <gridHelper args={[10, 10, '#333', '#222']} position={[0, -0.01, 0]} />
+          )}
+        </PerformanceMonitor>
+      </Canvas>
     </ErrorBoundary>
   )
 }
