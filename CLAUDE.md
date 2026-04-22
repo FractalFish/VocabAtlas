@@ -64,7 +64,7 @@ npm run test:run   # vitest (single run)
 - `providers/` — Concrete implementations: `MockProvider` (testing), `HuggingFaceProvider`, `LlamaCppProvider`, `SentenceTransformerProvider`. Registered in `registry.py` via `ModelRegistry`.
 - `vocabulary_umap.py` — `VocabularyUMAPService`: fits UMAP once on the full vocabulary, caches to disk, then uses `transform()` (not `fit_transform`) for trajectory tokens to maintain a stable coordinate space. This is the critical design choice for meaningful visualization.
 - `dimensionality_reduction.py` — Standalone UMAP wrapper used as fallback when vocabulary UMAP is not fitted.
-- `clustering.py` — DBSCAN clustering.
+- `clustering.py` — HDBSCAN clustering (sklearn native, no extra deps).
 - `evaluation.py` — NMI and ARI clustering evaluation metrics.
 - `status_tracker.py` — Singleton tracking loading stages (`idle` → `loading_model` → `extracting_embeddings` → `fitting_umap` → `ready`). Streamed to frontend via SSE at `/api/status/stream`.
 
@@ -101,3 +101,4 @@ npm run test:run   # vitest (single run)
 - **LOD** (ADR-007): Four detail levels based on camera distance control rendering cost. Thresholds are configurable from the frontend.
 - **Default provider**: `sentence-transformers` — lightweight, no GPU needed. Use `huggingface` for real logits during generation. `mock` for testing without loading any model.
 - **SSE streaming**: Both generation trajectory and loading status use Server-Sent Events, not WebSockets.
+- **HDBSCAN clustering** (ADR-010, supersedes ADR-002): `sklearn.cluster.HDBSCAN` (available since sklearn 1.3). No extra deps. Use `min_cluster_size` (not `eps`). `prediction_data=True` enables `approximate_predict()` for new points. `store_centers='centroid'` exposes `centroids_` for LOD macro-nodes.
