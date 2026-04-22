@@ -12,6 +12,7 @@ import logging
 import hashlib
 import os
 import threading
+import gc
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
@@ -56,8 +57,9 @@ class VocabularyUMAPService:
         n_neighbors: int = 15,
         min_dist: float = 0.1,
         metric: str = "euclidean",
-        random_state: int = 42,
+        random_state: int = 123,
         cache_dir: Optional[Path] = None,
+        max_vocab_size: Optional[int] = None,
     ):
         """Initialize the vocabulary UMAP service.
         
@@ -68,6 +70,7 @@ class VocabularyUMAPService:
             metric: Distance metric
             random_state: Seed for reproducibility
             cache_dir: Directory for caching fitted model and positions
+            max_vocab_size: Maximum vocabulary size to prevent OOM (None = unlimited)
         """
         self.n_components = n_components
         self.n_neighbors = n_neighbors
@@ -75,6 +78,7 @@ class VocabularyUMAPService:
         self.metric = metric
         self.random_state = random_state
         self.cache_dir = cache_dir or _get_default_cache_dir()
+        self.max_vocab_size = max_vocab_size
         
         self._reducer: Optional[umap.UMAP] = None
         self._scaler: Optional[StandardScaler] = None
@@ -129,6 +133,18 @@ class VocabularyUMAPService:
             VocabularyCache with positions for all tokens
         """
         vocab_size = len(vocab_embeddings)
+        
+        # Limit vocab size if max_vocab_size is set (prevents OOM)
+        if self.max_vocab_size and vocab_size > self.max_vocab_size:
+            logger.warning(
+                "Vocabulary size %d exceeds max_vocab_size %d, sampling subset",
+                vocab_size, self.max_vocab_size
+            )
+            # Sample tokens evenly across the vocabulary
+            indices = np.linspace(0, vocab_size - 1, self.max_vocab_size, dtype=int)
+            vocab_embeddings = {k: vocab_embeddings[k] for k in list(vocab_embeddings.keys())[::max(1, vocab_size // self.max_vocab_size)][:self.max_vocab_size]}
+            vocab_size = len(vocab_embeddings)
+        
         model_hash = self._compute_model_hash(model_name, vocab_size)
         
         logger.info(
@@ -136,9 +152,9 @@ class VocabularyUMAPService:
             model_name, vocab_size, model_hash
         )
         
-        # Convert to arrays
+        # Convert to arrays with explicit float32 to save memory
         token_texts = list(vocab_embeddings.keys())
-        embeddings = np.array([vocab_embeddings[t] for t in token_texts])
+        embeddings = np.array([vocab_embeddings[t] for t in token_texts], dtype=np.float32)
         
         # We need token IDs - for now, use index as pseudo-ID
         # In practice, the provider should give us token_id -> embedding mapping
@@ -147,6 +163,10 @@ class VocabularyUMAPService:
         # Normalize embeddings
         self._scaler = StandardScaler()
         scaled_embeddings = self._scaler.fit_transform(embeddings)
+        
+        # Free original embeddings array immediately to save memory
+        del embeddings
+        gc.collect()
         
         # Fit UMAP with memory-optimized settings for large vocabularies
         actual_neighbors = min(self.n_neighbors, vocab_size - 1)
@@ -160,8 +180,12 @@ class VocabularyUMAPService:
             low_memory=True,  # Use slower but memory-efficient algorithm
             n_jobs=1,  # Single-threaded to prevent parallel memory explosion
         )
-        
+
         positions_3d = self._reducer.fit_transform(scaled_embeddings)
+        
+        # Free scaled embeddings
+        del scaled_embeddings
+        gc.collect()
         
         logger.info("Vocabulary UMAP fitting complete. Saving to cache...")
         
@@ -306,7 +330,13 @@ def get_vocabulary_umap_service() -> VocabularyUMAPService:
         with _vocabulary_umap_lock:
             # Double-check after acquiring lock
             if _vocabulary_umap_service is None:
-                _vocabulary_umap_service = VocabularyUMAPService()
+                # Read config from environment
+                max_vocab_size = os.environ.get("MAX_VOCAB_SIZE")
+                max_vocab_size = int(max_vocab_size) if max_vocab_size else None
+                
+                _vocabulary_umap_service = VocabularyUMAPService(
+                    max_vocab_size=max_vocab_size,
+                )
     return _vocabulary_umap_service
 
 

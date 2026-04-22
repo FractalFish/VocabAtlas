@@ -16,6 +16,7 @@ export default defineConfig({
       '/api': {
         target: process.env.VITE_API_URL || 'http://localhost:8000',
         changeOrigin: true,
+        // No timeout - UMAP fitting can take a long time
       },
     },
   },

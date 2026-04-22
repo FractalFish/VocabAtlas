@@ -4,17 +4,43 @@ Implementation using llama-cpp-python bindings.
 """
 import math
 from typing import Any, List, Dict, Optional, Callable
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo
 
 
 class LlamaCppProvider(ModelProvider):
     """Model provider using llama-cpp-python."""
 
-    DEFAULT_MODEL = ""  # Requires user-provided .gguf file path
+    PROVIDER_LABEL = "llama.cpp (Local GGUF)"
+
+    @classmethod
+    def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
+        """List available GGUF files from configured model directory."""
+        import os
+        model_dir = os.environ.get("LLAMA_MODEL_DIR", "/models")
+        
+        all_models = []
+        if os.path.isdir(model_dir):
+            all_models = [
+                ModelInfo(value=os.path.join(model_dir, f), label=f, description=f)
+                for f in os.listdir(model_dir)
+                if f.endswith(".gguf")
+            ]
+        
+        if not all_models:
+            return [
+                ModelInfo(value="", label="No models found", description=f"Set LLAMA_MODEL_DIR or place .gguf files in {model_dir}"),
+            ]
+        
+        # Apply search filter if provided
+        if search:
+            all_models = [m for m in all_models if search.lower() in m.label.lower()]
+        
+        # Apply pagination
+        return all_models[offset:offset + limit]
 
     def __init__(
         self,
-        model_path: str = "",
+        model_path: str,
         n_ctx: int = 2048,
         n_threads: int = 4,
         n_gpu_layers: int = 0,
@@ -23,7 +49,7 @@ class LlamaCppProvider(ModelProvider):
         """Initialize llama.cpp provider.
         
         Args:
-            model_path: Path to GGUF model file
+            model_path: Path to GGUF model file (required)
             n_ctx: Context window size
             n_threads: CPU threads to use
             n_gpu_layers: Number of layers to offload to GPU

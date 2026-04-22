@@ -26,11 +26,26 @@ class GenerationStep:
     entropy: Optional[float] = None  # Shannon entropy of full probability distribution (pre-filter)
 
 
+@dataclass
+class ModelInfo:
+    """Information about an available model."""
+    value: str
+    label: str
+    description: str
+
+
+@dataclass
+class ProviderInfo:
+    """Information about a provider."""
+    value: str
+    label: str
+
+
 class ModelProvider(ABC):
     """Abstract base class for model providers."""
 
-    # Default model for this provider (override in subclasses)
-    DEFAULT_MODEL: str = ""
+    # Display label for this provider (override in subclasses)
+    PROVIDER_LABEL: str = ""
 
     def __init__(self):
         self._model = None
@@ -38,9 +53,12 @@ class ModelProvider(ABC):
         self._model_loaded = False
 
     @classmethod
-    def get_default_model(cls) -> str:
-        """Return the default model path/name for this provider."""
-        return cls.DEFAULT_MODEL
+    def get_provider_info(cls) -> ProviderInfo:
+        """Return provider info for this provider."""
+        return ProviderInfo(
+            value="",  # overridden by registry key in list_providers_with_info
+            label=cls.PROVIDER_LABEL or cls.__name__.replace("Provider", ""),
+        )
 
     @abstractmethod
     def load_model(self, model_path: str, **kwargs) -> None:

@@ -127,6 +127,26 @@ export const api = {
     return data
   },
 
+  listProviders: async (): Promise<string[]> => {
+    const { data } = await client.get<string[]>('/providers')
+    return data
+  },
+
+  listProvidersWithInfo: async (): Promise<Array<{ value: string; label: string }>> => {
+    const { data } = await client.get<Array<{ value: string; label: string }>>('/providers/info')
+    return data
+  },
+
+  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string }>> => {
+    const params: Record<string, string> = { provider }
+    if (offset !== undefined) params.offset = String(offset)
+    if (limit !== undefined) params.limit = String(limit)
+    if (search) params.search = search
+    
+    const { data } = await client.get<Array<{ value: string; label: string; description: string }>>('/models', { params })
+    return data
+  },
+
   getStatus: async (): Promise<LoadingStatus> => {
     const { data } = await client.get('/status')
     return {
@@ -222,10 +242,11 @@ export const api = {
     }
   },
 
-  getVocabularyPositions: async (provider?: string, forceRefit?: boolean): Promise<VocabularyPositions> => {
+  getVocabularyPositions: async (provider?: string, forceRefit?: boolean, modelName?: string): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
     if (forceRefit) params.force_refit = 'true'
+    if (modelName) params.model_name = modelName
     
     // This can take a while for first fit, increase timeout
     const { data } = await client.get('/vocabulary/positions', { 

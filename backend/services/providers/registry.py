@@ -2,8 +2,8 @@
 Model Provider Registry
 Factory for creating model providers based on configuration.
 """
-from typing import Optional
-from ..model_provider import ModelProvider
+from typing import Optional, List
+from ..model_provider import ModelProvider, ModelInfo, ProviderInfo
 from .llama_cpp import LlamaCppProvider
 from .huggingface import HuggingFaceProvider
 from .mock import MockProvider
@@ -13,16 +13,12 @@ from .sentence_transformers import SentenceTransformerProvider
 class ModelRegistry:
     """Registry for model providers."""
 
+    # Canonical provider names only (no duplicates/aliases)
     _providers = {
         "llama-cpp": LlamaCppProvider,
-        "llama": LlamaCppProvider,
         "huggingface": HuggingFaceProvider,
-        "transformers": HuggingFaceProvider,
         "sentence-transformers": SentenceTransformerProvider,
-        "sentence": SentenceTransformerProvider,
-        "st": SentenceTransformerProvider,
         "mock": MockProvider,
-        "fake": MockProvider,
     }
 
     @classmethod
@@ -49,9 +45,39 @@ class ModelRegistry:
         return provider_cls(**kwargs)
 
     @classmethod
-    def list_providers(cls) -> list:
+    def list_providers(cls) -> List[str]:
         """List available provider types."""
         return list(cls._providers.keys())
+
+    @classmethod
+    def list_providers_with_info(cls) -> List[ProviderInfo]:
+        """List available providers with metadata."""
+        results = []
+        for key, provider_cls in cls._providers.items():
+            info = provider_cls.get_provider_info()
+            results.append(ProviderInfo(value=key, label=info.label))
+        return results
+
+    @classmethod
+    def list_models(cls, provider_type: str, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
+        """List available models for a provider.
+        
+        Args:
+            provider_type: Type of provider
+            offset: Number of models to skip (for pagination)
+            limit: Maximum number of models to return
+            search: Optional search query to filter models
+            
+        Returns:
+            List of ModelInfo objects
+        """
+        provider_type = provider_type.lower()
+        
+        if provider_type not in cls._providers:
+            return []
+        
+        provider_cls = cls._providers[provider_type]
+        return provider_cls.list_models(offset=offset, limit=limit, search=search)
 
 
 def get_model_provider(config: dict) -> ModelProvider:

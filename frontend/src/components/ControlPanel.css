@@ -18,6 +18,40 @@
   letter-spacing: 0.05em;
 }
 
+/* Selected model display */
+
+.selected-display {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+}
+
+.selected-label {
+  font-size: 0.7rem;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.selected-model {
+  font-size: 1rem;
+  color: #a5b4fc;
+  font-weight: 600;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Provider select */
+
 .provider-select {
   width: 100%;
   padding: 0.5rem;
@@ -38,6 +72,8 @@
   color: #666;
 }
 
+/* Generate form */
+
 .generate-form {
   display: flex;
   flex-direction: column;
@@ -54,27 +90,135 @@
   width: 100%;
 }
 
-.button-group {
+/* Model search and pagination */
+
+.model-search {
   display: flex;
-  flex-direction: column;
   gap: 0.5rem;
+  margin-bottom: 0.5rem;
 }
 
-.action-btn {
-  width: 100%;
-  background: #2a2a2a;
+.search-input {
+  flex: 1;
+  padding: 0.4rem 0.6rem;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 0.85rem;
+  transition: border-color 0.25s;
 }
 
-.action-btn:hover:not(:disabled) {
-  background: #333;
+.search-input:focus {
+  outline: 2px solid #646cff;
 }
 
-.action-btn:disabled {
-  opacity: 0.5;
+.search-btn {
+  padding: 0.4rem 0.75rem;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: border-color 0.25s;
+}
+
+.search-btn:hover {
+  border-color: #646cff;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid #333;
+}
+
+.pagination-btn {
+  padding: 0.3rem 0.6rem;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: border-color 0.25s;
+}
+
+.pagination-btn:hover:not(:disabled) {
+  border-color: #646cff;
+}
+
+.pagination-btn:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
+.pagination-info {
+  font-size: 0.75rem;
+  color: #666;
+}
+
+/* Model list table */
+
+.model-list-container {
+  border: 1px solid #333;
+  border-radius: 4px;
+  margin-bottom: 0.5rem;
+}
+
+.model-list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.model-list td {
+  padding: 0.5rem 0.75rem;
+  vertical-align: middle;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+.model-list td.model-desc {
+  color: #888;
+  font-size: 0.75rem;
+  text-align: right;
+}
+
+.model-list tbody tr {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.model-list tbody tr:hover:not(.selected) {
+  background-color: #2a2a2a;
+}
+
+.model-list tbody tr.selected {
+  background-color: rgba(100, 108, 255, 0.15);
+}
+
+.model-list tbody tr.selected .model-name {
+  color: #a5b4fc;
+  font-weight: 600;
+}
+
+.model-name {
+  font-weight: 500;
+  color: #fff;
+}
+
+.model-list .loading {
+  text-align: center;
+  color: #666;
+  font-style: italic;
+}
+
 /* Analysis buttons */
+
 .analysis-buttons {
   display: flex;
   gap: 0.5rem;
@@ -86,55 +230,7 @@
   font-size: 0.8rem;
 }
 
-/* Preset buttons */
-.preset-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-bottom: 0.75rem;
-  align-items: center;
-}
-
-.preset-label {
-  font-size: 0.75rem;
-  color: #666;
-  margin-right: 0.25rem;
-}
-
-.preset-btn {
-  background: #333;
-  border: 1px solid #444;
-  border-radius: 4px;
-  color: #aaa;
-  cursor: pointer;
-  font-size: 0.7rem;
-  padding: 0.25rem 0.5rem;
-  transition: all 0.2s;
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.preset-btn:hover:not(:disabled) {
-  background: #444;
-  border-color: #646cff;
-  color: #fff;
-}
-
-.preset-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* Batch submit button */
-.batch-submit {
-  background: #2a4a2a;
-}
-
-.batch-submit:hover:not(:disabled) {
-  background: #3a5a3a;
-}
+/* Clear button */
 
 .clear-btn {
   width: 100%;

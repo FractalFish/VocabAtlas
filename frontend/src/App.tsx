@@ -17,6 +17,8 @@ function App() {
     setClusters,
     modelProvider,
     setModelProvider,
+    modelName,
+    setModelName,
     trajectory,
     startGeneration,
     addTrajectoryStep,
@@ -31,6 +33,31 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+
+  // Handle Load Vocabulary button click
+  const handleLoadVocabulary = async () => {
+    if (!modelName) {
+      toast.error('Please select a model first')
+      return
+    }
+    
+    setVocabularyLoading(true)
+    setVocabularyError(null)
+    try {
+      const positions = await api.getVocabularyPositions(modelProvider, false, modelName)
+      setVocabularyPositions(positions)
+      toast.success(
+        `Loaded ${positions.vocabSize.toLocaleString()} vocabulary tokens${positions.isCached ? ' (cached)' : ''}`,
+        { id: 'vocabulary' }
+      )
+    } catch (error) {
+      console.error('Failed to load vocabulary positions:', error)
+      setVocabularyError(error instanceof Error ? error.message : 'Failed to load vocabulary')
+      toast.error('Failed to load vocabulary', { id: 'vocabulary' })
+    } finally {
+      setVocabularyLoading(false)
+    }
+  }
 
   // SSE for real-time status updates (replaces polling)
   useEffect(() => {
@@ -70,33 +97,9 @@ function App() {
     return () => { mounted = false }
   }, [])
 
-  // Load vocabulary positions on startup (triggers model load if needed)
-  useEffect(() => {
-    // Only require health check to pass, not model_loaded
-    // The vocabulary endpoint will load the model if needed
-    if (!health) return
-    
-    const loadVocabularyOnStartup = async () => {
-      setVocabularyLoading(true)
-      setVocabularyError(null)
-      try {
-        const positions = await api.getVocabularyPositions(modelProvider)
-        setVocabularyPositions(positions)
-        toast.success(
-          `Loaded ${positions.vocabSize.toLocaleString()} vocabulary tokens${positions.isCached ? ' (cached)' : ''}`,
-          { id: 'vocabulary' }
-        )
-      } catch (error) {
-        console.error('Failed to load vocabulary positions:', error)
-        setVocabularyError(error instanceof Error ? error.message : 'Failed to load vocabulary')
-        // Don't show error toast - vocabulary is optional background feature
-      } finally {
-        setVocabularyLoading(false)
-      }
-    }
-    
-    loadVocabularyOnStartup()
-  }, [health, modelProvider, setVocabularyPositions, setVocabularyLoading, setVocabularyError])
+  // NOTE: Vocabulary is now loaded on-demand via "Load Vocabulary" button
+  // This prevents auto-loading models at startup which was causing OOM errors
+  // Users must explicitly select a provider and click "Load Vocabulary" to begin
 
   const handleGenerate = async (prompt: string) => {
     setLoading(true)
@@ -285,11 +288,15 @@ function App() {
               onCluster={handleCluster}
               onReduce={handleReduceDimensions}
               onClearEmbeddings={clearEmbeddings}
+              onLoadVocabulary={handleLoadVocabulary}
               embeddingCount={embeddings.length}
               loading={loading}
               isGeneratingTrajectory={trajectory.isGenerating}
+              vocabularyLoading={vocabularyLoading}
               provider={modelProvider}
+              modelName={modelName}
               onProviderChange={setModelProvider}
+              onModelChange={setModelName}
             />
           </div>
         </aside>

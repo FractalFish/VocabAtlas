@@ -46,7 +46,10 @@ npm run test:run   # vitest (single run)
 
 ### Environment Variables
 - `MODEL_PROVIDER`: Provider type (default: `sentence-transformers`). Options: `mock`, `huggingface`, `sentence-transformers`, `llama-cpp`
-- `MODEL_PATH`: Override for model path (provider defaults used if not set)
+- `MODEL_PATH`: Default model path used when no model is explicitly selected in the UI
+- `MAX_VOCAB_SIZE`: Cap vocabulary size before UMAP fitting to prevent OOM (optional)
+- `HF_TOKEN`: HuggingFace token for authenticated Hub requests (optional, higher rate limits)
+- `LLAMA_MODEL_DIR`: Directory scanned for `.gguf` files (default: `/models`)
 - `VITE_API_URL`: Backend URL for frontend (default: `http://backend:8000` in Docker)
 
 ## Architecture
@@ -92,8 +95,9 @@ npm run test:run   # vitest (single run)
 
 1. Create `backend/services/providers/my_provider.py` inheriting from `ModelProvider`
 2. Implement `load_model()`, `embed()`, `generate()`, `get_vocab_embeddings()`, `get_tokenizer()`, `vocab_size`, `model_name`
-3. Set `DEFAULT_MODEL` class attribute
-4. Register aliases in `registry.py` `_providers` dict
+3. Set `PROVIDER_LABEL` class attribute (display name shown in UI)
+4. Implement `list_models(offset, limit, search)` classmethod returning `List[ModelInfo]`
+5. Register in `registry.py` `_providers` dict under a canonical key (no aliases)
 
 ## Key Design Decisions
 

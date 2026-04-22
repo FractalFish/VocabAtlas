@@ -34,6 +34,7 @@ interface AppState {
   embeddings: Embedding[]
   clusters: number[]
   modelProvider: string
+  modelName: string
   selectedEmbedding: number | null
   selectedStepIndex: number | null
   lodConfig: LODConfig | null
@@ -52,6 +53,7 @@ interface AppState {
   clearEmbeddings: () => void
   setClusters: (clusters: number[]) => void
   setModelProvider: (provider: string) => void
+  setModelName: (name: string) => void
   setSelectedEmbedding: (id: number | null) => void
   setSelectedStepIndex: (index: number | null) => void
   setLODConfig: (config: LODConfig) => void
@@ -112,6 +114,7 @@ export const useStore = create<AppState>((set) => ({
   embeddings: [],
   clusters: [],
   modelProvider: 'huggingface',
+  modelName: '',
   selectedEmbedding: null,
   selectedStepIndex: null,
   lodConfig: null,
@@ -175,6 +178,8 @@ export const useStore = create<AppState>((set) => ({
   setClusters: (clusters) => set({ clusters }),
   
   setModelProvider: (modelProvider) => set({ modelProvider }),
+  
+  setModelName: (modelName) => set({ modelName }),
   
   setSelectedEmbedding: (selectedEmbedding) => set({ selectedEmbedding }),
   

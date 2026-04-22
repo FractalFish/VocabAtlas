@@ -4,7 +4,7 @@ Lightweight embedding provider using sentence-transformers library.
 Designed specifically for generating text embeddings efficiently.
 """
 from typing import List, Optional, Callable
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo
 
 
 def _import_sentence_transformers():
@@ -21,17 +21,56 @@ def _import_sentence_transformers():
 class SentenceTransformerProvider(ModelProvider):
     """Model provider using Sentence Transformers for efficient embeddings."""
 
-    DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+    PROVIDER_LABEL = "Sentence Transformers"
+
+    @classmethod
+    def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
+        """Return list of available models - dynamically fetched from HuggingFace Hub.
+        
+        Args:
+            offset: Number of models to skip (for pagination)
+            limit: Maximum number of models to return
+            search: Optional search query to filter models
+        """
+        from huggingface_hub import HfApi
+        api = HfApi()
+        
+        # Fetch more than limit to handle client-side filtering
+        fetch_limit = max(limit * 3, 50)
+        
+        # Build search query - always search sentence-transformers
+        search_query = "sentence-transformers"
+        if search:
+            search_query = f"sentence-transformers {search}"
+        
+        # Get sentence-transformers models
+        models = api.list_models(
+            search=search_query,
+            sort="downloads",
+            limit=fetch_limit,
+        )
+        
+        # Apply offset and limit after fetching
+        filtered = [
+            ModelInfo(
+                value=model.id,
+                label=model.id.replace("sentence-transformers/", ""),
+                description=model.id
+            )
+            for model in models
+        ]
+        
+        return filtered[offset:offset + limit]
 
     def __init__(
         self,
-        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+        model_name: str,
         device: str = "cpu",
     ):
         """Initialize Sentence Transformer provider.
         
         Args:
-            model_name: Model identifier (e.g., 'sentence-transformers/all-MiniLM-L6-v2', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
+            model_name: Model identifier (required)
             device: Device to run on ('cuda' or 'cpu')
         """
         super().__init__()

@@ -17,7 +17,7 @@ class DimReductionService:
         n_neighbors: int = 15,
         min_dist: float = 0.1,
         metric: str = "euclidean",
-        random_state: int = 42,
+        random_state: int = 123,
     ):
         """Initialize UMAP reducer.
         
