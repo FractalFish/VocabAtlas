@@ -10,7 +10,7 @@ vocabulary spaces better and provides per-point membership probabilities.
 import numpy as np
 from typing import Optional, List
 from sklearn.cluster import HDBSCAN
-from sklearn.metrics import pairwise_distances_argmin
+from sklearn.metrics import pairwise_distances_argmin, pairwise_distances
 
 
 class ClusteringService:
@@ -20,7 +20,7 @@ class ClusteringService:
     - No manual eps tuning (handles variable-density regions automatically)
     - Per-point membership probabilities via .probabilities_
     - Cluster centroids via .centroids_ (useful for LOD macro-nodes)
-    - approximate_predict() for new points without full refit
+    - Predicts new points via nearest-centroid assignment
     """
 
     def __init__(
@@ -42,6 +42,36 @@ class ClusteringService:
         self.min_samples = min_samples
         self.metric = metric
         self._clusterer: Optional[HDBSCAN] = None
+        self._cluster_distance_thresholds: Optional[np.ndarray] = None
+
+    def _compute_cluster_distance_thresholds(self, embeddings: np.ndarray, labels: np.ndarray) -> None:
+        """Compute per-cluster distance thresholds used for predict() noise handling.
+
+        Threshold for each cluster is 2x the median distance of training members to
+        their centroid. Points farther than this threshold are marked as noise (-1).
+        """
+        if self._clusterer is None or self._clusterer.centroids_ is None:
+            self._cluster_distance_thresholds = None
+            return
+
+        centroids = self._clusterer.centroids_
+        if len(centroids) == 0:
+            self._cluster_distance_thresholds = None
+            return
+
+        thresholds = np.full(len(centroids), np.inf, dtype=float)
+        all_distances = pairwise_distances(embeddings, centroids, metric=self.metric)
+
+        for cluster_id in range(len(centroids)):
+            members = labels == cluster_id
+            if not np.any(members):
+                continue
+
+            member_distances = all_distances[members, cluster_id]
+            median_distance = float(np.median(member_distances))
+            thresholds[cluster_id] = max(median_distance * 2.0, 1e-12)
+
+        self._cluster_distance_thresholds = thresholds
 
     def fit_predict(self, embeddings: np.ndarray) -> np.ndarray:
         """Fit clusterer and predict cluster labels.
@@ -59,7 +89,9 @@ class ClusteringService:
             store_centers="centroid",  # enables self.centroids
         )
 
-        return self._clusterer.fit_predict(embeddings)
+        labels = self._clusterer.fit_predict(embeddings)
+        self._compute_cluster_distance_thresholds(embeddings, labels)
+        return labels
 
     def fit(self, embeddings: np.ndarray) -> None:
         """Fit clusterer without predicting.
@@ -75,6 +107,7 @@ class ClusteringService:
         )
 
         self._clusterer.fit(embeddings)
+        self._compute_cluster_distance_thresholds(embeddings, self._clusterer.labels_)
 
     def predict(self, embeddings: np.ndarray) -> np.ndarray:
         """Predict clusters for new data points using nearest-centroid assignment.
@@ -100,7 +133,19 @@ class ClusteringService:
 
         # Find nearest centroid for each new point
         nearest = pairwise_distances_argmin(embeddings, centroids, metric=self.metric)
-        return nearest.astype(int)
+        nearest = nearest.astype(int)
+
+        if self._cluster_distance_thresholds is None:
+            return nearest
+
+        # Mark points too far from their nearest centroid as noise.
+        distances = pairwise_distances(embeddings, centroids, metric=self.metric)
+        nearest_distances = distances[np.arange(len(embeddings)), nearest]
+        thresholds = self._cluster_distance_thresholds[nearest]
+
+        labels = nearest.copy()
+        labels[nearest_distances > thresholds] = -1
+        return labels.astype(int)
 
     def get_cluster_stats(self) -> dict:
         """Get statistics about the clustering.

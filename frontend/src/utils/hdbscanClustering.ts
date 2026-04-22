@@ -1,4 +1,4 @@
-import { VocabularyPositions, VocabularyToken } from '../types'
+import { VocabularyPositions, VocabularyToken, ClusterResult } from '../types'
 import * as THREE from 'three'
 import { VocabularyClusterData } from './vocabularyClustering'
 import { api } from '../services/api'
@@ -64,8 +64,7 @@ export async function computeHDBSCANClusters(
   const coordinates = tokens.map(t => t.position)
 
   // 2. Call the HDBSCAN clustering endpoint using the shared api client
-  console.log(`Sending ${coordinates.length} positions to backend HDBSCAN...`)
-  let data: { labels: number[]; num_clusters: number }
+  let data: ClusterResult
   try {
     data = await api.cluster(coordinates, minClusterSize, minSamples)
   } catch (err) {
@@ -128,8 +127,6 @@ export async function computeHDBSCANClusters(
 
     clusterTokenIndices.push(cell.indices)
   }
-
-  console.log(`HDBSCAN computed ${numClusters} macro-nodes.`)
 
   return {
     centroids: new Float32Array(centroids),

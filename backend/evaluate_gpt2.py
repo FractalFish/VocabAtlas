@@ -1,9 +1,15 @@
 import requests
 import json
 import time
-import nltk
-from nltk.corpus import wordnet as wn
 import random
+
+try:
+    import nltk
+    from nltk.corpus import wordnet as wn
+except ImportError as exc:
+    raise SystemExit(
+        "Missing dependency 'nltk'. Install it with: pip install nltk"
+    ) from exc
 
 API_URL = "http://localhost:8000/api"
 

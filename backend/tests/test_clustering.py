@@ -23,10 +23,11 @@ def test_clustering_service_initialization():
 def test_clustering_service_fit_predict():
     """Test basic clustering finds two distinct groups."""
     service = ClusteringService(min_cluster_size=2, min_samples=2)
+    rng = np.random.default_rng(42)
 
     # Create two well-separated clusters
-    cluster1 = np.random.randn(10, 5) + [5, 5, 5, 5, 5]
-    cluster2 = np.random.randn(10, 5) - [5, 5, 5, 5, 5]
+    cluster1 = rng.normal(size=(10, 5)) + [5, 5, 5, 5, 5]
+    cluster2 = rng.normal(size=(10, 5)) - [5, 5, 5, 5, 5]
     data = np.vstack([cluster1, cluster2])
 
     labels = service.fit_predict(data)
@@ -78,9 +79,10 @@ def test_cluster_embeddings_returns_real_probabilities():
 def test_probabilities_property():
     """Test that probabilities property returns per-point membership confidence."""
     service = ClusteringService(min_cluster_size=2, min_samples=2)
+    rng = np.random.default_rng(43)
 
-    cluster1 = np.random.randn(8, 3) + [5, 5, 5]
-    cluster2 = np.random.randn(8, 3) - [5, 5, 5]
+    cluster1 = rng.normal(size=(8, 3)) + [5, 5, 5]
+    cluster2 = rng.normal(size=(8, 3)) - [5, 5, 5]
     data = np.vstack([cluster1, cluster2])
 
     service.fit_predict(data)
@@ -94,9 +96,10 @@ def test_probabilities_property():
 def test_centroids_property():
     """Test that centroids property returns cluster centroid positions."""
     service = ClusteringService(min_cluster_size=3, min_samples=2)
+    rng = np.random.default_rng(44)
 
-    cluster1 = np.random.randn(10, 3) + [10, 10, 10]
-    cluster2 = np.random.randn(10, 3) - [10, 10, 10]
+    cluster1 = rng.normal(size=(10, 3)) + [10, 10, 10]
+    cluster2 = rng.normal(size=(10, 3)) - [10, 10, 10]
     data = np.vstack([cluster1, cluster2])
 
     labels = service.fit_predict(data)
@@ -127,9 +130,10 @@ def test_clustering_with_insufficient_data():
 def test_clustering_stats():
     """Test cluster statistics include probabilities."""
     service = ClusteringService(min_cluster_size=3, min_samples=2)
+    rng = np.random.default_rng(45)
 
-    cluster1 = np.random.randn(8, 3) + [5, 5, 5]
-    cluster2 = np.random.randn(8, 3) - [5, 5, 5]
+    cluster1 = rng.normal(size=(8, 3)) + [5, 5, 5]
+    cluster2 = rng.normal(size=(8, 3)) - [5, 5, 5]
     data = np.vstack([cluster1, cluster2])
 
     service.fit_predict(data)
@@ -150,10 +154,11 @@ def test_predict_new_points():
     nearest-centroid assignment via pairwise_distances_argmin.
     """
     service = ClusteringService(min_cluster_size=3, min_samples=2)
+    rng = np.random.default_rng(46)
 
     # Fit on two well-separated clusters
-    cluster1 = np.random.randn(15, 3) + [8, 8, 8]
-    cluster2 = np.random.randn(15, 3) - [8, 8, 8]
+    cluster1 = rng.normal(size=(15, 3)) + [8, 8, 8]
+    cluster2 = rng.normal(size=(15, 3)) - [8, 8, 8]
     train_data = np.vstack([cluster1, cluster2])
     labels = service.fit_predict(train_data)
     n_clusters = len(set(labels.tolist())) - (1 if -1 in labels else 0)
@@ -174,6 +179,29 @@ def test_predict_new_points():
         assert new_labels[0] != new_labels[1], "Points from different clusters should get different labels"
 
 
+def test_predict_marks_far_points_as_noise():
+    """Test that points far from known centroids are labeled as noise (-1)."""
+    service = ClusteringService(min_cluster_size=3, min_samples=2)
+    rng = np.random.default_rng(47)
+
+    cluster1 = rng.normal(size=(20, 3)) + [8, 8, 8]
+    cluster2 = rng.normal(size=(20, 3)) - [8, 8, 8]
+    train_data = np.vstack([cluster1, cluster2])
+
+    labels = service.fit_predict(train_data)
+    n_clusters = len(set(labels.tolist())) - (1 if -1 in labels else 0)
+    if n_clusters == 0:
+        pytest.skip("No clusters found — cannot test noise assignment")
+
+    far_points = np.array([
+        [1000.0, 1000.0, 1000.0],
+        [-1000.0, -1000.0, -1000.0],
+    ])
+
+    predicted = service.predict(far_points)
+    assert all(label == -1 for label in predicted), "Far points should be marked as noise"
+
+
 def test_empty_embeddings_raises():
     """Test that empty embeddings raise ValueError."""
     with pytest.raises(ValueError, match="Cannot cluster empty"):
@@ -190,5 +218,6 @@ if __name__ == "__main__":
     test_clustering_with_insufficient_data()
     test_clustering_stats()
     test_predict_new_points()
+    test_predict_marks_far_points_as_noise()
     test_empty_embeddings_raises()
     print("All tests passed!")

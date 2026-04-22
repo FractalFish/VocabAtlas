@@ -59,13 +59,13 @@ Further, DBSCAN has structural limitations for vocabulary clustering:
 ### Decision
 Replace `sklearn.cluster.DBSCAN` with `sklearn.cluster.HDBSCAN` in `services/clustering.py`. Key configuration:
 - `store_centers='centroid'` — exposes `centroids_` for LOD macro-nodes (issue #23)
-- `prediction_data=True` — enables `approximate_predict()` for new points without refitting
+- New-point prediction uses nearest-centroid assignment with a distance threshold
 
 ### Consequences
 - **Positive:** No new dependencies (sklearn 1.8.0 already installed)
 - **Positive:** Automatic density-scale detection — no `eps` tuning
 - **Positive:** Real per-point membership probabilities (`clusterer.probabilities_`)
-- **Positive:** True incremental prediction via `approximate_predict()`
+- **Positive:** Deterministic new-point prediction via nearest-centroid assignment
 - **Positive:** Cluster centroids available for LOD visualization
 - **Negative:** Slightly different cluster assignments than DBSCAN (expected)
 

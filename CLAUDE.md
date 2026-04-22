@@ -101,4 +101,4 @@ npm run test:run   # vitest (single run)
 - **LOD** (ADR-007): Four detail levels based on camera distance control rendering cost. Thresholds are configurable from the frontend.
 - **Default provider**: `sentence-transformers` — lightweight, no GPU needed. Use `huggingface` for real logits during generation. `mock` for testing without loading any model.
 - **SSE streaming**: Both generation trajectory and loading status use Server-Sent Events, not WebSockets.
-- **HDBSCAN clustering** (ADR-010, supersedes ADR-002): `sklearn.cluster.HDBSCAN` (available since sklearn 1.3). No extra deps. Use `min_cluster_size` (not `eps`). `prediction_data=True` enables `approximate_predict()` for new points. `store_centers='centroid'` exposes `centroids_` for LOD macro-nodes.
+- **HDBSCAN clustering** (ADR-010, supersedes ADR-002): `sklearn.cluster.HDBSCAN` (available since sklearn 1.3). No extra deps. Use `min_cluster_size` (not `eps`). New points are assigned via nearest-centroid prediction with a distance threshold. `store_centers='centroid'` exposes `centroids_` for LOD macro-nodes.
