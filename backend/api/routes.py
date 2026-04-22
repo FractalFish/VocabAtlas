@@ -191,20 +191,33 @@ async def stream_loading_status():
     )
 
 
+async def _get_umap_positions(embeddings: list[list[float]]) -> list[list[float] | None]:
+    """Try to project embeddings into vocabulary UMAP space. Returns None per item on failure."""
+    vocab_service = get_vocabulary_umap_service()
+    if vocab_service.get_positions() is None:
+        return [None] * len(embeddings)
+    try:
+        loop = asyncio.get_event_loop()
+        positions = await loop.run_in_executor(None, lambda: vocab_service.transform(embeddings))
+        return [p.tolist() for p in positions]
+    except Exception as e:
+        logger.warning("UMAP transform failed for embeddings: %s", e)
+        return [None] * len(embeddings)
+
+
 @router.post("/embed", response_model=EmbeddingResponse)
 async def generate_embedding(request: EmbeddingRequest):
-    """Generate embedding for input text."""
+    """Generate embedding for input text and project to vocabulary UMAP space if available."""
     try:
         provider = get_model(request.model_provider)
-        
-        # Generate embedding
         embedding = provider.embed(request.text)
-        
+        positions = await _get_umap_positions([embedding])
         return EmbeddingResponse(
             embedding=embedding,
             model=provider.model_name,
             provider=request.model_provider or DEFAULT_PROVIDER,
-            dimensions=len(embedding)
+            dimensions=len(embedding),
+            position_3d=positions[0],
         )
     except ValueError as e:
         logger.exception("Embedding generation failed due to invalid input")
@@ -219,40 +232,37 @@ async def generate_embedding(request: EmbeddingRequest):
 
 @router.post("/embed/batch", response_model=list[EmbeddingResponse])
 async def generate_embeddings_batch(requests: list[EmbeddingRequest]):
-    """Generate embeddings for multiple texts."""
-    responses = []
-    
+    """Generate embeddings for multiple texts and project to vocabulary UMAP space if available."""
+    raw_embeddings = []
+    meta = []
+
     for req in requests:
         try:
             provider = get_model(req.model_provider)
             embedding = provider.embed(req.text)
-            
-            responses.append(EmbeddingResponse(
-                embedding=embedding,
-                model=provider.model_name,
-                provider=req.model_provider or DEFAULT_PROVIDER,
-                dimensions=len(embedding)
-            ))
+            raw_embeddings.append(embedding)
+            meta.append((provider.model_name, req.model_provider or DEFAULT_PROVIDER, len(embedding)))
         except ValueError as e:
             logger.exception("Batch embedding failed due to invalid input")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
-            )
+            raise HTTPException(status_code=500, detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}")
         except RuntimeError as e:
             logger.exception("Batch embedding failed because the model is unavailable")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
-            )
+            raise HTTPException(status_code=500, detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}")
         except Exception as e:
             logger.exception("Batch embedding failed")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
-            )
-    
-    return responses
+            raise HTTPException(status_code=500, detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}")
+
+    positions = await _get_umap_positions(raw_embeddings)
+    return [
+        EmbeddingResponse(
+            embedding=emb,
+            model=model_name,
+            provider=provider_name,
+            dimensions=dims,
+            position_3d=positions[i],
+        )
+        for i, (emb, (model_name, provider_name, dims)) in enumerate(zip(raw_embeddings, meta))
+    ]
 
 
 @router.post("/cluster", response_model=ClusterResponse)

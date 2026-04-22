@@ -11,6 +11,7 @@ import './App.css'
 function App() {
   const {
     addEmbedding,
+    clearEmbeddings,
     embeddings,
     setEmbeddings,
     setClusters,
@@ -104,10 +105,10 @@ function App() {
       const response = await api.embed(prompt, modelProvider)
       addEmbedding({
         id: Date.now(),
-        position: [0, 0, 0],
+        position: (response.position3d as [number, number, number]) ?? [0, 0, 0],
         label: prompt.substring(0, 30),
         text: prompt,
-        vector: response.embedding
+        vector: response.embedding,
       })
       toast.success('Embedding generated!', { id: 'generate' })
     } catch (error) {
@@ -126,10 +127,10 @@ function App() {
       response.forEach((res, idx) => {
         addEmbedding({
           id: Date.now() + idx,
-          position: [0, 0, 0],
+          position: (res.position3d as [number, number, number]) ?? [0, 0, 0],
           label: prompts[idx].substring(0, 30),
           text: prompts[idx],
-          vector: res.embedding
+          vector: res.embedding,
         })
       })
       toast.success(`Generated ${response.length} embeddings!`, { id: 'batch' })
@@ -283,6 +284,7 @@ function App() {
               onGenerateTrajectory={handleGenerateTrajectory}
               onCluster={handleCluster}
               onReduce={handleReduceDimensions}
+              onClearEmbeddings={clearEmbeddings}
               embeddingCount={embeddings.length}
               loading={loading}
               isGeneratingTrajectory={trajectory.isGenerating}

@@ -25,6 +25,7 @@ export interface EmbeddingResponse {
   model: string
   provider: string
   dimensions: number
+  position3d?: [number, number, number] | null
 }
 
 export interface LODLevel {

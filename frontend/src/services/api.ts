@@ -173,13 +173,13 @@ export const api = {
 
   embed: async (text: string, provider: string = 'huggingface'): Promise<EmbeddingResponse> => {
     const { data } = await client.post('/embed', { text, model_provider: provider })
-    return data
+    return { ...data, position3d: data.position_3d ?? null }
   },
 
   embedBatch: async (texts: string[], provider: string = 'huggingface'): Promise<EmbeddingResponse[]> => {
     const requests = texts.map(text => ({ text, model_provider: provider }))
     const { data } = await client.post('/embed/batch', requests)
-    return data
+    return (data as Array<Record<string, unknown>>).map(d => ({ ...d, position3d: d.position_3d ?? null })) as EmbeddingResponse[]
   },
 
   cluster: async (embeddings: number[][], min_cluster_size: number = 5): Promise<ClusterResult> => {

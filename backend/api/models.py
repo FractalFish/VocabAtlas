@@ -14,6 +14,7 @@ class EmbeddingResponse(BaseModel):
     model: str
     provider: str
     dimensions: int
+    position_3d: Optional[list[float]] = Field(default=None, description="3D position in vocabulary UMAP space, null if UMAP not loaded")
 
 
 class ClusterRequest(BaseModel):

@@ -9,6 +9,7 @@ const DEFAULT_VIS_PARAMS = {
   textOpacity: 1.0,
   labelFadeDistance: 30,
   lodDistances: [0, 10, 25, 50] as [number, number, number, number],
+  nodeOverlapSpread: 0.1,
 }
 
 const DEFAULT_SCENE_PARAMS = {
@@ -147,14 +148,15 @@ function ToggleControl({ label, checked, onChange }: ToggleControlProps) {
 
 function VisualizationControls() {
   const [panelOpen, setPanelOpen] = useState(false)
-  const { 
-    visualizationParams, 
+  const {
+    visualizationParams,
     sceneParams,
-    setNodeSize, 
-    setLinkThickness, 
-    setTextOpacity, 
-    setLabelFadeDistance, 
+    setNodeSize,
+    setLinkThickness,
+    setTextOpacity,
+    setLabelFadeDistance,
     setVisualizationParams,
+    setNodeOverlapSpread,
     setAutoRotate,
     setAutoRotateSpeed,
     setShowAxes,
@@ -329,6 +331,15 @@ function VisualizationControls() {
           step={0.5}
           onChange={setLinkThickness}
           formatValue={(v) => v.toFixed(1)}
+        />
+        <SliderControl
+          label="Node Overlap Spread"
+          value={visualizationParams.nodeOverlapSpread}
+          min={0}
+          max={0.5}
+          step={0.01}
+          onChange={setNodeOverlapSpread}
+          formatValue={(v) => v.toFixed(2)}
         />
       </section>
 

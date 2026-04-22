@@ -7,6 +7,7 @@ interface VisualizationParams {
   textOpacity: number
   labelFadeDistance: number
   lodDistances: [number, number, number, number]
+  nodeOverlapSpread: number
 }
 
 interface SceneParams {
@@ -44,6 +45,8 @@ interface AppState {
   visualizationParams: VisualizationParams
   sceneParams: SceneParams
   loadingStatus: LoadingStatus
+  viewMode: 'embedding' | 'trajectory'
+  setViewMode: (mode: 'embedding' | 'trajectory') => void
   
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
@@ -73,6 +76,7 @@ interface AppState {
   setTextOpacity: (textOpacity: number) => void
   setLabelFadeDistance: (labelFadeDistance: number) => void
   setLodDistances: (lodDistances: [number, number, number, number]) => void
+  setNodeOverlapSpread: (nodeOverlapSpread: number) => void
   
   // Scene parameters actions
   setSceneParams: (params: Partial<SceneParams>) => void
@@ -129,6 +133,7 @@ export const useStore = create<AppState>((set) => ({
     textOpacity: 1.0,
     labelFadeDistance: 30,
     lodDistances: [0, 10, 25, 50],
+    nodeOverlapSpread: 0.1,
   },
   sceneParams: {
     autoRotate: false,
@@ -148,6 +153,7 @@ export const useStore = create<AppState>((set) => ({
     modelName: null,
     vocabSize: null,
   },
+  viewMode: 'embedding',
   cameraFocusTarget: null,
   refocusRequestId: 0,
   hoveredStepIndex: null,
@@ -187,6 +193,7 @@ export const useStore = create<AppState>((set) => ({
     selectedAltTokenPairs: [],
     hoveredStepIndex: null,
     hoveredAltToken: null,
+    viewMode: 'trajectory',
   }),
 
   addTrajectoryStep: (step) => set((state) => ({
@@ -203,6 +210,7 @@ export const useStore = create<AppState>((set) => ({
     selectedAltTokenPairs: [],
     hoveredStepIndex: null,
     hoveredAltToken: null,
+    viewMode: 'embedding',
   }),
 
   setGenerating: (isGenerating) => set((state) => ({
@@ -233,6 +241,9 @@ export const useStore = create<AppState>((set) => ({
   setLodDistances: (lodDistances) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, lodDistances }
   })),
+  setNodeOverlapSpread: (nodeOverlapSpread) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, nodeOverlapSpread }
+  })),
   
   // Scene parameters actions
   setSceneParams: (params) => set((state) => ({
@@ -262,6 +273,8 @@ export const useStore = create<AppState>((set) => ({
   
   // Loading status actions
   setLoadingStatus: (loadingStatus) => set({ loadingStatus }),
+
+  setViewMode: (viewMode) => set({ viewMode }),
 
   // Camera focus actions
   setCameraFocusTarget: (cameraFocusTarget) => set({ cameraFocusTarget }),
