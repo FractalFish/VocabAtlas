@@ -4,6 +4,7 @@ import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
 import TrajectorySidebar from './components/TrajectorySidebar'
+import EmbeddingSidebar from './components/EmbeddingSidebar'
 import { useStore } from './hooks/useStore'
 import { api, streamGenerate } from './services/api'
 import './App.css'
@@ -29,6 +30,7 @@ function App() {
     setVocabularyError,
     loadingStatus,
     setLoadingStatus,
+    selectedEmbedding,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
@@ -106,14 +108,20 @@ function App() {
     toast.loading('Generating embedding...', { id: 'generate' })
     try {
       const response = await api.embed(prompt, modelProvider)
+      const positioned = response.position3d != null
       addEmbedding({
         id: Date.now(),
-        position: (response.position3d as [number, number, number]) ?? [0, 0, 0],
+        position: response.position3d ?? null,
         label: prompt.substring(0, 30),
         text: prompt,
         vector: response.embedding,
+        model: response.model,
+        provider: response.provider,
       })
-      toast.success('Embedding generated!', { id: 'generate' })
+      toast.success(
+        positioned ? 'Embedding generated!' : 'Embedding generated (no position — load vocabulary to place it in space)',
+        { id: 'generate' }
+      )
     } catch (error) {
       console.error('Failed to generate embedding:', error)
       toast.error('Failed to generate embedding', { id: 'generate' })
@@ -130,10 +138,12 @@ function App() {
       response.forEach((res, idx) => {
         addEmbedding({
           id: Date.now() + idx,
-          position: (res.position3d as [number, number, number]) ?? [0, 0, 0],
+          position: res.position3d ?? null,
           label: prompts[idx].substring(0, 30),
           text: prompts[idx],
           vector: res.embedding,
+          model: res.model,
+          provider: res.provider,
         })
       })
       toast.success(`Generated ${response.length} embeddings!`, { id: 'batch' })
@@ -306,9 +316,8 @@ function App() {
           <VisualizationControls />
         </div>
         
-        {trajectory.steps.length > 0 || trajectory.isGenerating ? (
-          <TrajectorySidebar />
-        ) : null}
+        {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
+        {selectedEmbedding !== null && <EmbeddingSidebar />}
       </main>
     </div>
   )

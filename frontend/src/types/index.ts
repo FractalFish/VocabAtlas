@@ -1,9 +1,11 @@
 export interface Embedding {
   id: number
-  position: [number, number, number]
+  position: [number, number, number] | null
   label: string
   text: string
   vector: number[]
+  model?: string
+  provider?: string
 }
 
 export interface ClusterResult {

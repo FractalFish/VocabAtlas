@@ -84,68 +84,62 @@ function DataPoints() {
 
   const colors = useMemo(() => ['#ff6b6b', '#4ecdc4', '#45b7d1', '#f9ca24', '#6c5ce7', '#a29bfe'], [])
 
+  // Only render embeddings that have a UMAP position
+  const positionedEmbeddings = useMemo(
+    () => embeddings.filter(e => e.position !== null),
+    [embeddings]
+  )
+
   const { positions, colorData } = useMemo(() => {
-    if (embeddings.length === 0) return { positions: new Float32Array(0), colorData: new Float32Array(0) }
-    const pos = new Float32Array(embeddings.length * 3)
-    const col = new Float32Array(embeddings.length * 3)
+    if (positionedEmbeddings.length === 0) return { positions: new Float32Array(0), colorData: new Float32Array(0) }
+    const pos = new Float32Array(positionedEmbeddings.length * 3)
+    const col = new Float32Array(positionedEmbeddings.length * 3)
     const tempColor = new THREE.Color()
-    embeddings.forEach((emb, idx) => {
-      pos[idx * 3] = emb.position[0]
-      pos[idx * 3 + 1] = emb.position[1]
-      pos[idx * 3 + 2] = emb.position[2]
-      const clusterId = clusters[idx] ?? -1
+    positionedEmbeddings.forEach((emb, idx) => {
+      const p = emb.position!
+      pos[idx * 3] = p[0]
+      pos[idx * 3 + 1] = p[1]
+      pos[idx * 3 + 2] = p[2]
+      const globalIdx = embeddings.indexOf(emb)
+      const clusterId = clusters[globalIdx] ?? -1
       tempColor.set(clusterId === -1 ? '#666' : colors[clusterId % colors.length])
       col[idx * 3] = tempColor.r
       col[idx * 3 + 1] = tempColor.g
       col[idx * 3 + 2] = tempColor.b
     })
     return { positions: pos, colorData: col }
-  }, [embeddings, clusters, colors])
+  }, [positionedEmbeddings, embeddings, clusters, colors])
 
   const selectedEmb = selectedEmbedding !== null ? embeddings.find(e => e.id === selectedEmbedding) : null
   const selectedIdx = selectedEmb ? embeddings.indexOf(selectedEmb) : -1
   const selectedClusterId = selectedIdx !== -1 ? clusters[selectedIdx] ?? -1 : -1
   const selectedColor = selectedClusterId === -1 ? '#666' : colors[selectedClusterId % colors.length]
+  const sphereRadius = visualizationParams.nodeSize * 5
 
   return (
     <group>
-      {embeddings.length > 0 && (
+      {positionedEmbeddings.length > 0 && (
         <LODPointCloud
           positions={positions}
           colors={colorData}
-          count={embeddings.length}
+          count={positionedEmbeddings.length}
           visualizationParams={visualizationParams}
           onPointClick={(index) => {
-            const emb = embeddings[index]
+            const emb = positionedEmbeddings[index]
             if (emb) setSelectedEmbedding(selectedEmbedding === emb.id ? null : emb.id)
           }}
         />
       )}
-      {selectedEmb && (
+      {selectedEmb && selectedEmb.position && (
         <group position={selectedEmb.position}>
           <mesh
             onClick={() => setSelectedEmbedding(null)}
             onPointerOver={() => { document.body.style.cursor = 'pointer' }}
             onPointerOut={() => { document.body.style.cursor = 'auto' }}
           >
-            <sphereGeometry args={[0.15, 16, 16]} />
+            <sphereGeometry args={[sphereRadius, 16, 16]} />
             <meshStandardMaterial color={selectedColor} emissive={selectedColor} emissiveIntensity={0.5} />
           </mesh>
-          <Html position={[0, 0.2, 0]} center>
-            <div style={{
-              background: 'rgba(0,0,0,0.8)',
-              padding: '8px 12px',
-              borderRadius: '4px',
-              color: '#fff',
-              fontSize: '12px',
-              maxWidth: '200px',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}>
-              {selectedEmb.text}
-            </div>
-          </Html>
         </group>
       )}
     </group>
@@ -231,7 +225,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
       })
     } else if (embeddings.length > 0) {
       embeddings.forEach(emb => {
-        points.push(emb.position)
+        if (emb.position) points.push(emb.position)
       })
     }
     

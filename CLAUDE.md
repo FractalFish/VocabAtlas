@@ -47,7 +47,6 @@ npm run test:run   # vitest (single run)
 ### Environment Variables
 - `MODEL_PROVIDER`: Provider type (default: `sentence-transformers`). Options: `mock`, `huggingface`, `sentence-transformers`, `llama-cpp`
 - `MODEL_PATH`: Default model path used when no model is explicitly selected in the UI
-- `MAX_VOCAB_SIZE`: Cap vocabulary size before UMAP fitting to prevent OOM (optional)
 - `HF_TOKEN`: HuggingFace token for authenticated Hub requests (optional, higher rate limits)
 - `LLAMA_MODEL_DIR`: Directory scanned for `.gguf` files (default: `/models`)
 - `VITE_API_URL`: Backend URL for frontend (default: `http://backend:8000` in Docker)

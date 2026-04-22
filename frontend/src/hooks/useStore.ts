@@ -139,8 +139,8 @@ export const useStore = create<AppState>((set) => ({
   sceneParams: {
     autoRotate: false,
     autoRotateSpeed: 1.0,
-    showAxes: true,
-    showGrid: true,
+    showAxes: false,
+    showGrid: false,
     backgroundColor: '#1a1a1a',
     ambientIntensity: 0.5,
     fov: 50,
