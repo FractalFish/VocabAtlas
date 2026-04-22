@@ -64,17 +64,13 @@ class SentenceTransformerProvider(ModelProvider):
 
     def __init__(
         self,
-        model_name: str,
+        model_name: str = None,
+        model_path: str = None,  # alias accepted from registry
         device: str = "cpu",
     ):
-        """Initialize Sentence Transformer provider.
-        
-        Args:
-            model_name: Model identifier (required)
-            device: Device to run on ('cuda' or 'cpu')
-        """
+        """Initialize Sentence Transformer provider."""
         super().__init__()
-        self._model_id = model_name
+        self._model_id = model_name or model_path  # accept either kwarg
         self.device = device
         self._model = None
 
