@@ -205,6 +205,7 @@ Pre-fit UMAP on the full GPT-2 vocabulary (50,257 tokens) once, then use `transf
 
 1. **Fit phase (once):** `umap.fit(all_vocab_embeddings)` → cache to disk
 2. **Transform phase (per generation):** `umap.transform(trajectory_embeddings)`
+3. **Determinism:** Use fixed `random_state=55` for reproducible layouts across runs
 
 The fitted UMAP model will be cached using joblib and invalidated when the model changes.
 

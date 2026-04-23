@@ -1,30 +1,28 @@
 """Compare two UMAP seeds numerically on vocabulary embeddings.
 
 Run inside backend container, for example:
-    python evaluate_seed_difference.py --provider huggingface --seed-a 42 --seed-b 55 --sample-size 2000
+    python scripts/evaluate_seed_difference.py --provider huggingface --seed-a 42 --seed-b 55 --sample-size 2000
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
-from dataclasses import dataclass
-from typing import List, Tuple
+import sys
+from pathlib import Path
+from typing import List
 
 import numpy as np
-from sklearn.cluster import HDBSCAN
 from sklearn.metrics import adjusted_rand_score
 
+# Ensure backend root is importable when script is run as `python scripts/...`
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+from services.clustering import cluster_embeddings
 from services.providers.registry import get_provider
 from services.vocabulary_umap import VocabularyUMAPService
-
-
-@dataclass
-class CloudStats:
-    fingerprint: str
-    labels: np.ndarray
-    num_clusters: int
-    num_noise: int
 
 
 def _fingerprint(points: np.ndarray, decimals: int = 6) -> str:
@@ -32,15 +30,13 @@ def _fingerprint(points: np.ndarray, decimals: int = 6) -> str:
     return hashlib.md5(rounded.tobytes()).hexdigest()
 
 
-def _cluster_stats(points: np.ndarray, min_cluster_size: int, min_samples: int) -> Tuple[np.ndarray, int, int]:
-    clusterer = HDBSCAN(
+def _cluster_stats(points: np.ndarray, min_cluster_size: int, min_samples: int) -> tuple[np.ndarray, int, int]:
+    labels, _ = cluster_embeddings(
+        points.tolist(),
         min_cluster_size=min_cluster_size,
         min_samples=min_samples,
-        metric="euclidean",
-        store_centers="centroid",
     )
-    labels = clusterer.fit_predict(points)
-    num_clusters = len(set(labels)) - (1 if -1 in labels else 0)
+    num_clusters = len(set(labels.tolist())) - (1 if -1 in labels else 0)
     num_noise = int(np.sum(labels == -1))
     return labels, num_clusters, num_noise
 
