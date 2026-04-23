@@ -54,7 +54,8 @@ export default function ControlPanel({
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
   const [providers, setProviders] = useState<ProviderOption[]>([])
   const [models, setModels] = useState<ModelOption[]>([])
-  
+  const [isLoadingModels, setIsLoadingModels] = useState(false)
+
   // Pagination and search state
   const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
@@ -70,16 +71,12 @@ export default function ControlPanel({
   // Fetch models with pagination and search
   const fetchModels = (newOffset: number = 0, newSearch: string = search) => {
     if (!provider) return
-    
+    setIsLoadingModels(true)
     api.listModels(provider, newOffset, MODEL_LIMIT, newSearch || undefined).then((modelList) => {
-      setModels(modelList.map(m => ({ 
-        value: m.value, 
-        label: m.label,
-        description: m.description 
-      })))
+      setModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description })))
       setOffset(newOffset)
       setSearch(newSearch)
-    }).catch(console.error)
+    }).catch(console.error).finally(() => setIsLoadingModels(false))
   }
 
   // Initial fetch and when provider changes
@@ -88,13 +85,10 @@ export default function ControlPanel({
     setOffset(0)
     setSearch('')
     setSearchInput('')
+    setIsLoadingModels(true)
     api.listModels(provider, 0, MODEL_LIMIT).then((modelList) => {
-      setModels(modelList.map(m => ({ 
-        value: m.value, 
-        label: m.label,
-        description: m.description 
-      })))
-    }).catch(console.error)
+      setModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description })))
+    }).catch(console.error).finally(() => setIsLoadingModels(false))
   }, [provider])
 
   const handleSearch = () => {
@@ -120,6 +114,9 @@ export default function ControlPanel({
   }
 
   const isBatchMode = prompt.includes('\n')
+
+  // Derive display label for selected model from the current page; fall back to the full value
+  const selectedModelLabel = models.find(m => m.value === modelName)?.label ?? modelName
 
   const handleProviderChange = (newProvider: string) => {
     onProviderChange(newProvider)
@@ -147,7 +144,7 @@ export default function ControlPanel({
         {/* Always show selected model */}
         <div className="selected-display">
           <span className="selected-label">Selected:</span>
-          <span className="selected-model">{modelName || 'None'}</span>
+          <span className="selected-model">{selectedModelLabel || 'None'}</span>
         </div>
         
         {/* Search input */}
@@ -172,15 +169,15 @@ export default function ControlPanel({
               {models.length === 0 ? (
                 <tr>
                   <td className="loading">
-                    {provider ? 'Loading models...' : 'Select a provider first'}
+                    {!provider ? 'Select a provider first' : isLoadingModels ? 'Loading...' : 'No results'}
                   </td>
                 </tr>
               ) : (
                 models.map(m => (
-                  <tr 
-                    key={m.value} 
-                    className={modelName === m.value ? 'selected' : ''}
-                    onClick={() => onModelChange(m.value)}
+                  <tr
+                    key={m.value}
+                    className={m.value && modelName === m.value ? 'selected' : ''}
+                    onClick={() => m.value && onModelChange(m.value)}
                   >
                     <td className="model-name">{m.label}</td>
                     <td className="model-desc">{m.description}</td>
@@ -202,7 +199,7 @@ export default function ControlPanel({
             ← Prev
           </button>
           <span className="pagination-info">
-            {offset + 1}-{offset + models.length}
+            {models.length > 0 ? `${offset + 1}–${offset + models.length}` : '—'}
           </span>
           <button 
             type="button" 

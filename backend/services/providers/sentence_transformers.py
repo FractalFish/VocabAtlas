@@ -51,15 +51,21 @@ class SentenceTransformerProvider(ModelProvider):
         )
         
         # Apply offset and limit after fetching
-        filtered = [
-            ModelInfo(
+        filtered = []
+        for model in models:
+            parts = []
+            if model.downloads:
+                dl = f"{model.downloads // 1000}k" if model.downloads >= 1000 else str(model.downloads)
+                parts.append(f"↓{dl}")
+            if model.likes:
+                parts.append(f"♥{model.likes}")
+            description = " • ".join(parts) if parts else model.id.replace("sentence-transformers/", "")
+            filtered.append(ModelInfo(
                 value=model.id,
                 label=model.id.replace("sentence-transformers/", ""),
-                description=model.id
-            )
-            for model in models
-        ]
-        
+                description=description,
+            ))
+
         return filtered[offset:offset + limit]
 
     def __init__(

@@ -105,12 +105,6 @@ export interface HealthResponse {
   provider: string | null
 }
 
-export interface LoadModelResponse {
-  status: string
-  provider: string
-  model: string
-}
-
 export interface LoadingStatus {
   stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
   message: string
@@ -218,11 +212,6 @@ export const api = {
       n_neighbors: 15,
       min_dist: 0.1
     })
-    return data
-  },
-
-  loadModel: async (provider: string): Promise<LoadModelResponse> => {
-    const { data } = await client.post<LoadModelResponse>('/load-model', null, { params: { provider_name: provider } })
     return data
   },
 
