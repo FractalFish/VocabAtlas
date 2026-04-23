@@ -66,11 +66,24 @@ def get_model(provider_name: Optional[str] = None) -> ModelProvider:
     
     with _registry_lock:
         if provider_name not in _model_registry:
-            # Create provider without loading any model (model_path set later when load_model is called)
-            provider = get_provider(provider_name, model_path=None)
+            # Create provider without forcing provider-specific constructor kwargs.
+            provider = get_provider(provider_name)
             _model_registry[provider_name] = provider
         
         return _model_registry[provider_name]
+
+
+def _ensure_provider_loaded(provider_name: str, provider: ModelProvider) -> None:
+    """Load provider on-demand when a default model path is configured.
+
+    This preserves lazy initialization while making default embedding endpoints
+    usable without an explicit /api/load-model call.
+    """
+    if provider.is_ready():
+        return
+
+    if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
+        provider.load_model(DEFAULT_MODEL_PATH)
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -221,7 +234,9 @@ async def _get_umap_positions(embeddings: list[list[float]]) -> list[list[float]
 async def generate_embedding(request: EmbeddingRequest):
     """Generate embedding for input text and project to vocabulary UMAP space if available."""
     try:
-        provider = get_model(request.model_provider)
+        provider_name = request.model_provider or DEFAULT_PROVIDER
+        provider = get_model(provider_name)
+        _ensure_provider_loaded(provider_name, provider)
         embedding = provider.embed(request.text)
         positions = await _get_umap_positions([embedding])
         return EmbeddingResponse(
@@ -250,10 +265,12 @@ async def generate_embeddings_batch(requests: list[EmbeddingRequest]):
 
     for req in requests:
         try:
-            provider = get_model(req.model_provider)
+            provider_name = req.model_provider or DEFAULT_PROVIDER
+            provider = get_model(provider_name)
+            _ensure_provider_loaded(provider_name, provider)
             embedding = provider.embed(req.text)
             raw_embeddings.append(embedding)
-            meta.append((provider.model_name, req.model_provider or DEFAULT_PROVIDER, len(embedding)))
+            meta.append((provider.model_name, provider_name, len(embedding)))
         except ValueError as e:
             logger.exception("Batch embedding failed due to invalid input")
             raise HTTPException(status_code=500, detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}")
@@ -346,7 +363,7 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
         model_path: The model to load (required - use /api/models to find available models)
     """
     try:
-        if not model_path:
+        if provider_name != "mock" and not model_path:
             raise HTTPException(
                 status_code=400,
                 detail="model_path is required. Use /api/models to browse available models."
@@ -354,9 +371,10 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
         
         provider = get_provider(provider_name)
 
-        # Mock provider loads without a model path — skip path resolution
         if provider_name != "mock":
             provider.load_model(model_path)
+        else:
+            provider.load_model()
         with _registry_lock:
             _model_registry[provider_name] = provider
         
