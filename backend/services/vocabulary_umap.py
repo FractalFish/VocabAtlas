@@ -57,7 +57,7 @@ class VocabularyUMAPService:
         n_neighbors: int = 15,
         min_dist: float = 0.1,
         metric: str = "euclidean",
-        random_state: int = 123,
+        random_state: int = 55,
         cache_dir: Optional[Path] = None,
     ):
         """Initialize the vocabulary UMAP service.
@@ -84,7 +84,13 @@ class VocabularyUMAPService:
     
     def _compute_model_hash(self, model_name: str, vocab_size: int) -> str:
         """Compute hash for cache invalidation."""
-        key = f"{model_name}:{vocab_size}:{self.n_neighbors}:{self.min_dist}"
+        # Include all layout-affecting parameters so cache is invalidated whenever
+        # the UMAP configuration changes (e.g., random_state/seed experiments).
+        key = (
+            f"{model_name}:{vocab_size}:"
+            f"{self.n_components}:{self.n_neighbors}:{self.min_dist}:"
+            f"{self.metric}:{self.random_state}"
+        )
         return hashlib.md5(key.encode()).hexdigest()[:12]
     
     def _get_cache_paths(self, model_hash: str) -> Tuple[Path, Path, Path]:

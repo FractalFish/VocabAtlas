@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect, useRef } from 'react'
+import React, { useMemo, useEffect, useRef, useState } from 'react'
 import { Canvas, useThree, useFrame } from '@react-three/fiber'
 import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei'
 import { useStore } from '../hooks/useStore'
@@ -8,7 +8,8 @@ import { ChunkedLODPointCloud } from './ChunkedLODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { computeVocabularyClusters } from '../utils/vocabularyClustering'
+import { computeHDBSCANClusters } from '../utils/hdbscanClustering'
+import { VocabularyClusterData } from '../utils/vocabularyClustering'
 
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
@@ -43,11 +44,21 @@ function VocabularyCloud() {
   }, [vocabularyPositions])
   
   // Compute cluster data for semantic LOD
-  const clusterData = useMemo(() => {
-    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) return null
-    // Compute clusters with reasonable parameters
-    // eps will be auto-computed based on data scale
-    return computeVocabularyClusters(vocabularyPositions)
+  const [clusterData, setClusterData] = useState<VocabularyClusterData | null>(null)
+
+  useEffect(() => {
+    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
+      setClusterData(null)
+      return
+    }
+    
+    let isMounted = true
+    // Fetch density-based clusters from the backend
+    computeHDBSCANClusters(vocabularyPositions).then(data => {
+      if (isMounted) setClusterData(data)
+    }).catch(err => console.error("HDBSCAN fetch error:", err))
+
+    return () => { isMounted = false }
   }, [vocabularyPositions])
   
   // Don't show loading message here - StatusOverlay handles it to avoid overlap
