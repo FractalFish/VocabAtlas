@@ -1,26 +1,6 @@
 import { useEffect, useCallback, useRef, useState, memo } from 'react'
-import { useStore } from '../hooks/useStore'
+import { useStore, DEFAULT_VIS_PARAMS, DEFAULT_SCENE_PARAMS } from '../hooks/useStore'
 import './VisualizationControls.css'
-
-// Default values for reset
-const DEFAULT_VIS_PARAMS = {
-  nodeSize: 0.03,
-  linkThickness: 2,
-  textOpacity: 1.0,
-  labelFadeDistance: 30,
-  lodDistances: [0, 10, 25, 50] as [number, number, number, number],
-  nodeOverlapSpread: 0.1,
-}
-
-const DEFAULT_SCENE_PARAMS = {
-  autoRotate: false,
-  autoRotateSpeed: 1.0,
-  showAxes: false,
-  showGrid: false,
-  backgroundColor: '#1a1a1a',
-  ambientIntensity: 0.5,
-  fov: 50,
-}
 
 // Preset configurations
 const PRESETS = {

@@ -13,7 +13,7 @@ import { computeVocabularyClusters } from '../utils/vocabularyClustering'
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
 function VocabularyCloud() {
-  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding } = useStore()
+  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams } = useStore()
   
   const { positions, colors } = useMemo(() => {
     if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
@@ -65,7 +65,7 @@ function VocabularyCloud() {
       colors={colors}
       count={vocabularyPositions.tokens.length}
       chunkSize={500}  // ~100 chunks for 50K tokens
-      lodDistances={[0, 10, 25, 50]}  // Tune based on your scene scale
+      lodDistances={visualizationParams.lodDistances}
       clusterThreshold={80}  // Show clusters when camera distance > 80
       clusterData={clusterData ?? undefined}
       onPointClick={(index) => {

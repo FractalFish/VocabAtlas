@@ -9,6 +9,8 @@ import { useStore } from './hooks/useStore'
 import { api, streamGenerate } from './services/api'
 import './App.css'
 
+const TRAJECTORY_MAX_TOKENS = 30
+
 function App() {
   const {
     addEmbedding,
@@ -174,7 +176,7 @@ function App() {
     toast.loading('Generating trajectory...', { id: 'trajectory' })
     
     abortControllerRef.current = streamGenerate(
-      { prompt, model_provider: modelProvider, max_tokens: 30, top_k: 10 },
+      { prompt, model_provider: modelProvider, max_tokens: TRAJECTORY_MAX_TOKENS, top_k: 10 },
       (step) => {
         addTrajectoryStep(step)
       },

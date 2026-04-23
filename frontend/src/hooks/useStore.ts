@@ -110,10 +110,29 @@ interface AppState {
   toggleSelectedAltTokenPair: (pair: { stepIndex: number; tokenId: number }) => void
 }
 
+export const DEFAULT_VIS_PARAMS = {
+  nodeSize: 0.03,
+  linkThickness: 2,
+  textOpacity: 1.0,
+  labelFadeDistance: 30,
+  lodDistances: [0, 10, 25, 50] as [number, number, number, number],
+  nodeOverlapSpread: 0.1,
+}
+
+export const DEFAULT_SCENE_PARAMS = {
+  autoRotate: false,
+  autoRotateSpeed: 1.0,
+  showAxes: false,
+  showGrid: false,
+  backgroundColor: '#1a1a1a',
+  ambientIntensity: 0.5,
+  fov: 50,
+}
+
 export const useStore = create<AppState>((set) => ({
   embeddings: [],
   clusters: [],
-  modelProvider: 'huggingface',
+  modelProvider: 'sentence-transformers',
   modelName: '',
   selectedEmbedding: null,
   selectedStepIndex: null,
@@ -128,23 +147,8 @@ export const useStore = create<AppState>((set) => ({
   vocabularyPositions: null,
   vocabularyLoading: false,
   vocabularyError: null,
-  visualizationParams: {
-    nodeSize: 0.03,
-    linkThickness: 2,
-    textOpacity: 1.0,
-    labelFadeDistance: 30,
-    lodDistances: [0, 10, 25, 50],
-    nodeOverlapSpread: 0.1,
-  },
-  sceneParams: {
-    autoRotate: false,
-    autoRotateSpeed: 1.0,
-    showAxes: false,
-    showGrid: false,
-    backgroundColor: '#1a1a1a',
-    ambientIntensity: 0.5,
-    fov: 50,
-  },
+  visualizationParams: { ...DEFAULT_VIS_PARAMS },
+  sceneParams: { ...DEFAULT_SCENE_PARAMS },
   loadingStatus: {
     stage: 'idle',
     message: 'Initializing...',

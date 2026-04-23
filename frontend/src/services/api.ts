@@ -30,7 +30,7 @@ export const streamGenerate = (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       prompt: request.prompt,
-      model_provider: request.model_provider ?? 'huggingface',
+      model_provider: request.model_provider ?? 'sentence-transformers',
       max_tokens: request.max_tokens ?? 50,
       temperature: request.temperature ?? 0.7,
       top_k: request.top_k ?? 10,
@@ -185,12 +185,12 @@ export const api = {
     }
   },
 
-  embed: async (text: string, provider: string = 'huggingface'): Promise<EmbeddingResponse> => {
+  embed: async (text: string, provider: string = 'sentence-transformers'): Promise<EmbeddingResponse> => {
     const { data } = await client.post('/embed', { text, model_provider: provider })
     return { ...data, position3d: data.position_3d ?? null }
   },
 
-  embedBatch: async (texts: string[], provider: string = 'huggingface'): Promise<EmbeddingResponse[]> => {
+  embedBatch: async (texts: string[], provider: string = 'sentence-transformers'): Promise<EmbeddingResponse[]> => {
     const requests = texts.map(text => ({ text, model_provider: provider }))
     const { data } = await client.post('/embed/batch', requests)
     return (data as Array<Record<string, unknown>>).map(d => ({ ...d, position3d: d.position_3d ?? null })) as EmbeddingResponse[]
@@ -209,8 +209,6 @@ export const api = {
     const { data } = await client.post('/reduce', {
       embeddings,
       n_components,
-      n_neighbors: 15,
-      min_dist: 0.1
     })
     return data
   },
