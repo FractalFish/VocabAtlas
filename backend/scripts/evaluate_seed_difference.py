@@ -71,7 +71,7 @@ def _knn_overlap(points_a: np.ndarray, points_b: np.ndarray, k: int = 20, sample
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare two UMAP seeds numerically")
     parser.add_argument("--provider", default="huggingface", help="Model provider (default: huggingface)")
-    parser.add_argument("--model", default=None, help="Optional model path/name override")
+    parser.add_argument("--model", required=True, help="Model path/name (e.g. 'gpt2' for huggingface, 'sentence-transformers/all-MiniLM-L6-v2' for sentence-transformers)")
     parser.add_argument("--seed-a", type=int, default=42)
     parser.add_argument("--seed-b", type=int, default=55)
     parser.add_argument("--sample-size", type=int, default=2000)
@@ -82,7 +82,7 @@ def main() -> None:
     args = parser.parse_args()
 
     provider = get_provider(args.provider)
-    model_name = args.model or provider.get_default_model()
+    model_name = args.model
     provider.load_model(model_name)
 
     vocab = provider.get_tokenizer().get_vocab()  # token -> id
