@@ -48,6 +48,15 @@ function App() {
     try {
       const positions = await api.getVocabularyPositions(modelProvider, false, modelName)
       setVocabularyPositions(positions)
+
+      // Warn if a trajectory from a different model is already in the scene
+      if (trajectory.steps.length > 0 && trajectory.modelName && trajectory.modelName !== positions.modelName) {
+        toast(
+          `Vocabulary is for ${positions.modelName}, but the current trajectory was generated with ${trajectory.modelName}. Trajectory positions are no longer aligned.`,
+          { duration: 8000, id: 'vocab-mismatch' }
+        )
+      }
+
       toast.success(
         `Loaded ${positions.vocabSize.toLocaleString()} vocabulary tokens${positions.isCached ? ' (cached)' : ''}`,
         { id: 'vocabulary' }
@@ -161,7 +170,7 @@ function App() {
       abortControllerRef.current.abort()
     }
     
-    startGeneration(prompt)
+    startGeneration(prompt, modelName)
     toast.loading('Generating trajectory...', { id: 'trajectory' })
     
     abortControllerRef.current = streamGenerate(

@@ -66,6 +66,7 @@ export interface TrajectoryState {
   isGenerating: boolean
   currentStep: number
   prompt: string
+  modelName?: string
 }
 
 // Vocabulary UMAP types (ADR-008)

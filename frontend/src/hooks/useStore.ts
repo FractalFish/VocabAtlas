@@ -59,7 +59,7 @@ interface AppState {
   setLODConfig: (config: LODConfig) => void
   setCameraDistance: (distance: number) => void
   
-  startGeneration: (prompt: string) => void
+  startGeneration: (prompt: string, modelName?: string) => void
   addTrajectoryStep: (step: TrajectoryStep) => void
   clearTrajectory: () => void
   setGenerating: (isGenerating: boolean) => void
@@ -189,8 +189,8 @@ export const useStore = create<AppState>((set) => ({
   
   setCameraDistance: (cameraDistance) => set({ cameraDistance }),
   
-  startGeneration: (prompt) => set({
-    trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt },
+  startGeneration: (prompt, modelName) => set({
+    trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt, modelName },
     selectedStepIndices: [],
     selectedAltTokenPairs: [],
     hoveredStepIndex: null,
