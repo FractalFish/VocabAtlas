@@ -127,11 +127,16 @@ class HuggingFaceProvider(ModelProvider):
         
         self.dtype = getattr(torch, self.dtype_name)
         
-        # Check for CUDA
-        if self.device == "cuda" and torch.cuda.is_available():
-            self.device = "cuda"
+        # Default to CPU explicitly - large models (7B+) need more memory than containers provide
+        # Users with GPU can override via device argument
+        requested_device = kwargs.get("device", self.device)
+        if requested_device == "cuda" or requested_device is None:
+            if torch.cuda.is_available():
+                self.device = "cuda"
+            else:
+                self.device = "cpu"
         else:
-            self.device = "cpu"
+            self.device = requested_device
         
         self._tokenizer = AutoTokenizer.from_pretrained(
             model_path,
@@ -143,14 +148,31 @@ class HuggingFaceProvider(ModelProvider):
         if self._tokenizer.pad_token is None:
             self._tokenizer.pad_token = self._tokenizer.eos_token
 
-        # Load model
-        self._model = AutoModelForCausalLM.from_pretrained(
-            model_path,
-            token=self._token,
-            dtype=self.dtype,
-            device_map=self.device,
-            trust_remote_code=kwargs.get("trust_remote_code", True),
-        )
+        # For large models (>7B params), use device_map="auto" to offload layers to CPU/disk
+        # This prevents OOM in memory-constrained containers
+        kwargs.setdefault("low_cpu_mem_usage", True)
+        
+        # Load model with appropriate device mapping
+        if self.device == "cuda":
+            # Try to distribute across GPU+CPU if model is large
+            self._model = AutoModelForCausalLM.from_pretrained(
+                model_path,
+                token=self._token,
+                dtype=self.dtype,
+                device_map="auto",  # Auto-offload for large models
+                trust_remote_code=kwargs.get("trust_remote_code", True),
+                low_cpu_mem_usage=True,
+            )
+        else:
+            # CPU-only for containers with limited memory
+            self._model = AutoModelForCausalLM.from_pretrained(
+                model_path,
+                token=self._token,
+                dtype=self.dtype,
+                device_map=self.device,
+                trust_remote_code=kwargs.get("trust_remote_code", True),
+                low_cpu_mem_usage=True,
+            )
         self._model.eval()
 
         # Cache embedding matrix for vocab access
