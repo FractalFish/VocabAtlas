@@ -26,7 +26,7 @@ Implemented an abstract `ModelProvider` base class with provider-specific implem
 ## ADR-002: sklearn DBSCAN over HDBSCAN
 
 **Date:** 2026-03-25
-**Status:** Accepted
+**Status:** Superseded by ADR-010 (2026-04-20)
 
 ### Context
 HDBSCAN requires complex compilation (Cython, LLVM) which fails in Docker slim images.
@@ -40,6 +40,34 @@ Use sklearn's DBSCAN instead of hdbscan library.
 - **Negative:** Slightly different clustering behavior than HDBSCAN
 
 ---
+
+## ADR-010: Migrate from DBSCAN to sklearn Native HDBSCAN
+
+**Date:** 2026-04-20
+**Status:** Accepted
+**Supersedes:** ADR-002
+
+### Context
+ADR-002 switched to DBSCAN due to compilation failures of the standalone `hdbscan` library in Docker slim images. This blocker no longer exists: `scikit-learn >= 1.3` ships `sklearn.cluster.HDBSCAN` natively, and the project is already on scikit-learn 1.8.0. Zero new dependencies.
+
+Further, DBSCAN has structural limitations for vocabulary clustering:
+- Requires manual `eps` tuning per dataset
+- Cannot handle variable-density regions (dense function words vs. sparse domain terms)
+- No cluster membership probabilities
+- `predict()` on new points required a full refit (wrong)
+
+### Decision
+Replace `sklearn.cluster.DBSCAN` with `sklearn.cluster.HDBSCAN` in `services/clustering.py`. Key configuration:
+- `store_centers='centroid'` — exposes `centroids_` for LOD macro-nodes (issue #23)
+- New-point prediction uses nearest-centroid assignment with a distance threshold
+
+### Consequences
+- **Positive:** No new dependencies (sklearn 1.8.0 already installed)
+- **Positive:** Automatic density-scale detection — no `eps` tuning
+- **Positive:** Real per-point membership probabilities (`clusterer.probabilities_`)
+- **Positive:** Deterministic new-point prediction via nearest-centroid assignment
+- **Positive:** Cluster centroids available for LOD visualization
+- **Negative:** Slightly different cluster assignments than DBSCAN (expected)
 
 ## ADR-003: Lazy Imports for Optional Dependencies
 
@@ -177,6 +205,7 @@ Pre-fit UMAP on the full GPT-2 vocabulary (50,257 tokens) once, then use `transf
 
 1. **Fit phase (once):** `umap.fit(all_vocab_embeddings)` → cache to disk
 2. **Transform phase (per generation):** `umap.transform(trajectory_embeddings)`
+3. **Determinism:** Use fixed `random_state=55` for reproducible layouts across runs
 
 The fitted UMAP model will be cached using joblib and invalidated when the model changes.
 

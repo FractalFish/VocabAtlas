@@ -182,11 +182,11 @@ export const api = {
     return data
   },
 
-  cluster: async (embeddings: number[][], min_cluster_size: number = 5): Promise<ClusterResult> => {
+  cluster: async (embeddings: number[][], min_cluster_size: number = 5, min_samples: number = 5): Promise<ClusterResult> => {
     const { data } = await client.post('/cluster', {
       embeddings,
       min_cluster_size,
-      min_samples: 5
+      min_samples
     })
     return data
   },

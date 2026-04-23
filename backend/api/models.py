@@ -19,8 +19,8 @@ class EmbeddingResponse(BaseModel):
 class ClusterRequest(BaseModel):
     """Request model for clustering embeddings."""
     embeddings: list[list[float]] = Field(..., description="List of embedding vectors")
-    min_cluster_size: Optional[int] = Field(default=5, description="Minimum cluster size for DBSCAN")
-    min_samples: Optional[int] = Field(default=5, description="Minimum samples for DBSCAN")
+    min_cluster_size: Optional[int] = Field(default=5, description="Minimum cluster size for HDBSCAN (smaller = more clusters)")
+    min_samples: Optional[int] = Field(default=5, description="Minimum samples for HDBSCAN core point determination (higher = less noise)")
 
 
 class ClusterResponse(BaseModel):

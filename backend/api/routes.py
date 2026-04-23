@@ -257,7 +257,7 @@ async def generate_embeddings_batch(requests: list[EmbeddingRequest]):
 
 @router.post("/cluster", response_model=ClusterResponse)
 async def cluster_embeddings_endpoint(request: ClusterRequest):
-    """Cluster embeddings using DBSCAN."""
+    """Cluster embeddings using HDBSCAN."""
     try:
         labels, probabilities = cluster_embeddings(
             embeddings=request.embeddings,
