@@ -7,6 +7,7 @@ interface VisualizationParams {
   textOpacity: number
   labelFadeDistance: number
   lodDistances: [number, number, number, number]
+  nodeOverlapSpread: number
 }
 
 interface SceneParams {
@@ -33,6 +34,7 @@ interface AppState {
   embeddings: Embedding[]
   clusters: number[]
   modelProvider: string
+  modelName: string
   selectedEmbedding: number | null
   selectedStepIndex: number | null
   lodConfig: LODConfig | null
@@ -51,12 +53,13 @@ interface AppState {
   clearEmbeddings: () => void
   setClusters: (clusters: number[]) => void
   setModelProvider: (provider: string) => void
+  setModelName: (name: string) => void
   setSelectedEmbedding: (id: number | null) => void
   setSelectedStepIndex: (index: number | null) => void
   setLODConfig: (config: LODConfig) => void
   setCameraDistance: (distance: number) => void
   
-  startGeneration: (prompt: string) => void
+  startGeneration: (prompt: string, modelName?: string) => void
   addTrajectoryStep: (step: TrajectoryStep) => void
   clearTrajectory: () => void
   setGenerating: (isGenerating: boolean) => void
@@ -73,6 +76,7 @@ interface AppState {
   setTextOpacity: (textOpacity: number) => void
   setLabelFadeDistance: (labelFadeDistance: number) => void
   setLodDistances: (lodDistances: [number, number, number, number]) => void
+  setNodeOverlapSpread: (nodeOverlapSpread: number) => void
   
   // Scene parameters actions
   setSceneParams: (params: Partial<SceneParams>) => void
@@ -106,10 +110,30 @@ interface AppState {
   toggleSelectedAltTokenPair: (pair: { stepIndex: number; tokenId: number }) => void
 }
 
+export const DEFAULT_VIS_PARAMS = {
+  nodeSize: 0.03,
+  linkThickness: 2,
+  textOpacity: 1.0,
+  labelFadeDistance: 30,
+  lodDistances: [0, 10, 25, 50] as [number, number, number, number],
+  nodeOverlapSpread: 0.1,
+}
+
+export const DEFAULT_SCENE_PARAMS = {
+  autoRotate: false,
+  autoRotateSpeed: 1.0,
+  showAxes: false,
+  showGrid: false,
+  backgroundColor: '#1a1a1a',
+  ambientIntensity: 0.5,
+  fov: 50,
+}
+
 export const useStore = create<AppState>((set) => ({
   embeddings: [],
   clusters: [],
-  modelProvider: 'huggingface',
+  modelProvider: 'sentence-transformers',
+  modelName: '',
   selectedEmbedding: null,
   selectedStepIndex: null,
   lodConfig: null,
@@ -123,22 +147,8 @@ export const useStore = create<AppState>((set) => ({
   vocabularyPositions: null,
   vocabularyLoading: false,
   vocabularyError: null,
-  visualizationParams: {
-    nodeSize: 0.03,
-    linkThickness: 2,
-    textOpacity: 1.0,
-    labelFadeDistance: 30,
-    lodDistances: [0, 10, 25, 50],
-  },
-  sceneParams: {
-    autoRotate: false,
-    autoRotateSpeed: 1.0,
-    showAxes: true,
-    showGrid: true,
-    backgroundColor: '#1a1a1a',
-    ambientIntensity: 0.5,
-    fov: 50,
-  },
+  visualizationParams: { ...DEFAULT_VIS_PARAMS },
+  sceneParams: { ...DEFAULT_SCENE_PARAMS },
   loadingStatus: {
     stage: 'idle',
     message: 'Initializing...',
@@ -173,6 +183,8 @@ export const useStore = create<AppState>((set) => ({
   
   setModelProvider: (modelProvider) => set({ modelProvider }),
   
+  setModelName: (modelName) => set({ modelName }),
+  
   setSelectedEmbedding: (selectedEmbedding) => set({ selectedEmbedding }),
   
   setSelectedStepIndex: (selectedStepIndex) => set({ selectedStepIndex }),
@@ -181,8 +193,8 @@ export const useStore = create<AppState>((set) => ({
   
   setCameraDistance: (cameraDistance) => set({ cameraDistance }),
   
-  startGeneration: (prompt) => set({
-    trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt },
+  startGeneration: (prompt, modelName) => set({
+    trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt, modelName },
     selectedStepIndices: [],
     selectedAltTokenPairs: [],
     hoveredStepIndex: null,
@@ -232,6 +244,9 @@ export const useStore = create<AppState>((set) => ({
   })),
   setLodDistances: (lodDistances) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, lodDistances }
+  })),
+  setNodeOverlapSpread: (nodeOverlapSpread) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, nodeOverlapSpread }
   })),
   
   // Scene parameters actions

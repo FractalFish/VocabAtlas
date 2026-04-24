@@ -270,7 +270,7 @@ export function ChunkedLODPointCloud({
   colors,
   count,
   chunkSize = 500,
-  lodDistances = [0, 15, 30, 60],  // 4 boundaries for 4 LOD levels
+  lodDistances = [0, 10, 25, 50],  // 4 boundaries for 4 LOD levels
   clusterThreshold = 80,
   clusterData,
   onPointClick,

@@ -1,0 +1,62 @@
+@import './TrajectorySidebar.css';
+
+.embedding-card {
+  background-color: #242424;
+  border-radius: 6px;
+  padding: 0.75rem;
+  border: 1px solid #444;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+}
+
+.embedding-text {
+  font-size: 0.95rem;
+  color: #fff;
+  word-break: break-word;
+  margin-bottom: 0.25rem;
+}
+
+.embedding-model-name {
+  font-family: monospace;
+  font-size: 0.78rem;
+  color: #aaa;
+  word-break: break-all;
+}
+
+.embedding-unpositioned span:last-child {
+  color: #666;
+  font-style: italic;
+  font-size: 0.78rem;
+}
+
+.embedding-neighbors {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.neighbor-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.neighbor-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+
+.neighbor-dist {
+  font-size: 0.7rem;
+  color: #555;
+  flex-shrink: 0;
+  margin-left: auto;
+  font-family: monospace;
+}

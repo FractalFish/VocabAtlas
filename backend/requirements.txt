@@ -1,6 +1,9 @@
 fastapi==0.135.3
 uvicorn[standard]==0.43.0
 
+# HuggingFace ecosystem - required for dynamic model listing
+huggingface_hub>=0.20.0
+
 # Lightweight embedding provider - sentence-transformers (~100MB total)
 # Much lighter than full torch+transformers (~2.5GB)
 sentence-transformers>=5.3.0

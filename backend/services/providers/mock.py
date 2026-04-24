@@ -6,7 +6,7 @@ Thread-safe: Uses random.Random instances instead of global random state.
 """
 import random
 from typing import List, Dict, Optional, Callable
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo
 
 
 class MockProvider(ModelProvider):
@@ -15,7 +15,14 @@ class MockProvider(ModelProvider):
     Thread-safe: Each method uses its own Random instance seeded deterministically.
     """
 
-    DEFAULT_MODEL = ""  # No model needed
+    PROVIDER_LABEL = "Mock (Testing)"
+
+    @classmethod
+    def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
+        """Mock provider has one option - generate random embeddings."""
+        return [
+            ModelInfo(value="mock", label="Mock", description="Random embeddings for testing"),
+        ]
 
     def __init__(
         self,

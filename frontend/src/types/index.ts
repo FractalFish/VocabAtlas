@@ -1,9 +1,11 @@
 export interface Embedding {
   id: number
-  position: [number, number, number]
+  position: [number, number, number] | null
   label: string
   text: string
   vector: number[]
+  model?: string
+  provider?: string
 }
 
 export interface ClusterResult {
@@ -25,6 +27,7 @@ export interface EmbeddingResponse {
   model: string
   provider: string
   dimensions: number
+  position3d?: [number, number, number] | null
 }
 
 export interface LODLevel {
@@ -63,6 +66,7 @@ export interface TrajectoryState {
   isGenerating: boolean
   currentStep: number
   prompt: string
+  modelName?: string
 }
 
 // Vocabulary UMAP types (ADR-008)

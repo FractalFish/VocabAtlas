@@ -4,7 +4,7 @@ Lightweight embedding provider using sentence-transformers library.
 Designed specifically for generating text embeddings efficiently.
 """
 from typing import List, Optional, Callable
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, get_default_device
 
 
 def _import_sentence_transformers():
@@ -21,22 +21,63 @@ def _import_sentence_transformers():
 class SentenceTransformerProvider(ModelProvider):
     """Model provider using Sentence Transformers for efficient embeddings."""
 
-    DEFAULT_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+    PROVIDER_LABEL = "Sentence Transformers"
+
+    @classmethod
+    def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
+        """Return list of available models - dynamically fetched from HuggingFace Hub.
+        
+        Args:
+            offset: Number of models to skip (for pagination)
+            limit: Maximum number of models to return
+            search: Optional search query to filter models
+        """
+        from huggingface_hub import HfApi
+        api = HfApi()
+        
+        # Fetch more than limit to handle client-side filtering
+        fetch_limit = max(limit * 3, 50)
+        
+        # Build search query - always search sentence-transformers
+        search_query = "sentence-transformers"
+        if search:
+            search_query = f"sentence-transformers {search}"
+        
+        # Get sentence-transformers models
+        models = api.list_models(
+            search=search_query,
+            sort="downloads",
+            limit=fetch_limit,
+        )
+        
+        # Apply offset and limit after fetching
+        filtered = []
+        for model in models:
+            parts = []
+            if model.downloads:
+                dl = f"{model.downloads // 1000}k" if model.downloads >= 1000 else str(model.downloads)
+                parts.append(f"↓{dl}")
+            if model.likes:
+                parts.append(f"♥{model.likes}")
+            description = " • ".join(parts) if parts else model.id.replace("sentence-transformers/", "")
+            filtered.append(ModelInfo(
+                value=model.id,
+                label=model.id.replace("sentence-transformers/", ""),
+                description=description,
+            ))
+
+        return filtered[offset:offset + limit]
 
     def __init__(
         self,
-        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
-        device: str = "cpu",
+        model_name: str = None,
+        model_path: str = None,  # alias accepted from registry
+        device: str = None,
     ):
-        """Initialize Sentence Transformer provider.
-        
-        Args:
-            model_name: Model identifier (e.g., 'sentence-transformers/all-MiniLM-L6-v2', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
-            device: Device to run on ('cuda' or 'cpu')
-        """
+        """Initialize Sentence Transformer provider."""
         super().__init__()
-        self._model_id = model_name
-        self.device = device
+        self._model_id = model_name or model_path  # accept either kwarg
+        self.device = device or get_default_device()
         self._model = None
 
     def load_model(self, model_path: str = None, **kwargs) -> None:

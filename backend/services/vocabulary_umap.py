@@ -12,6 +12,7 @@ import logging
 import hashlib
 import os
 import threading
+import gc
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
@@ -60,7 +61,7 @@ class VocabularyUMAPService:
         cache_dir: Optional[Path] = None,
     ):
         """Initialize the vocabulary UMAP service.
-        
+
         Args:
             n_components: Target dimensions (3 for 3D visualization)
             n_neighbors: UMAP n_neighbors parameter
@@ -142,9 +143,9 @@ class VocabularyUMAPService:
             model_name, vocab_size, model_hash
         )
         
-        # Convert to arrays
+        # Convert to arrays with explicit float32 to save memory
         token_texts = list(vocab_embeddings.keys())
-        embeddings = np.array([vocab_embeddings[t] for t in token_texts])
+        embeddings = np.array([vocab_embeddings[t] for t in token_texts], dtype=np.float32)
         
         # We need token IDs - for now, use index as pseudo-ID
         # In practice, the provider should give us token_id -> embedding mapping
@@ -153,6 +154,10 @@ class VocabularyUMAPService:
         # Normalize embeddings
         self._scaler = StandardScaler()
         scaled_embeddings = self._scaler.fit_transform(embeddings)
+        
+        # Free original embeddings array immediately to save memory
+        del embeddings
+        gc.collect()
         
         # Fit UMAP with memory-optimized settings for large vocabularies
         actual_neighbors = min(self.n_neighbors, vocab_size - 1)
@@ -166,8 +171,12 @@ class VocabularyUMAPService:
             low_memory=True,  # Use slower but memory-efficient algorithm
             n_jobs=1,  # Single-threaded to prevent parallel memory explosion
         )
-        
+
         positions_3d = self._reducer.fit_transform(scaled_embeddings)
+        
+        # Free scaled embeddings
+        del scaled_embeddings
+        gc.collect()
         
         logger.info("Vocabulary UMAP fitting complete. Saving to cache...")
         

@@ -1,25 +1,6 @@
 import { useEffect, useCallback, useRef, useState, memo } from 'react'
-import { useStore } from '../hooks/useStore'
+import { useStore, DEFAULT_VIS_PARAMS, DEFAULT_SCENE_PARAMS } from '../hooks/useStore'
 import './VisualizationControls.css'
-
-// Default values for reset
-const DEFAULT_VIS_PARAMS = {
-  nodeSize: 0.03,
-  linkThickness: 2,
-  textOpacity: 1.0,
-  labelFadeDistance: 30,
-  lodDistances: [0, 10, 25, 50] as [number, number, number, number],
-}
-
-const DEFAULT_SCENE_PARAMS = {
-  autoRotate: false,
-  autoRotateSpeed: 1.0,
-  showAxes: true,
-  showGrid: true,
-  backgroundColor: '#1a1a1a',
-  ambientIntensity: 0.5,
-  fov: 50,
-}
 
 // Preset configurations
 const PRESETS = {
@@ -147,14 +128,15 @@ function ToggleControl({ label, checked, onChange }: ToggleControlProps) {
 
 function VisualizationControls() {
   const [panelOpen, setPanelOpen] = useState(false)
-  const { 
-    visualizationParams, 
+  const {
+    visualizationParams,
     sceneParams,
-    setNodeSize, 
-    setLinkThickness, 
-    setTextOpacity, 
-    setLabelFadeDistance, 
+    setNodeSize,
+    setLinkThickness,
+    setTextOpacity,
+    setLabelFadeDistance,
     setVisualizationParams,
+    setNodeOverlapSpread,
     setAutoRotate,
     setAutoRotateSpeed,
     setShowAxes,
@@ -329,6 +311,15 @@ function VisualizationControls() {
           step={0.5}
           onChange={setLinkThickness}
           formatValue={(v) => v.toFixed(1)}
+        />
+        <SliderControl
+          label="Node Overlap Spread"
+          value={visualizationParams.nodeOverlapSpread}
+          min={0}
+          max={0.5}
+          step={0.01}
+          onChange={setNodeOverlapSpread}
+          formatValue={(v) => v.toFixed(2)}
         />
       </section>
 

@@ -4,18 +4,24 @@ import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
 import TrajectorySidebar from './components/TrajectorySidebar'
+import EmbeddingSidebar from './components/EmbeddingSidebar'
 import { useStore } from './hooks/useStore'
 import { api, streamGenerate } from './services/api'
 import './App.css'
 
+const TRAJECTORY_MAX_TOKENS = 30
+
 function App() {
   const {
     addEmbedding,
+    clearEmbeddings,
     embeddings,
     setEmbeddings,
     setClusters,
     modelProvider,
     setModelProvider,
+    modelName,
+    setModelName,
     trajectory,
     startGeneration,
     addTrajectoryStep,
@@ -26,10 +32,45 @@ function App() {
     setVocabularyError,
     loadingStatus,
     setLoadingStatus,
+    selectedEmbedding,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+
+  // Handle Load Vocabulary button click
+  const handleLoadVocabulary = async () => {
+    if (!modelName) {
+      toast.error('Please select a model first')
+      return
+    }
+    
+    setVocabularyLoading(true)
+    setVocabularyError(null)
+    try {
+      const positions = await api.getVocabularyPositions(modelProvider, false, modelName)
+      setVocabularyPositions(positions)
+
+      // Warn if a trajectory from a different model is already in the scene
+      if (trajectory.steps.length > 0 && trajectory.modelName && trajectory.modelName !== positions.modelName) {
+        toast(
+          `Vocabulary is for ${positions.modelName}, but the current trajectory was generated with ${trajectory.modelName}. Trajectory positions are no longer aligned.`,
+          { duration: 8000, id: 'vocab-mismatch' }
+        )
+      }
+
+      toast.success(
+        `Loaded ${positions.vocabSize.toLocaleString()} vocabulary tokens${positions.isCached ? ' (cached)' : ''}`,
+        { id: 'vocabulary' }
+      )
+    } catch (error) {
+      console.error('Failed to load vocabulary positions:', error)
+      setVocabularyError(error instanceof Error ? error.message : 'Failed to load vocabulary')
+      toast.error('Failed to load vocabulary', { id: 'vocabulary' })
+    } finally {
+      setVocabularyLoading(false)
+    }
+  }
 
   // SSE for real-time status updates (replaces polling)
   useEffect(() => {
@@ -69,47 +110,29 @@ function App() {
     return () => { mounted = false }
   }, [])
 
-  // Load vocabulary positions on startup (triggers model load if needed)
-  useEffect(() => {
-    // Only require health check to pass, not model_loaded
-    // The vocabulary endpoint will load the model if needed
-    if (!health) return
-    
-    const loadVocabularyOnStartup = async () => {
-      setVocabularyLoading(true)
-      setVocabularyError(null)
-      try {
-        const positions = await api.getVocabularyPositions(modelProvider)
-        setVocabularyPositions(positions)
-        toast.success(
-          `Loaded ${positions.vocabSize.toLocaleString()} vocabulary tokens${positions.isCached ? ' (cached)' : ''}`,
-          { id: 'vocabulary' }
-        )
-      } catch (error) {
-        console.error('Failed to load vocabulary positions:', error)
-        setVocabularyError(error instanceof Error ? error.message : 'Failed to load vocabulary')
-        // Don't show error toast - vocabulary is optional background feature
-      } finally {
-        setVocabularyLoading(false)
-      }
-    }
-    
-    loadVocabularyOnStartup()
-  }, [health, modelProvider, setVocabularyPositions, setVocabularyLoading, setVocabularyError])
+  // NOTE: Vocabulary is now loaded on-demand via "Load Vocabulary" button
+  // This prevents auto-loading models at startup which was causing OOM errors
+  // Users must explicitly select a provider and click "Load Vocabulary" to begin
 
   const handleGenerate = async (prompt: string) => {
     setLoading(true)
     toast.loading('Generating embedding...', { id: 'generate' })
     try {
       const response = await api.embed(prompt, modelProvider)
+      const positioned = response.position3d != null
       addEmbedding({
         id: Date.now(),
-        position: [0, 0, 0],
+        position: response.position3d ?? null,
         label: prompt.substring(0, 30),
         text: prompt,
-        vector: response.embedding
+        vector: response.embedding,
+        model: response.model,
+        provider: response.provider,
       })
-      toast.success('Embedding generated!', { id: 'generate' })
+      toast.success(
+        positioned ? 'Embedding generated!' : 'Embedding generated (no position — load vocabulary to place it in space)',
+        { id: 'generate' }
+      )
     } catch (error) {
       console.error('Failed to generate embedding:', error)
       toast.error('Failed to generate embedding', { id: 'generate' })
@@ -126,10 +149,12 @@ function App() {
       response.forEach((res, idx) => {
         addEmbedding({
           id: Date.now() + idx,
-          position: [0, 0, 0],
+          position: res.position3d ?? null,
           label: prompts[idx].substring(0, 30),
           text: prompts[idx],
-          vector: res.embedding
+          vector: res.embedding,
+          model: res.model,
+          provider: res.provider,
         })
       })
       toast.success(`Generated ${response.length} embeddings!`, { id: 'batch' })
@@ -147,11 +172,11 @@ function App() {
       abortControllerRef.current.abort()
     }
     
-    startGeneration(prompt)
+    startGeneration(prompt, modelName)
     toast.loading('Generating trajectory...', { id: 'trajectory' })
     
     abortControllerRef.current = streamGenerate(
-      { prompt, model_provider: modelProvider, max_tokens: 30, top_k: 10 },
+      { prompt, model_provider: modelProvider, max_tokens: TRAJECTORY_MAX_TOKENS, top_k: 10 },
       (step) => {
         addTrajectoryStep(step)
       },
@@ -283,11 +308,16 @@ function App() {
               onGenerateTrajectory={handleGenerateTrajectory}
               onCluster={handleCluster}
               onReduce={handleReduceDimensions}
+              onClearEmbeddings={clearEmbeddings}
+              onLoadVocabulary={handleLoadVocabulary}
               embeddingCount={embeddings.length}
               loading={loading}
               isGeneratingTrajectory={trajectory.isGenerating}
+              vocabularyLoading={vocabularyLoading}
               provider={modelProvider}
+              modelName={modelName}
               onProviderChange={setModelProvider}
+              onModelChange={setModelName}
             />
           </div>
         </aside>
@@ -297,9 +327,8 @@ function App() {
           <VisualizationControls />
         </div>
         
-        {trajectory.steps.length > 0 || trajectory.isGenerating ? (
-          <TrajectorySidebar />
-        ) : null}
+        {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
+        {selectedEmbedding !== null && <EmbeddingSidebar />}
       </main>
     </div>
   )

@@ -30,21 +30,16 @@ def test_model_registry_create_returns_expected_provider_type(provider_type, kwa
     assert isinstance(provider, expected_type)
 
 
-def test_model_registry_list_providers_contains_all_registered_aliases():
-    """Test that list_providers exposes all currently registered provider keys."""
+def test_model_registry_list_providers_contains_canonical_provider_names():
+    """Test that list_providers exposes canonical provider keys only."""
     providers = ModelRegistry.list_providers()
 
     assert isinstance(providers, list)
     assert set(providers) == {
         "llama-cpp",
-        "llama",
         "huggingface",
-        "transformers",
         "sentence-transformers",
-        "sentence",
-        "st",
         "mock",
-        "fake",
     }
 
 

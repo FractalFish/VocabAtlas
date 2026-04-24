@@ -49,21 +49,6 @@ function normalizeEntropy(entropy: number, tokenCount: number): number {
   return maxEntropy > 0 ? entropy / maxEntropy : 0
 }
 
-// Cosine similarity between two vectors
-function cosineSimilarity(a: number[], b: number[]): number {
-  if (a.length !== b.length || a.length === 0) return 0
-  let dot = 0
-  let normA = 0
-  let normB = 0
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i]
-    normA += a[i] * a[i]
-    normB += b[i] * b[i]
-  }
-  if (normA === 0 || normB === 0) return 0
-  return dot / (Math.sqrt(normA) * Math.sqrt(normB))
-}
-
 // Filter tokens by probability mass (top-p)
 function filterTokensByProbabilityMass(
   tokens: TokenInfo[],
@@ -127,214 +112,35 @@ function buildVocabPositionMap(
   return map
 }
 
-// Edge tooltip component showing relationship data
-function EdgeTooltip({
-  stepFrom,
-  stepTo,
-  onClose,
-}: {
-  stepFrom: TrajectoryStep
-  stepTo: TrajectoryStep
-  onClose: () => void
-}) {
-  const { embeddings, clusters } = useStore()
-  
-  // Compute similarity score between token embeddings
-  const similarity = useMemo(() => {
-    if (!stepFrom.embedding || !stepTo.embedding) return null
-    return cosineSimilarity(stepFrom.embedding, stepTo.embedding)
-  }, [stepFrom.embedding, stepTo.embedding])
-  
-  // Compute logit difference between selected token and best alternative
-  const logitDifference = useMemo(() => {
-    if (stepFrom.topKTokens.length < 2) return null
-    const sorted = [...stepFrom.topKTokens].sort((a, b) => b.logit - a.logit)
-    // Assuming the selected token is the first in topKTokens? Actually topKTokens includes the selected token.
-    // Find selected token index
-    const selectedIdx = sorted.findIndex(t => t.id === stepFrom.token.id)
-    if (selectedIdx === -1) return null
-    const selectedLogit = sorted[selectedIdx].logit
-    // Best alternative is the next highest logit (could be the same if selected is top)
-    const bestAlternative = selectedIdx === 0 ? sorted[1] : sorted[0]
-    if (!bestAlternative) return null
-    return Math.abs(selectedLogit - bestAlternative.logit)
-  }, [stepFrom.topKTokens, stepFrom.token.id])
-  
-  // Find cluster IDs for tokens (if embeddings exist in store)
-  const clusterIds = useMemo(() => {
-    if (!embeddings.length || !clusters.length) return { from: null, to: null }
-    
-    // Find nearest embedding in store for each token embedding
-    const findCluster = (tokenEmbedding: number[] | null): number | null => {
-      if (!tokenEmbedding) return null
-      let minDist = Infinity
-      let nearestIdx = -1
-      for (let i = 0; i < embeddings.length; i++) {
-        const emb = embeddings[i].vector
-        if (emb.length !== tokenEmbedding.length) continue
-        let dist = 0
-        for (let j = 0; j < emb.length; j++) {
-          dist += (emb[j] - tokenEmbedding[j]) ** 2
-        }
-        if (dist < minDist) {
-          minDist = dist
-          nearestIdx = i
-        }
-      }
-      if (nearestIdx >= 0 && nearestIdx < clusters.length) {
-        return clusters[nearestIdx]
-      }
-      return null
-    }
-    
-    return {
-      from: findCluster(stepFrom.embedding),
-      to: findCluster(stepTo.embedding),
-    }
-  }, [embeddings, clusters, stepFrom.embedding, stepTo.embedding])
-  
-  return (
-    <div
-      style={{
-        background: 'rgba(30, 30, 40, 0.95)',
-        border: '1px solid rgba(0, 200, 255, 0.5)',
-        borderRadius: '8px',
-        padding: '8px 12px',
-        minWidth: '180px',
-        maxWidth: '250px',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-      }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: '8px',
-        borderBottom: '1px solid rgba(255,255,255,0.1)',
-        paddingBottom: '6px',
-      }}>
-        <span style={{ color: '#00c8ff', fontWeight: 'bold', fontSize: '12px' }}>
-          Edge: {stepFrom.token.text || '␣'} → {stepTo.token.text || '␣'}
-        </span>
-        <button
-          onClick={onClose}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: '#888',
-            cursor: 'pointer',
-            fontSize: '14px',
-            padding: '0 4px',
-          }}
-        >
-          ×
-        </button>
-      </div>
-      
-      <div style={{ fontSize: '10px', color: '#aaa', marginBottom: '6px' }}>
-        Relationship metadata:
-      </div>
-      
-      {/* Similarity score */}
-      <div style={{ marginBottom: '4px' }}>
-        <span style={{ color: '#888' }}>Similarity: </span>
-        <span style={{ color: similarity !== null ? '#00ff00' : '#666' }}>
-          {similarity !== null ? (similarity * 100).toFixed(1) + '%' : 'N/A'}
-        </span>
-      </div>
-      
-      {/* Logit difference */}
-      <div style={{ marginBottom: '4px' }}>
-        <span style={{ color: '#888' }}>Logit gap: </span>
-        <span style={{ color: logitDifference !== null ? '#ff9500' : '#666' }}>
-          {logitDifference !== null ? logitDifference.toFixed(3) : 'N/A'}
-        </span>
-      </div>
-      
-      {/* Cluster IDs */}
-      <div style={{ marginBottom: '4px' }}>
-        <span style={{ color: '#888' }}>Cluster (from): </span>
-        <span style={{ color: clusterIds.from !== null ? '#ff00ff' : '#666' }}>
-          {clusterIds.from !== null ? clusterIds.from : 'N/A'}
-        </span>
-      </div>
-      <div style={{ marginBottom: '4px' }}>
-        <span style={{ color: '#888' }}>Cluster (to): </span>
-        <span style={{ color: clusterIds.to !== null ? '#ff00ff' : '#666' }}>
-          {clusterIds.to !== null ? clusterIds.to : 'N/A'}
-        </span>
-      </div>
-    </div>
-  )
-}
+// Spread trajectory nodes that are too close together to prevent interaction bleed.
+// Nodes within `threshold` world units get arranged in concentric rings.
+function separateClosePositions(
+  rawPositions: [number, number, number][],
+  threshold: number,
+): [number, number, number][] {
+  if (threshold <= 0) return rawPositions
+  const result = rawPositions.map(([x, y, z]) => [x, y, z] as [number, number, number])
+  const slotsPerRing = 8
+  const thresholdSq = threshold * threshold
 
-// Interactive edge component for showing metadata tooltip
-function EdgeInteraction({
-  stepFrom,
-  stepTo,
-  positionFrom,
-  positionTo,
-}: {
-  stepFrom: TrajectoryStep
-  stepTo: TrajectoryStep
-  positionFrom: [number, number, number]
-  positionTo: [number, number, number]
-}) {
-  const [showTooltip, setShowTooltip] = useState(false)
-  const [isHovered, setIsHovered] = useState(false)
-  
-  // Compute midpoint
-  const midpoint: [number, number, number] = [
-    (positionFrom[0] + positionTo[0]) / 2,
-    (positionFrom[1] + positionTo[1]) / 2,
-    (positionFrom[2] + positionTo[2]) / 2,
-  ]
-  
-  // Sphere size (small)
-  const sphereSize = 0.03
-  
-  return (
-    <group position={midpoint}>
-      {/* Invisible sphere for interaction */}
-      <mesh
-        onPointerOver={() => setIsHovered(true)}
-        onPointerOut={() => setIsHovered(false)}
-        onClick={() => setShowTooltip(!showTooltip)}
-      >
-        <sphereGeometry args={[sphereSize, 8, 8]} />
-        <meshBasicMaterial
-          transparent
-          opacity={isHovered ? 0.3 : 0.0} // invisible unless hovered
-          depthWrite={false}
-        />
-      </mesh>
-      
-      {/* Visual indicator when hovered */}
-      {isHovered && (
-        <mesh>
-          <sphereGeometry args={[sphereSize * 1.5, 8, 8]} />
-          <meshBasicMaterial
-            color="#00c8ff"
-            transparent
-            opacity={0.5}
-            depthWrite={false}
-          />
-        </mesh>
-      )}
-      
-      {/* Tooltip on click */}
-      {showTooltip && (
-        <Html center position={[0, sphereSize + 0.1, 0]}>
-          <EdgeTooltip
-            stepFrom={stepFrom}
-            stepTo={stepTo}
-            onClose={() => setShowTooltip(false)}
-          />
-        </Html>
-      )}
-    </group>
-  )
+  for (let i = 1; i < result.length; i++) {
+    let conflicts = 0
+    for (let j = 0; j < i; j++) {
+      const dx = result[j][0] - result[i][0]
+      const dy = result[j][1] - result[i][1]
+      const dz = result[j][2] - result[i][2]
+      if (dx * dx + dy * dy + dz * dz < thresholdSq) conflicts++
+    }
+    if (conflicts > 0) {
+      const ring = Math.floor(conflicts / slotsPerRing) + 1
+      const slot = conflicts % slotsPerRing
+      const angle = (slot / slotsPerRing) * Math.PI * 2
+      const radius = ring * threshold * 1.2
+      result[i][0] += Math.cos(angle) * radius
+      result[i][2] += Math.sin(angle) * radius
+    }
+  }
+  return result
 }
 
 // Individual node component with hover/click handling
@@ -366,12 +172,11 @@ function TrajectoryNode({
 
   const isHovered = isLocalHovered || isExternallyHovered
 
-  // Compute color — hover and multi-select both use yellow; current step is green
+  // Color stays semantic — size increase indicates hover/select, not color change
   const nodeColor = useMemo(() => {
     if (isCurrentStep) return new THREE.Color('#00ff00')
-    if (isHovered || isMultiSelected) return new THREE.Color('#ffcc00')
     return probabilityToColor(step.token.probability)
-  }, [step.token.probability, isCurrentStep, isHovered, isMultiSelected])
+  }, [step.token.probability, isCurrentStep])
 
   const nodeSize = useMemo(() => {
     const maxSize = baseNodeSize * 2.5
@@ -387,9 +192,10 @@ function TrajectoryNode({
     <group position={position}>
       {/* Node sphere — size and color based on probability */}
       <mesh
-        onPointerOver={() => { setIsLocalHovered(true); setHoveredStepIndex(step.step) }}
+        onPointerOver={(e) => { e.stopPropagation(); setIsLocalHovered(true); setHoveredStepIndex(step.step) }}
         onPointerOut={() => { setIsLocalHovered(false); setHoveredStepIndex(null) }}
         onClick={(e) => {
+          e.stopPropagation()
           if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) {
             toggleSelectedStepIndex(step.step)
           } else {
@@ -410,7 +216,7 @@ function TrajectoryNode({
       {isMultiSelected && !isHovered && (
         <mesh>
           <torusGeometry args={[nodeSize * 1.6, nodeSize * 0.2, 8, 24]} />
-          <meshBasicMaterial color="#ffcc00" transparent opacity={0.8} />
+          <meshBasicMaterial color="#ffffff" transparent opacity={0.6} />
         </mesh>
       )}
 
@@ -444,53 +250,6 @@ function TrajectoryNode({
   )
 }
 
-// Probability color legend component
-function ProbabilityLegend() {
-  return (
-    <Html
-      position={[0, 0, 0]}
-      center={false}
-      style={{
-        position: 'fixed',
-        bottom: '20px',
-        left: '20px',
-        pointerEvents: 'none',
-      }}
-    >
-      <div style={{
-        background: 'rgba(30, 30, 40, 0.9)',
-        border: '1px solid rgba(255, 255, 255, 0.2)',
-        borderRadius: '6px',
-        padding: '8px 12px',
-        fontSize: '10px',
-        color: '#ccc',
-      }}>
-        <div style={{ marginBottom: '4px', fontWeight: 'bold' }}>Token Probability</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span>Low</span>
-          <div style={{
-            width: '80px',
-            height: '12px',
-            background: 'linear-gradient(90deg, #ff0000, #ffff00, #00ff00)',
-            borderRadius: '2px',
-          }} />
-          <span>High</span>
-        </div>
-        <div style={{ 
-          marginTop: '4px', 
-          fontSize: '9px', 
-          color: '#888',
-          display: 'flex',
-          justifyContent: 'space-between',
-        }}>
-          <span>Small node</span>
-          <span>Large node</span>
-        </div>
-      </div>
-    </Html>
-  )
-}
-
 // Branch visualization component for dynamic branches based on probability mass
 // Uses REAL vocabulary UMAP positions when available for scientifically accurate visualization
 function BranchVisualization({
@@ -510,6 +269,10 @@ function BranchVisualization({
   const { vocabularyPositions } = useStore()
   const hoveredAltToken = useStore((s) => s.hoveredAltToken)
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
+  const setHoveredAltToken = useStore((s) => s.setHoveredAltToken)
+  const setSelectedAltTokenPairs = useStore((s) => s.setSelectedAltTokenPairs)
+  const toggleSelectedAltTokenPair = useStore((s) => s.toggleSelectedAltTokenPair)
+  const textOpacity = useStore((s) => s.visualizationParams.textOpacity)
   const vocabularyTokens = vocabularyPositions?.tokens
 
   // Build O(1) position map once per vocabulary load — avoids O(N) find() per branch token
@@ -638,8 +401,6 @@ function BranchVisualization({
         const isAltHovered = hoveredAltToken?.stepIndex === stepIndex && hoveredAltToken?.tokenId === token.id
         const isAltSelected = selectedAltTokenPairs.some(p => p.stepIndex === stepIndex && p.tokenId === token.id)
         const isActive = isAltHovered || isAltSelected
-        const activeColor = isActive ? '#ffcc00' : null
-        const highlightColor = activeColor ? new THREE.Color(activeColor) : branchColor
         const nodeRadius = isRealPosition
           ? (isActive ? 0.04 : 0.025)
           : (isActive ? 0.035 : 0.02)
@@ -649,20 +410,32 @@ function BranchVisualization({
             {/* Branch line */}
             <Line
               points={linePoints}
-              color={activeColor ?? branchColor}
+              color={branchColor}
               lineWidth={isRealPosition ? (isActive ? 2.5 : 1.5) : (isActive ? 2 : 1)}
               dashed={lineStyle}
               opacity={isActive ? 1 : (isRealPosition ? 0.7 : 0.4)}
             />
 
             {/* Branch node */}
-            <mesh position={position}>
+            <mesh
+              position={position}
+              onPointerOver={(e) => { e.stopPropagation(); setHoveredAltToken({ stepIndex, tokenId: token.id }) }}
+              onPointerOut={() => setHoveredAltToken(null)}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) {
+                  toggleSelectedAltTokenPair({ stepIndex, tokenId: token.id })
+                } else {
+                  setSelectedAltTokenPairs([{ stepIndex, tokenId: token.id }])
+                }
+              }}
+            >
               <sphereGeometry args={[nodeRadius, 8, 8]} />
               <meshStandardMaterial
-                color={highlightColor}
+                color={branchColor}
                 transparent
                 opacity={isActive ? 1 : nodeOpacity}
-                emissive={highlightColor}
+                emissive={branchColor}
                 emissiveIntensity={isAltHovered ? 0.8 : isAltSelected ? 0.5 : glowIntensity * 0.5}
               />
             </mesh>
@@ -671,11 +444,32 @@ function BranchVisualization({
             {isAltSelected && !isAltHovered && (
               <mesh position={position}>
                 <torusGeometry args={[nodeRadius * 1.7, nodeRadius * 0.25, 8, 24]} />
-                <meshBasicMaterial color="#ffcc00" transparent opacity={0.8} />
+                <meshBasicMaterial color="#ffffff" transparent opacity={0.6} />
               </mesh>
             )}
 
-            {/* Branch labels intentionally omitted — detail shown in right sidebar */}
+            {/* Label on hover or selection — matches main token label style */}
+            {isActive && (
+              <Html
+                center
+                style={{ pointerEvents: 'none' }}
+                position={[position[0], position[1] + nodeRadius + 0.06, position[2]]}
+              >
+                <div style={{
+                  background: `rgba(${Math.round(branchColor.r * 255)}, ${Math.round(branchColor.g * 255)}, ${Math.round(branchColor.b * 255)}, 0.85)`,
+                  padding: '2px 6px',
+                  borderRadius: '3px',
+                  color: '#000',
+                  fontSize: '10px',
+                  fontFamily: 'monospace',
+                  whiteSpace: 'nowrap',
+                  userSelect: 'none',
+                  opacity: textOpacity,
+                }}>
+                  {token.text || '␣'} <span style={{ opacity: 0.7 }}>({(token.probability * 100).toFixed(1)}%)</span>
+                </div>
+              </Html>
+            )}
           </group>
         )
       })}
@@ -689,28 +483,23 @@ export function TrajectoryPath() {
   const selectedStepIndices = useStore((s) => s.selectedStepIndices)
   const hoveredStepIndex = useStore((s) => s.hoveredStepIndex)
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
-  
-  // Generate 3D positions from embeddings using simple projection
-  // (In production, these would come from UMAP via backend)
+  const nodeOverlapSpread = useStore((s) => s.visualizationParams.nodeOverlapSpread)
+
   const positions = useMemo(() => {
-    return steps.map((step, idx) => {
-      if (step.position3d && 
-          Array.isArray(step.position3d) && 
+    const raw = steps.map((step, idx) => {
+      if (step.position3d &&
+          Array.isArray(step.position3d) &&
           step.position3d.length === 3 &&
           step.position3d.every(v => typeof v === 'number' && !isNaN(v))) {
-        return step.position3d
+        return step.position3d as [number, number, number]
       }
-      // Fallback: simple spiral path for visualization
       const t = idx / Math.max(steps.length - 1, 1)
       const angle = t * Math.PI * 4
       const radius = 1 + t * 2
-      return [
-        Math.cos(angle) * radius,
-        t * 3 - 1.5,
-        Math.sin(angle) * radius
-      ] as [number, number, number]
+      return [Math.cos(angle) * radius, t * 3 - 1.5, Math.sin(angle) * radius] as [number, number, number]
     })
-  }, [steps])
+    return separateClosePositions(raw, nodeOverlapSpread)
+  }, [steps, nodeOverlapSpread])
   
   const linePoints = useMemo(() => positions.map(p => new THREE.Vector3(...p)), [positions])
 
@@ -768,7 +557,7 @@ export function TrajectoryPath() {
           <Line
             key={`hl-edge-${edgeIdx}`}
             points={[linePoints[edgeIdx], linePoints[edgeIdx + 1]]}
-            color="#ffcc00"
+            color="#ff9500"
             lineWidth={visualizationParams.linkThickness * 2.5}
             dashed={false}
             transparent
@@ -788,17 +577,6 @@ export function TrajectoryPath() {
           onSelectStep={setSelectedStepIndex}
           baseNodeSize={visualizationParams.nodeSize}
           textOpacity={visualizationParams.textOpacity}
-        />
-      ))}
-      
-      {/* Edge interaction for metadata tooltips */}
-      {steps.length >= 2 && steps.slice(0, -1).map((step, idx) => (
-        <EdgeInteraction
-          key={`edge-${idx}`}
-          stepFrom={step}
-          stepTo={steps[idx + 1]}
-          positionFrom={positions[idx]}
-          positionTo={positions[idx + 1]}
         />
       ))}
       
@@ -827,8 +605,6 @@ export function TrajectoryPath() {
         </mesh>
       )}
       
-      {/* Probability color legend — always show when trajectory exists */}
-      {steps.length > 0 && !isGenerating && <ProbabilityLegend />}
     </group>
   )
 }

@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 FROM python:3.11-slim
 
+# cu121, cu124, etc. — set via docker-compose build args for GPU builds
+ARG CUDA=cpu
+
 WORKDIR /app
 
 # Ensure Numba uses thread-safe TBB backend to prevent workqueue crashes during async UMAP requests
@@ -11,10 +14,19 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install uv for blazing fast python package management
+# Install uv for fast Python package management
 RUN pip install --no-cache-dir uv
 
-# Copy requirements and install Python dependencies
+# Install PyTorch with correct compute backend before the rest of the deps.
+# sentence-transformers and transformers will then reuse the already-installed torch.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ "${CUDA}" != "cpu" ]; then \
+        uv pip install --link-mode=copy --system \
+            --extra-index-url https://download.pytorch.org/whl/${CUDA} \
+            "torch>=2.0.0"; \
+    fi
+
+# Install remaining dependencies
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --link-mode=copy --system -r requirements.txt
@@ -22,8 +34,6 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Copy application code
 COPY . .
 
-# Expose port
 EXPOSE 8000
 
-# Run the application
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

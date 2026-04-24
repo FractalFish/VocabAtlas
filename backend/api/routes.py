@@ -11,8 +11,8 @@ from api.models import (
     VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
     LoadingStatusResponse,
 )
-from services.model_provider import ModelProvider
-from services.providers.registry import get_provider
+from services.model_provider import ModelProvider, ModelInfo
+from services.providers.registry import get_provider, ModelRegistry
 from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
 from services.evaluation import evaluate_clustering
@@ -33,60 +33,57 @@ logger = logging.getLogger(__name__)
 _model_registry: dict[str, ModelProvider] = {}
 _registry_lock = threading.Lock()
 
-# Default model path from environment or placeholder
-# Each provider has its own DEFAULT_MODEL class attribute
-# Environment variable MODEL_PATH overrides provider defaults
+# Default model path from environment
 DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
 DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "sentence-transformers")
 
 
+def create_provider(provider_name: str, model_path: str) -> ModelProvider:
+    """Create a model provider instance with the specified model.
+    
+    Args:
+        provider_name: The provider type (huggingface, sentence-transformers, etc.)
+        model_path: The specific model to use (required)
+        
+    Returns:
+        ModelProvider instance (not yet loaded)
+    """
+    provider = get_provider(provider_name)
+    return provider
+
+
 def get_model(provider_name: Optional[str] = None) -> ModelProvider:
-    """Get or initialize a model provider.
+    """Get or initialize a model provider with lazy loading.
     
-    Default is 'sentence-transformers' for lightweight semantic embeddings.
-    Set MODEL_PROVIDER env var to override, or use 'mock' for testing.
-    
-    Model resolution order:
-    1. MODEL_PATH environment variable (if set)
-    2. Provider's DEFAULT_MODEL class attribute
+    The provider is created but model is NOT loaded automatically.
+    Model loading happens on-demand via load_model() calls.
     
     Thread-safe: Uses _registry_lock to protect registry access.
-    Updates status tracker during model loading.
     """
     # Use default provider if none specified
     if provider_name is None:
         provider_name = DEFAULT_PROVIDER
     
-    status = get_status_tracker()
-    
     with _registry_lock:
         if provider_name not in _model_registry:
+            # Create provider without forcing provider-specific constructor kwargs.
             provider = get_provider(provider_name)
-            # Try to load the model (except for mock which doesn't need it)
-            if provider_name != "mock":
-                # Use env var if set for default provider, otherwise use provider's default model
-                if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
-                    model_path = DEFAULT_MODEL_PATH
-                else:
-                    model_path = provider.get_default_model()
-                    
-                if not model_path:
-                    raise RuntimeError(
-                        f"No model path configured for provider '{provider_name}'. "
-                        f"Set MODEL_PATH environment variable or use a provider with a default model."
-                    )
-                try:
-                    status.set_loading_model(model_path)
-                    provider.load_model(model_path)
-                    logger.info("Successfully loaded model '%s' for provider: %s", model_path, provider_name)
-                    status.set_ready()
-                except Exception as e:
-                    logger.exception("Failed to load model for %s", provider_name)
-                    status.set_error(f"Failed to load model: {e}")
-                    # Don't register failed providers
-                    raise RuntimeError(f"Failed to load model for provider '{provider_name}': {e}")
             _model_registry[provider_name] = provider
+        
         return _model_registry[provider_name]
+
+
+def _ensure_provider_loaded(provider_name: str, provider: ModelProvider) -> None:
+    """Load provider on-demand when a default model path is configured.
+
+    This preserves lazy initialization while making default embedding endpoints
+    usable without an explicit /api/load-model call.
+    """
+    if provider.is_ready():
+        return
+
+    if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
+        provider.load_model(DEFAULT_MODEL_PATH)
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -111,6 +108,34 @@ async def health_check():
         model_loaded=model_loaded,
         provider=provider_status
     )
+
+
+@router.get("/models", response_model=list[dict])
+async def list_models(provider: str, offset: int = 0, limit: int = 20, search: str = None):
+    """List available models for a provider with pagination and search.
+    
+    Returns list of models with value, label, and description.
+    Use offset/limit to paginate through results.
+    Use search to filter models by name.
+    """
+    models = ModelRegistry.list_models(provider, offset=offset, limit=limit, search=search)
+    return [
+        {"value": m.value, "label": m.label, "description": m.description}
+        for m in models
+    ]
+
+
+@router.get("/providers", response_model=list[str])
+async def list_providers():
+    """List available provider types."""
+    return ModelRegistry.list_providers()
+
+
+@router.get("/providers/info", response_model=list[dict])
+async def list_providers_with_info():
+    """List available providers with labels."""
+    providers = ModelRegistry.list_providers_with_info()
+    return [{"value": p.value, "label": p.label} for p in providers]
 
 
 @router.get("/status", response_model=LoadingStatusResponse)
@@ -191,20 +216,35 @@ async def stream_loading_status():
     )
 
 
+async def _get_umap_positions(embeddings: list[list[float]]) -> list[list[float] | None]:
+    """Try to project embeddings into vocabulary UMAP space. Returns None per item on failure."""
+    vocab_service = get_vocabulary_umap_service()
+    if vocab_service.get_positions() is None:
+        return [None] * len(embeddings)
+    try:
+        loop = asyncio.get_event_loop()
+        positions = await loop.run_in_executor(None, lambda: vocab_service.transform(embeddings))
+        return [p.tolist() for p in positions]
+    except Exception as e:
+        logger.warning("UMAP transform failed for embeddings: %s", e)
+        return [None] * len(embeddings)
+
+
 @router.post("/embed", response_model=EmbeddingResponse)
 async def generate_embedding(request: EmbeddingRequest):
-    """Generate embedding for input text."""
+    """Generate embedding for input text and project to vocabulary UMAP space if available."""
     try:
-        provider = get_model(request.model_provider)
-        
-        # Generate embedding
+        provider_name = request.model_provider or DEFAULT_PROVIDER
+        provider = get_model(provider_name)
+        _ensure_provider_loaded(provider_name, provider)
         embedding = provider.embed(request.text)
-        
+        positions = await _get_umap_positions([embedding])
         return EmbeddingResponse(
             embedding=embedding,
             model=provider.model_name,
             provider=request.model_provider or DEFAULT_PROVIDER,
-            dimensions=len(embedding)
+            dimensions=len(embedding),
+            position_3d=positions[0],
         )
     except ValueError as e:
         logger.exception("Embedding generation failed due to invalid input")
@@ -219,40 +259,39 @@ async def generate_embedding(request: EmbeddingRequest):
 
 @router.post("/embed/batch", response_model=list[EmbeddingResponse])
 async def generate_embeddings_batch(requests: list[EmbeddingRequest]):
-    """Generate embeddings for multiple texts."""
-    responses = []
-    
+    """Generate embeddings for multiple texts and project to vocabulary UMAP space if available."""
+    raw_embeddings = []
+    meta = []
+
     for req in requests:
         try:
-            provider = get_model(req.model_provider)
+            provider_name = req.model_provider or DEFAULT_PROVIDER
+            provider = get_model(provider_name)
+            _ensure_provider_loaded(provider_name, provider)
             embedding = provider.embed(req.text)
-            
-            responses.append(EmbeddingResponse(
-                embedding=embedding,
-                model=provider.model_name,
-                provider=req.model_provider or DEFAULT_PROVIDER,
-                dimensions=len(embedding)
-            ))
+            raw_embeddings.append(embedding)
+            meta.append((provider.model_name, provider_name, len(embedding)))
         except ValueError as e:
             logger.exception("Batch embedding failed due to invalid input")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
-            )
+            raise HTTPException(status_code=500, detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}")
         except RuntimeError as e:
             logger.exception("Batch embedding failed because the model is unavailable")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
-            )
+            raise HTTPException(status_code=500, detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}")
         except Exception as e:
             logger.exception("Batch embedding failed")
-            raise HTTPException(
-                status_code=500,
-                detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}"
-            )
-    
-    return responses
+            raise HTTPException(status_code=500, detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}")
+
+    positions = await _get_umap_positions(raw_embeddings)
+    return [
+        EmbeddingResponse(
+            embedding=emb,
+            model=model_name,
+            provider=provider_name,
+            dimensions=dims,
+            position_3d=positions[i],
+        )
+        for i, (emb, (model_name, provider_name, dims)) in enumerate(zip(raw_embeddings, meta))
+    ]
 
 
 @router.post("/cluster", response_model=ClusterResponse)
@@ -316,26 +355,26 @@ async def reduce_dimensions_endpoint(request: DimensionalityReductionRequest):
 
 
 @router.post("/load-model")
-async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: Optional[str] = None):
-    """Explicitly load a model provider."""
+async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = None):
+    """Explicitly load a model provider.
+    
+    Args:
+        provider_name: The provider type (required)
+        model_path: The model to load (required - use /api/models to find available models)
+    """
     try:
+        if provider_name != "mock" and not model_path:
+            raise HTTPException(
+                status_code=400,
+                detail="model_path is required. Use /api/models to browse available models."
+            )
+        
         provider = get_provider(provider_name)
 
-        # Mock provider loads without a model path — skip path resolution
         if provider_name != "mock":
-            if not model_path:
-                if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
-                    model_path = DEFAULT_MODEL_PATH
-                else:
-                    model_path = provider.get_default_model()
-
-            if not model_path:
-                raise ValueError(
-                    f"No model path provided and provider '{provider_name}' has no default model. "
-                    f"Set MODEL_PATH environment variable or provide model_path parameter."
-                )
-
-        provider.load_model(model_path or "")
+            provider.load_model(model_path)
+        else:
+            provider.load_model()
         with _registry_lock:
             _model_registry[provider_name] = provider
         
@@ -400,6 +439,7 @@ async def get_vocabulary_status():
 @router.get("/vocabulary/positions", response_model=VocabularyPositionsResponse)
 async def get_vocabulary_positions(
     provider_name: Optional[str] = None,
+    model_name: Optional[str] = None,
     force_refit: bool = False,
 ):
     """Get 3D positions for all vocabulary tokens.
@@ -413,7 +453,8 @@ async def get_vocabulary_positions(
     - Trajectory tokens map to their vocabulary positions
     
     Args:
-        provider_name: Model provider to use (default: huggingface)
+        provider_name: Model provider to use (default: from env or sentence-transformers)
+        model_name: Specific model to load (overrides provider's default)
         force_refit: Force re-fitting even if cached (for debugging)
     
     Returns:
@@ -422,18 +463,33 @@ async def get_vocabulary_positions(
     try:
         # Get the model provider
         prov_name = provider_name or DEFAULT_PROVIDER
+        
+        # Initialize status tracker
+        status = get_status_tracker()
+        
+        # Create provider with specific model if provided
         provider = get_model(prov_name)
         
-        model_name = provider.model_name
+        # Load the specific model - must be provided
+        if not model_name:
+            raise HTTPException(
+                status_code=400,
+                detail="model_name is required. Use /api/models to browse available models."
+            )
+        
+        status.set_loading_model(model_name)
+        provider.load_model(model_name)
+        
+        # Use model_name for cache key
+        cache_model_name = model_name
         vocab_size = provider.vocab_size
         
         service = get_vocabulary_umap_service()
-        status = get_status_tracker()
         
         # Try to load from cache first
         is_cached = False
         if not force_refit:
-            cache = service.load(model_name, vocab_size)
+            cache = service.load(cache_model_name, vocab_size)
             if cache is not None:
                 is_cached = True
                 status.set_ready()
@@ -442,7 +498,7 @@ async def get_vocabulary_positions(
         
         # Fit if not cached
         if cache is None:
-            logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", model_name, vocab_size)
+            logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", cache_model_name, vocab_size)
             
             # Get all vocabulary embeddings from provider
             status.set_extracting_embeddings(vocab_size)
@@ -474,7 +530,7 @@ async def get_vocabulary_positions(
         ]
         
         return VocabularyPositionsResponse(
-            model_name=model_name,
+            model_name=cache_model_name,
             vocab_size=len(tokens),
             tokens=tokens,
             is_cached=is_cached,

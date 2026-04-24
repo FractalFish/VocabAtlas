@@ -30,7 +30,7 @@ export const streamGenerate = (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       prompt: request.prompt,
-      model_provider: request.model_provider ?? 'huggingface',
+      model_provider: request.model_provider ?? 'sentence-transformers',
       max_tokens: request.max_tokens ?? 50,
       temperature: request.temperature ?? 0.7,
       top_k: request.top_k ?? 10,
@@ -105,12 +105,6 @@ export interface HealthResponse {
   provider: string | null
 }
 
-export interface LoadModelResponse {
-  status: string
-  provider: string
-  model: string
-}
-
 export interface LoadingStatus {
   stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
   message: string
@@ -124,6 +118,26 @@ export interface LoadingStatus {
 export const api = {
   health: async (): Promise<HealthResponse> => {
     const { data } = await client.get<HealthResponse>('/health')
+    return data
+  },
+
+  listProviders: async (): Promise<string[]> => {
+    const { data } = await client.get<string[]>('/providers')
+    return data
+  },
+
+  listProvidersWithInfo: async (): Promise<Array<{ value: string; label: string }>> => {
+    const { data } = await client.get<Array<{ value: string; label: string }>>('/providers/info')
+    return data
+  },
+
+  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string }>> => {
+    const params: Record<string, string> = { provider }
+    if (offset !== undefined) params.offset = String(offset)
+    if (limit !== undefined) params.limit = String(limit)
+    if (search) params.search = search
+    
+    const { data } = await client.get<Array<{ value: string; label: string; description: string }>>('/models', { params })
     return data
   },
 
@@ -171,15 +185,15 @@ export const api = {
     }
   },
 
-  embed: async (text: string, provider: string = 'huggingface'): Promise<EmbeddingResponse> => {
+  embed: async (text: string, provider: string = 'sentence-transformers'): Promise<EmbeddingResponse> => {
     const { data } = await client.post('/embed', { text, model_provider: provider })
-    return data
+    return { ...data, position3d: data.position_3d ?? null }
   },
 
-  embedBatch: async (texts: string[], provider: string = 'huggingface'): Promise<EmbeddingResponse[]> => {
+  embedBatch: async (texts: string[], provider: string = 'sentence-transformers'): Promise<EmbeddingResponse[]> => {
     const requests = texts.map(text => ({ text, model_provider: provider }))
     const { data } = await client.post('/embed/batch', requests)
-    return data
+    return (data as Array<Record<string, unknown>>).map(d => ({ ...d, position3d: d.position_3d ?? null })) as EmbeddingResponse[]
   },
 
   cluster: async (embeddings: number[][], min_cluster_size: number = 5, min_samples: number = 5): Promise<ClusterResult> => {
@@ -195,14 +209,7 @@ export const api = {
     const { data } = await client.post('/reduce', {
       embeddings,
       n_components,
-      n_neighbors: 15,
-      min_dist: 0.1
     })
-    return data
-  },
-
-  loadModel: async (provider: string): Promise<LoadModelResponse> => {
-    const { data } = await client.post<LoadModelResponse>('/load-model', null, { params: { provider_name: provider } })
     return data
   },
 
@@ -222,10 +229,11 @@ export const api = {
     }
   },
 
-  getVocabularyPositions: async (provider?: string, forceRefit?: boolean): Promise<VocabularyPositions> => {
+  getVocabularyPositions: async (provider?: string, forceRefit?: boolean, modelName?: string): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
     if (forceRefit) params.force_refit = 'true'
+    if (modelName) params.model_name = modelName
     
     // This can take a while for first fit, increase timeout
     const { data } = await client.get('/vocabulary/positions', { 

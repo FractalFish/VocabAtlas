@@ -6,6 +6,7 @@ NOTE: Dependencies are imported lazily to allow optional installation.
 Install with: pip install transformers torch
 """
 from typing import List, Dict, Optional, Callable, TYPE_CHECKING
+import os
 
 # Lazy imports - only import when actually needed
 if TYPE_CHECKING:
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
         PreTrainedTokenizer,
     )
 
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, get_default_device
 
 
 def _import_torch():
@@ -48,25 +49,75 @@ def _import_transformers():
 class HuggingFaceProvider(ModelProvider):
     """Model provider using Hugging Face Transformers."""
 
-    DEFAULT_MODEL = "gpt2"
+    PROVIDER_LABEL = "Hugging Face (Transformers)"
+
+    @classmethod
+    def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
+        """Return list of available models - dynamically fetched from HuggingFace Hub.
+        
+        Args:
+            offset: Number of models to skip (for pagination)
+            limit: Maximum number of models to return
+            search: Optional search query to filter models
+        """
+        from huggingface_hub import HfApi
+        api = HfApi()
+        
+        # Fetch more than limit to handle client-side filtering
+        fetch_limit = max(limit * 3, 100)
+        
+        # Get all text generation models with optional search
+        models = api.list_models(
+            sort="downloads",
+            limit=fetch_limit,
+            search=search,
+        )
+        
+        # Apply offset and limit after fetching
+        filtered = []
+        for model in models:
+            # Filter out quantized/GGML models
+            if any(prefix in model.id.lower() for prefix in ["ggml", "quantized", "4bit", "8bit"]):
+                continue
+            
+            # Build useful description from available metrics
+            parts = []
+            if model.downloads:
+                dl = f"{model.downloads // 1000}k" if model.downloads >= 1000 else str(model.downloads)
+                parts.append(f"↓{dl}")
+            if model.likes:
+                parts.append(f"♥{model.likes}")
+            
+            description = " • ".join(parts) if parts else model.id
+            
+            filtered.append(ModelInfo(
+                value=model.id,
+                label=model.id.split("/")[-1] if "/" in model.id else model.id,
+                description=description,
+            ))
+        
+        return filtered[offset:offset + limit]
 
     def __init__(
         self,
-        model_path: str = "gpt2",
-        device: str = "cpu",
+        model_path: str = None,
+        device: str = None,
         dtype: str = "float32",
+        token: Optional[str] = None,
     ):
         """Initialize Hugging Face provider.
         
         Args:
-            model_path: Model identifier (e.g., 'gpt2', 'meta-llama/Llama-2-7b')
+            model_path: Model identifier (required)
             device: Device to run on ('cuda' or 'cpu')
             dtype: Data type ('float32', 'float16', 'bfloat16')
+            token: HuggingFace token for authenticated requests
         """
         super().__init__()
         self.model_path = model_path
-        self.device = device
+        self.device = device or get_default_device()
         self.dtype_name = dtype
+        self._token = token or os.environ.get("HF_TOKEN")
         self._embedding_matrix = None
 
     def load_model(self, model_path: str, **kwargs) -> None:
@@ -76,14 +127,20 @@ class HuggingFaceProvider(ModelProvider):
         
         self.dtype = getattr(torch, self.dtype_name)
         
-        # Check for CUDA
-        if self.device == "cuda" and torch.cuda.is_available():
-            self.device = "cuda"
+        # Default to CPU explicitly - large models (7B+) need more memory than containers provide
+        # Users with GPU can override via device argument
+        requested_device = kwargs.get("device", self.device)
+        if requested_device == "cuda" or requested_device is None:
+            if torch.cuda.is_available():
+                self.device = "cuda"
+            else:
+                self.device = "cpu"
         else:
-            self.device = "cpu"
+            self.device = requested_device
         
         self._tokenizer = AutoTokenizer.from_pretrained(
             model_path,
+            token=self._token,
             trust_remote_code=kwargs.get("trust_remote_code", True),
         )
 
@@ -91,13 +148,31 @@ class HuggingFaceProvider(ModelProvider):
         if self._tokenizer.pad_token is None:
             self._tokenizer.pad_token = self._tokenizer.eos_token
 
-        # Load model
-        self._model = AutoModelForCausalLM.from_pretrained(
-            model_path,
-            dtype=self.dtype,
-            device_map=self.device,
-            trust_remote_code=kwargs.get("trust_remote_code", True),
-        )
+        # For large models (>7B params), use device_map="auto" to offload layers to CPU/disk
+        # This prevents OOM in memory-constrained containers
+        kwargs.setdefault("low_cpu_mem_usage", True)
+        
+        # Load model with appropriate device mapping
+        if self.device == "cuda":
+            # Try to distribute across GPU+CPU if model is large
+            self._model = AutoModelForCausalLM.from_pretrained(
+                model_path,
+                token=self._token,
+                dtype=self.dtype,
+                device_map="auto",  # Auto-offload for large models
+                trust_remote_code=kwargs.get("trust_remote_code", True),
+                low_cpu_mem_usage=True,
+            )
+        else:
+            # CPU-only for containers with limited memory
+            self._model = AutoModelForCausalLM.from_pretrained(
+                model_path,
+                token=self._token,
+                dtype=self.dtype,
+                device_map=self.device,
+                trust_remote_code=kwargs.get("trust_remote_code", True),
+                low_cpu_mem_usage=True,
+            )
         self._model.eval()
 
         # Cache embedding matrix for vocab access

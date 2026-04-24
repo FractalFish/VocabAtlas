@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import './ControlPanel.css'
+import { api } from '../services/api'
 
 interface ControlPanelProps {
   onGenerate: (prompt: string) => void
@@ -7,26 +8,30 @@ interface ControlPanelProps {
   onGenerateTrajectory: (prompt: string) => void
   onCluster: () => void
   onReduce: () => void
+  onClearEmbeddings: () => void
+  onLoadVocabulary: () => void
   embeddingCount: number
   loading: boolean
   isGeneratingTrajectory: boolean
+  vocabularyLoading: boolean
   provider: string
+  modelName: string
   onProviderChange: (provider: string) => void
+  onModelChange: (model: string) => void
 }
 
-const PRESET_PROMPTS = [
-  'Hello world',
-  'The capital of France is',
-  'machine learning',
-  'The quick brown fox',
-]
+interface ModelOption {
+  value: string
+  label: string
+  description?: string
+}
 
-const PROVIDERS = [
-  { value: 'huggingface', label: 'Hugging Face (Transformers)', hint: 'Downloads GPT-2 on first use' },
-  { value: 'sentence-transformers', label: 'Sentence Transformers', hint: 'Lightweight semantic embeddings' },
-  { value: 'llama-cpp', label: 'llama.cpp (Local GGUF)', hint: 'Runs locally using GGUF models' },
-  { value: 'mock', label: 'Mock (Testing)', hint: 'Random embeddings — no model needed' },
-]
+interface ProviderOption {
+  value: string
+  label: string
+}
+
+const MODEL_LIMIT = 15
 
 export default function ControlPanel({
   onGenerate,
@@ -34,26 +39,88 @@ export default function ControlPanel({
   onGenerateTrajectory,
   onCluster,
   onReduce,
+  onClearEmbeddings,
+  onLoadVocabulary,
   embeddingCount,
   loading,
   isGeneratingTrajectory,
+  vocabularyLoading,
   provider,
+  modelName,
   onProviderChange,
+  onModelChange,
 }: ControlPanelProps) {
   const [prompt, setPrompt] = useState('')
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
+  const [providers, setProviders] = useState<ProviderOption[]>([])
+  const [models, setModels] = useState<ModelOption[]>([])
+  const [isLoadingModels, setIsLoadingModels] = useState(false)
+
+  // Pagination and search state
+  const [offset, setOffset] = useState(0)
+  const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+
+  // Fetch providers on mount
+  useEffect(() => {
+    api.listProvidersWithInfo().then((providerList) => {
+      setProviders(providerList)
+    }).catch(console.error)
+  }, [])
+
+  // Fetch models with pagination and search
+  const fetchModels = (newOffset: number = 0, newSearch: string = search) => {
+    if (!provider) return
+    setIsLoadingModels(true)
+    api.listModels(provider, newOffset, MODEL_LIMIT, newSearch || undefined).then((modelList) => {
+      setModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description })))
+      setOffset(newOffset)
+      setSearch(newSearch)
+    }).catch(console.error).finally(() => setIsLoadingModels(false))
+  }
+
+  // Initial fetch and when provider changes
+  useEffect(() => {
+    if (!provider) return
+    setOffset(0)
+    setSearch('')
+    setSearchInput('')
+    setIsLoadingModels(true)
+    api.listModels(provider, 0, MODEL_LIMIT).then((modelList) => {
+      setModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description })))
+    }).catch(console.error).finally(() => setIsLoadingModels(false))
+  }, [provider])
+
+  const handleSearch = () => {
+    fetchModels(0, searchInput)
+  }
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleSearch()
+    }
+  }
+
+  const handlePrev = () => {
+    if (offset > 0) {
+      fetchModels(offset - MODEL_LIMIT)
+    }
+  }
+
+  const handleNext = () => {
+    if (models.length === MODEL_LIMIT) {
+      fetchModels(offset + MODEL_LIMIT)
+    }
+  }
 
   const isBatchMode = prompt.includes('\n')
-  const selectedProvider = PROVIDERS.find(p => p.value === provider)
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (isBatchMode) {
-      const lines = prompt.split('\n').filter(l => l.trim())
-      if (lines.length > 0) { onGenerateBatch(lines); setPrompt('') }
-    } else {
-      if (prompt.trim()) { onGenerate(prompt.trim()); setPrompt('') }
-    }
+  // Derive display label for selected model from the current page; fall back to the full value
+  const selectedModelLabel = models.find(m => m.value === modelName)?.label ?? modelName
+
+  const handleProviderChange = (newProvider: string) => {
+    onProviderChange(newProvider)
+    onModelChange('')
   }
 
   return (
@@ -62,16 +129,100 @@ export default function ControlPanel({
         <h3>Model Provider</h3>
         <select
           value={provider}
-          onChange={(e) => onProviderChange(e.target.value)}
+          onChange={(e) => handleProviderChange(e.target.value)}
           className="provider-select"
         >
-          {PROVIDERS.map(p => (
+          {providers.map(p => (
             <option key={p.value} value={p.value}>{p.label}</option>
           ))}
         </select>
-        {selectedProvider && (
-          <p className="hint">{selectedProvider.hint}</p>
-        )}
+      </section>
+
+      <section className="control-section">
+        <h3>Model</h3>
+        
+        {/* Always show selected model */}
+        <div className="selected-display">
+          <span className="selected-label">Selected:</span>
+          <span className="selected-model">{selectedModelLabel || 'None'}</span>
+        </div>
+        
+        {/* Search input */}
+        <div className="model-search">
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
+            placeholder="Search models..."
+            className="search-input"
+          />
+          <button type="button" onClick={handleSearch} className="search-btn">
+            Search
+          </button>
+        </div>
+
+        {/* Model list with description */}
+        <div className="model-list-container">
+          <table className="model-list">
+            <tbody>
+              {models.length === 0 ? (
+                <tr>
+                  <td className="loading">
+                    {!provider ? 'Select a provider first' : isLoadingModels ? 'Loading...' : 'No results'}
+                  </td>
+                </tr>
+              ) : (
+                models.map(m => (
+                  <tr
+                    key={m.value}
+                    className={m.value && modelName === m.value ? 'selected' : ''}
+                    onClick={() => m.value && onModelChange(m.value)}
+                  >
+                    <td className="model-name">{m.label}</td>
+                    <td className="model-desc">{m.description}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination controls */}
+        <div className="pagination">
+          <button 
+            type="button" 
+            onClick={handlePrev} 
+            disabled={offset === 0}
+            className="pagination-btn"
+          >
+            ← Prev
+          </button>
+          <span className="pagination-info">
+            {models.length > 0 ? `${offset + 1}–${offset + models.length}` : '—'}
+          </span>
+          <button 
+            type="button" 
+            onClick={handleNext} 
+            disabled={models.length < MODEL_LIMIT}
+            className="pagination-btn"
+          >
+            Next →
+          </button>
+        </div>
+      </section>
+
+      <section className="control-section">
+        <h3>Load Vocabulary</h3>
+        <button
+          type="button"
+          onClick={onLoadVocabulary}
+          disabled={vocabularyLoading || loading || !modelName}
+          className={vocabularyLoading ? 'loading' : ''}
+        >
+          {vocabularyLoading ? 'Loading...' : 'Load Vocabulary'}
+        </button>
+        <p className="hint">Load model and compute UMAP for 3D visualization</p>
       </section>
 
       <section className="control-section">
@@ -102,22 +253,15 @@ export default function ControlPanel({
 
       <section className="control-section">
         <h3>Generate Embedding</h3>
-        <div className="preset-buttons">
-          <span className="preset-label">Try:</span>
-          {PRESET_PROMPTS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              className="preset-btn"
-              onClick={() => onGenerate(preset)}
-              disabled={loading}
-              title={preset}
-            >
-              {preset.length > 15 ? preset.slice(0, 15) + '…' : preset}
-            </button>
-          ))}
-        </div>
-        <form onSubmit={handleSubmit} className="generate-form">
+        <form onSubmit={(e) => {
+          e.preventDefault()
+          if (isBatchMode) {
+            const lines = prompt.split('\n').filter(l => l.trim())
+            if (lines.length > 0) { onGenerateBatch(lines); setPrompt('') }
+          } else {
+            if (prompt.trim()) { onGenerate(prompt.trim()); setPrompt('') }
+          }
+        }} className="generate-form">
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
@@ -135,6 +279,7 @@ export default function ControlPanel({
           </button>
         </form>
       </section>
+
       <section className="control-section">
         <h3>Analysis</h3>
         <div className="analysis-buttons">
@@ -155,6 +300,15 @@ export default function ControlPanel({
             HDBSCAN Cluster
           </button>
         </div>
+        <button
+          type="button"
+          className="clear-btn"
+          onClick={onClearEmbeddings}
+          disabled={embeddingCount === 0}
+          title={embeddingCount === 0 ? 'No embeddings to clear' : `Remove all ${embeddingCount} embedding${embeddingCount === 1 ? '' : 's'} from the scene`}
+        >
+          {embeddingCount > 0 ? `Clear Embeddings (${embeddingCount})` : 'Clear Embeddings'}
+        </button>
       </section>
     </div>
   )
