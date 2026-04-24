@@ -172,12 +172,11 @@ function TrajectoryNode({
 
   const isHovered = isLocalHovered || isExternallyHovered
 
-  // Compute color — hover and multi-select both use yellow; current step is green
+  // Color stays semantic — size increase indicates hover/select, not color change
   const nodeColor = useMemo(() => {
     if (isCurrentStep) return new THREE.Color('#00ff00')
-    if (isHovered || isMultiSelected) return new THREE.Color('#ffcc00')
     return probabilityToColor(step.token.probability)
-  }, [step.token.probability, isCurrentStep, isHovered, isMultiSelected])
+  }, [step.token.probability, isCurrentStep])
 
   const nodeSize = useMemo(() => {
     const maxSize = baseNodeSize * 2.5
@@ -217,7 +216,7 @@ function TrajectoryNode({
       {isMultiSelected && !isHovered && (
         <mesh>
           <torusGeometry args={[nodeSize * 1.6, nodeSize * 0.2, 8, 24]} />
-          <meshBasicMaterial color="#ffcc00" transparent opacity={0.8} />
+          <meshBasicMaterial color="#ffffff" transparent opacity={0.6} />
         </mesh>
       )}
 
@@ -270,6 +269,10 @@ function BranchVisualization({
   const { vocabularyPositions } = useStore()
   const hoveredAltToken = useStore((s) => s.hoveredAltToken)
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
+  const setHoveredAltToken = useStore((s) => s.setHoveredAltToken)
+  const setSelectedAltTokenPairs = useStore((s) => s.setSelectedAltTokenPairs)
+  const toggleSelectedAltTokenPair = useStore((s) => s.toggleSelectedAltTokenPair)
+  const textOpacity = useStore((s) => s.visualizationParams.textOpacity)
   const vocabularyTokens = vocabularyPositions?.tokens
 
   // Build O(1) position map once per vocabulary load — avoids O(N) find() per branch token
@@ -398,8 +401,6 @@ function BranchVisualization({
         const isAltHovered = hoveredAltToken?.stepIndex === stepIndex && hoveredAltToken?.tokenId === token.id
         const isAltSelected = selectedAltTokenPairs.some(p => p.stepIndex === stepIndex && p.tokenId === token.id)
         const isActive = isAltHovered || isAltSelected
-        const activeColor = isActive ? '#ffcc00' : null
-        const highlightColor = activeColor ? new THREE.Color(activeColor) : branchColor
         const nodeRadius = isRealPosition
           ? (isActive ? 0.04 : 0.025)
           : (isActive ? 0.035 : 0.02)
@@ -409,20 +410,32 @@ function BranchVisualization({
             {/* Branch line */}
             <Line
               points={linePoints}
-              color={activeColor ?? branchColor}
+              color={branchColor}
               lineWidth={isRealPosition ? (isActive ? 2.5 : 1.5) : (isActive ? 2 : 1)}
               dashed={lineStyle}
               opacity={isActive ? 1 : (isRealPosition ? 0.7 : 0.4)}
             />
 
             {/* Branch node */}
-            <mesh position={position}>
+            <mesh
+              position={position}
+              onPointerOver={(e) => { e.stopPropagation(); setHoveredAltToken({ stepIndex, tokenId: token.id }) }}
+              onPointerOut={() => setHoveredAltToken(null)}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) {
+                  toggleSelectedAltTokenPair({ stepIndex, tokenId: token.id })
+                } else {
+                  setSelectedAltTokenPairs([{ stepIndex, tokenId: token.id }])
+                }
+              }}
+            >
               <sphereGeometry args={[nodeRadius, 8, 8]} />
               <meshStandardMaterial
-                color={highlightColor}
+                color={branchColor}
                 transparent
                 opacity={isActive ? 1 : nodeOpacity}
-                emissive={highlightColor}
+                emissive={branchColor}
                 emissiveIntensity={isAltHovered ? 0.8 : isAltSelected ? 0.5 : glowIntensity * 0.5}
               />
             </mesh>
@@ -431,11 +444,32 @@ function BranchVisualization({
             {isAltSelected && !isAltHovered && (
               <mesh position={position}>
                 <torusGeometry args={[nodeRadius * 1.7, nodeRadius * 0.25, 8, 24]} />
-                <meshBasicMaterial color="#ffcc00" transparent opacity={0.8} />
+                <meshBasicMaterial color="#ffffff" transparent opacity={0.6} />
               </mesh>
             )}
 
-            {/* Branch labels intentionally omitted — detail shown in right sidebar */}
+            {/* Label on hover or selection — matches main token label style */}
+            {isActive && (
+              <Html
+                center
+                style={{ pointerEvents: 'none' }}
+                position={[position[0], position[1] + nodeRadius + 0.06, position[2]]}
+              >
+                <div style={{
+                  background: `rgba(${Math.round(branchColor.r * 255)}, ${Math.round(branchColor.g * 255)}, ${Math.round(branchColor.b * 255)}, 0.85)`,
+                  padding: '2px 6px',
+                  borderRadius: '3px',
+                  color: '#000',
+                  fontSize: '10px',
+                  fontFamily: 'monospace',
+                  whiteSpace: 'nowrap',
+                  userSelect: 'none',
+                  opacity: textOpacity,
+                }}>
+                  {token.text || '␣'} <span style={{ opacity: 0.7 }}>({(token.probability * 100).toFixed(1)}%)</span>
+                </div>
+              </Html>
+            )}
           </group>
         )
       })}
@@ -523,7 +557,7 @@ export function TrajectoryPath() {
           <Line
             key={`hl-edge-${edgeIdx}`}
             points={[linePoints[edgeIdx], linePoints[edgeIdx + 1]]}
-            color="#ffcc00"
+            color="#ff9500"
             lineWidth={visualizationParams.linkThickness * 2.5}
             dashed={false}
             transparent
