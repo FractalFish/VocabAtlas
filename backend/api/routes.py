@@ -629,6 +629,8 @@ async def generate_trajectory_stream(
     temperature: float,
     top_k: int,
     top_p: float,
+    stop_sequences: Optional[list[str]] = None,
+    repetition_window: Optional[int] = None,
 ) -> AsyncGenerator[str, None]:
     """Stream generation trajectory as Server-Sent Events.
     
@@ -648,6 +650,8 @@ async def generate_trajectory_stream(
                 temperature=temperature,
                 top_k=top_k,
                 top_p=top_p,
+                stop_sequences=stop_sequences,
+                repetition_window=repetition_window,
             )
         )
         
@@ -729,6 +733,8 @@ async def generate_trajectory(request: GenerateRequest):
                 temperature=request.temperature,
                 top_k=request.top_k,
                 top_p=request.top_p,
+                stop_sequences=request.stop_sequences,
+                repetition_window=request.repetition_window,
             ),
             media_type="text/event-stream",
             headers={

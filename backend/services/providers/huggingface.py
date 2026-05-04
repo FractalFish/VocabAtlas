@@ -278,6 +278,8 @@ class HuggingFaceProvider(ModelProvider):
         temperature: float = 0.7,
         top_k: int = 20,
         top_p: float = 0.9,
+        stop_sequences: Optional[List[str]] = None,
+        repetition_window: Optional[int] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with top-p/top-k logits at each step.
         
@@ -289,6 +291,11 @@ class HuggingFaceProvider(ModelProvider):
         5. Apply top-p filter (nucleus sampling)
         6. Apply top-k cap
         7. Store ORIGINAL probabilities (from step 3) for display
+        
+        Stop conditions (checked in order):
+        - EOS token from the model's tokenizer
+        - Any user-defined stop_sequences found at the end of generated text
+        - Repetition detected over the last repetition_window tokens
         """
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("Model not loaded")
@@ -299,6 +306,8 @@ class HuggingFaceProvider(ModelProvider):
         input_ids = self._tokenizer.encode(prompt, return_tensors="pt").to(self.device)
         
         steps = []
+        generated_text = ""  # Accumulate generated text for stop sequence matching
+        generated_token_ids: list[int] = []  # Track token IDs for repetition detection
         
         with torch.no_grad():
             # Generate token by token to capture trajectory
@@ -375,6 +384,10 @@ class HuggingFaceProvider(ModelProvider):
                 )
                 steps.append(generation_step)
 
+                # Track generated content for stop conditions
+                generated_text += next_token_text
+                generated_token_ids.append(next_token_id)
+
                 # Append to input for next iteration
                 next_token_tensor = torch.tensor([[next_token_id]], device=self.device)
                 input_ids = torch.cat([input_ids, next_token_tensor], dim=1)
@@ -383,7 +396,45 @@ class HuggingFaceProvider(ModelProvider):
                 if next_token_id == self._tokenizer.eos_token_id:
                     break
 
+                # Stop if any custom stop sequence is found
+                if stop_sequences:
+                    if any(generated_text.endswith(seq) for seq in stop_sequences):
+                        break
+
+                # Stop on repetition: check if last N tokens form a repeating pattern
+                if repetition_window and len(generated_token_ids) >= repetition_window:
+                    if self._detect_repetition(generated_token_ids, repetition_window):
+                        break
+
         return steps
+
+    @staticmethod
+    def _detect_repetition(token_ids: list[int], max_cycle_len: int) -> bool:
+        """Detect if the end of the sequence contains a repeating pattern.
+        
+        A repeating pattern is defined as any sequence of tokens (up to max_cycle_len)
+        that repeats consecutively at least 3 times at the very end of the sequence.
+        
+        For example, if max_cycle_len=24, it will catch a 5-token cycle 
+        that repeats 3 times (15 tokens total).
+        """
+        # We need at least 3 tokens to have a cycle of 1 repeat 3 times
+        if len(token_ids) < 3:
+            return False
+            
+        # Check all possible cycle lengths from 1 up to max_cycle_len
+        # (or up to len(token_ids)//3, whichever is smaller)
+        max_possible_cycle = min(max_cycle_len, len(token_ids) // 3)
+        
+        for cycle_len in range(1, max_possible_cycle + 1):
+            # Extract the presumed repeating pattern from the very end
+            pattern = token_ids[-cycle_len:]
+            
+            # Check if this exact pattern appears 3 times in a row at the end
+            if token_ids[-(cycle_len * 3):] == pattern * 3:
+                return True
+                
+        return False
 
 
 __all__ = ["HuggingFaceProvider"]

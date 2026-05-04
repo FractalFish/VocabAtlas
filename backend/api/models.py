@@ -121,6 +121,8 @@ class GenerateRequest(BaseModel):
     temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
     top_k: int = Field(default=10, ge=1, le=100, description="Number of top tokens to return at each step")
     top_p: float = Field(default=0.9, gt=0.0, le=1.0, description="Nucleus sampling probability mass")
+    stop_sequences: Optional[list[str]] = Field(default=None, description="Custom stop sequences — generation stops when any is produced")
+    repetition_window: Optional[int] = Field(default=None, ge=2, le=50, description="Stop when the last N tokens form a repeating pattern")
 
 
 class GenerateResponse(BaseModel):

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import './ControlPanel.css'
 import { api } from '../services/api'
+import { useStore } from '../hooks/useStore'
 
 interface ControlPanelProps {
   onGenerate: (prompt: string) => void
@@ -32,6 +33,94 @@ interface ProviderOption {
 }
 
 const MODEL_LIMIT = 15
+
+/**
+ * Sub-component for trajectory generation token limit controls.
+ * Reads/writes directly to the Zustand store's generationParams.
+ */
+function TrajectoryTokenControls() {
+  const { generationParams, setGenerationParams, setTrajectoryMaxTokens, setUseCustomTokenLimit } = useStore()
+  const [stopSeqInput, setStopSeqInput] = useState(generationParams.stopSequences.join(', '))
+
+  const handleStopSeqBlur = () => {
+    const sequences = stopSeqInput
+      .split(',')
+      .map(s => s.trim())
+      .filter(s => s.length > 0)
+      // Unescape common patterns: \n → newline, \t → tab
+      .map(s => s.replace(/\\n/g, '\n').replace(/\\t/g, '\t'))
+    setGenerationParams({ stopSequences: sequences })
+  }
+
+  return (
+    <div className="trajectory-token-controls">
+      <label className="token-toggle" id="token-limit-toggle">
+        <span className="token-toggle-label">
+          {generationParams.useCustomTokenLimit ? 'Custom token limit' : 'Dynamic (stop at completion)'}
+        </span>
+        <input
+          type="checkbox"
+          checked={generationParams.useCustomTokenLimit}
+          onChange={(e) => setUseCustomTokenLimit(e.target.checked)}
+          className="toggle-input"
+        />
+        <span className="toggle-switch" />
+      </label>
+      {generationParams.useCustomTokenLimit && (
+        <div className="token-slider" id="max-tokens-slider">
+          <div className="token-slider-header">
+            <span className="token-slider-label">Max Tokens</span>
+            <span className="token-slider-value">{generationParams.trajectoryMaxTokens}</span>
+          </div>
+          <input
+            type="range"
+            min={1}
+            max={500}
+            step={1}
+            value={generationParams.trajectoryMaxTokens}
+            onChange={(e) => setTrajectoryMaxTokens(parseInt(e.target.value, 10))}
+            className="slider-input"
+            aria-label="Max tokens for trajectory generation"
+          />
+          <div className="token-slider-range">
+            <span>1</span>
+            <span>500</span>
+          </div>
+        </div>
+      )}
+
+      <div className="stop-conditions">
+        <span className="stop-conditions-label">Stop Conditions</span>
+
+        <label className="token-toggle" id="repetition-toggle">
+          <span className="token-toggle-label">Repetition detection</span>
+          <input
+            type="checkbox"
+            checked={generationParams.enableRepetitionDetection}
+            onChange={(e) => setGenerationParams({ enableRepetitionDetection: e.target.checked })}
+            className="toggle-input"
+          />
+          <span className="toggle-switch" />
+        </label>
+
+        <div className="stop-seq-input" id="stop-sequences-input">
+          <label className="token-slider-label" htmlFor="stop-seq-field">Stop sequences</label>
+          <input
+            id="stop-seq-field"
+            type="text"
+            value={stopSeqInput}
+            onChange={(e) => setStopSeqInput(e.target.value)}
+            onBlur={handleStopSeqBlur}
+            onKeyDown={(e) => { if (e.key === 'Enter') handleStopSeqBlur() }}
+            placeholder="e.g.  .,  \n,  <|endoftext|>"
+            className="stop-seq-text-input"
+          />
+          <p className="hint">Comma-separated. Use \n for newline.</p>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export default function ControlPanel({
   onGenerate,
@@ -249,6 +338,7 @@ export default function ControlPanel({
             {isGeneratingTrajectory ? 'Generating...' : 'Generate Trajectory'}
           </button>
         </form>
+        <TrajectoryTokenControls />
       </section>
 
       <section className="control-section">

@@ -89,6 +89,8 @@ class MockProvider(ModelProvider):
         temperature: float = 0.7,
         top_k: int = 20,
         top_p: float = 0.9,
+        stop_sequences: Optional[list[str]] = None,
+        repetition_window: Optional[int] = None,
     ) -> List[GenerationStep]:
         """Generate mock token sequence.
         

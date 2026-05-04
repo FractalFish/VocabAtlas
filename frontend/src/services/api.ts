@@ -13,6 +13,8 @@ export interface GenerateRequest {
   temperature?: number
   top_k?: number
   top_p?: number
+  stop_sequences?: string[]
+  repetition_window?: number
 }
 
 export const streamGenerate = (
@@ -30,11 +32,13 @@ export const streamGenerate = (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       prompt: request.prompt,
-      model_provider: request.model_provider ?? 'sentence-transformers',
+      model_provider: request.model_provider ?? 'huggingface',
       max_tokens: request.max_tokens ?? 50,
       temperature: request.temperature ?? 0.7,
       top_k: request.top_k ?? 10,
       top_p: request.top_p ?? 0.9,
+      ...(request.stop_sequences && { stop_sequences: request.stop_sequences }),
+      ...(request.repetition_window && { repetition_window: request.repetition_window }),
     }),
     signal: controller.signal,
   })
