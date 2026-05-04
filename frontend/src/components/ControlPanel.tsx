@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import './ControlPanel.css'
-import { api } from '../services/api'
+import { api, type ModelMeta } from '../services/api'
 
 interface ControlPanelProps {
   onGenerate: (prompt: string) => void
@@ -31,6 +31,10 @@ interface ProviderOption {
   label: string
 }
 
+type SortKey = 'name' | 'vocab_size' | 'compat'
+type SortDir = 'asc' | 'desc'
+interface SortEntry { key: SortKey; dir: SortDir }
+
 const MODEL_LIMIT = 15
 
 export default function ControlPanel({
@@ -55,11 +59,23 @@ export default function ControlPanel({
   const [providers, setProviders] = useState<ProviderOption[]>([])
   const [models, setModels] = useState<ModelOption[]>([])
   const [isLoadingModels, setIsLoadingModels] = useState(false)
+  const [selectedMeta, setSelectedMeta] = useState<ModelMeta | null>(null)
+  const [modelMetas, setModelMetas] = useState<Map<string, ModelMeta>>(new Map())
+  const [sortStack, setSortStack] = useState<SortEntry[]>([])
+  const [hideIncompatible, setHideIncompatible] = useState(false)
+  const fetchedKeysRef = useRef<Set<string>>(new Set())
 
   // Pagination and search state
   const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
   const [searchInput, setSearchInput] = useState('')
+
+  // Reset metadata cache when provider changes
+  useEffect(() => {
+    fetchedKeysRef.current = new Set()
+    setModelMetas(new Map())
+    setSortStack([])
+  }, [provider])
 
   // Fetch providers on mount
   useEffect(() => {
@@ -91,31 +107,87 @@ export default function ControlPanel({
     }).catch(console.error).finally(() => setIsLoadingModels(false))
   }, [provider])
 
-  const handleSearch = () => {
-    fetchModels(0, searchInput)
-  }
+  // Fetch metadata for all visible models (for sorting and compat display)
+  useEffect(() => {
+    if (!provider || models.length === 0) return
+    const toFetch = models.filter(m => {
+      if (!m.value) return false
+      const key = `${provider}:${m.value}`
+      if (fetchedKeysRef.current.has(key)) return false
+      fetchedKeysRef.current.add(key)
+      return true
+    })
+    if (toFetch.length === 0) return
+    Promise.allSettled(
+      toFetch.map(m =>
+        api.getModelInfo(provider, m.value).then(meta => {
+          if (meta) setModelMetas(prev => new Map(prev).set(m.value, meta))
+        })
+      )
+    )
+  }, [models, provider])
+
+  // Fetch metadata for the selected model (drives the Selected display)
+  useEffect(() => {
+    if (!provider || !modelName) { setSelectedMeta(null); return }
+    const cached = modelMetas.get(modelName)
+    if (cached) { setSelectedMeta(cached); return }
+    api.getModelInfo(provider, modelName).then(setSelectedMeta)
+  }, [provider, modelName, modelMetas])
+
+  const handleSearch = () => { fetchModels(0, searchInput) }
 
   const handleSearchKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleSearch()
-    }
+    if (e.key === 'Enter') handleSearch()
   }
 
-  const handlePrev = () => {
-    if (offset > 0) {
-      fetchModels(offset - MODEL_LIMIT)
-    }
+  const handlePrev = () => { if (offset > 0) fetchModels(offset - MODEL_LIMIT) }
+  const handleNext = () => { if (models.length === MODEL_LIMIT) fetchModels(offset + MODEL_LIMIT) }
+
+  const toggleSort = (key: SortKey) => {
+    setSortStack(prev => {
+      const existing = prev.find(s => s.key === key)
+      if (!existing) return [...prev, { key, dir: 'asc' }]
+      if (existing.dir === 'asc') return prev.map(s => s.key === key ? { ...s, dir: 'desc' } : s)
+      return prev.filter(s => s.key !== key)
+    })
   }
 
-  const handleNext = () => {
-    if (models.length === MODEL_LIMIT) {
-      fetchModels(offset + MODEL_LIMIT)
-    }
+  const getSortIndicator = (key: SortKey): string => {
+    const idx = sortStack.findIndex(s => s.key === key)
+    if (idx === -1) return ''
+    const arrow = sortStack[idx].dir === 'asc' ? '▲' : '▼'
+    return sortStack.length > 1 ? `${arrow}${idx + 1}` : arrow
   }
+
+  const displayModels = useMemo(() => {
+    let list = hideIncompatible
+      ? models.filter(m => modelMetas.get(m.value)?.compatible !== false)
+      : models
+
+    if (sortStack.length === 0) return list
+
+    return [...list].sort((a, b) => {
+      for (const { key, dir } of sortStack) {
+        let cmp = 0
+        if (key === 'name') {
+          cmp = a.label.localeCompare(b.label)
+        } else if (key === 'vocab_size') {
+          const va = modelMetas.get(a.value)?.vocab_size ?? -1
+          const vb = modelMetas.get(b.value)?.vocab_size ?? -1
+          cmp = va - vb
+        } else if (key === 'compat') {
+          const ca = modelMetas.get(a.value)?.compatible === false ? 0 : 1
+          const cb = modelMetas.get(b.value)?.compatible === false ? 0 : 1
+          cmp = ca - cb
+        }
+        if (cmp !== 0) return dir === 'asc' ? cmp : -cmp
+      }
+      return 0
+    })
+  }, [models, modelMetas, sortStack, hideIncompatible])
 
   const isBatchMode = prompt.includes('\n')
-
-  // Derive display label for selected model from the current page; fall back to the full value
   const selectedModelLabel = models.find(m => m.value === modelName)?.label ?? modelName
 
   const handleProviderChange = (newProvider: string) => {
@@ -140,14 +212,22 @@ export default function ControlPanel({
 
       <section className="control-section">
         <h3>Model</h3>
-        
-        {/* Always show selected model */}
+
+        {/* Selected model display */}
         <div className="selected-display">
           <span className="selected-label">Selected:</span>
           <span className="selected-model">{selectedModelLabel || 'None'}</span>
+          {selectedMeta?.vocab_size != null && (
+            <span className="vocab-badge">{selectedMeta.vocab_size.toLocaleString()} tokens</span>
+          )}
         </div>
-        
-        {/* Search input */}
+        {selectedMeta && !selectedMeta.compatible && selectedMeta.compat_warnings.length > 0 && (
+          <div className="compat-warning" title={selectedMeta.compat_warnings.join(' • ')}>
+            ⚠ {selectedMeta.compat_warnings[0]}
+          </div>
+        )}
+
+        {/* Search and filter row */}
         <div className="model-search">
           <input
             type="text"
@@ -162,27 +242,65 @@ export default function ControlPanel({
           </button>
         </div>
 
-        {/* Model list with description */}
+        <label className="filter-toggle">
+          <input
+            type="checkbox"
+            checked={hideIncompatible}
+            onChange={(e) => setHideIncompatible(e.target.checked)}
+          />
+          Hide incompatible
+        </label>
+
+        {/* Model list */}
         <div className="model-list-container">
           <table className="model-list">
+            <thead>
+              <tr>
+                <th>
+                  <button type="button" className="sort-btn" onClick={() => toggleSort('name')}>
+                    Name <span className="sort-indicator">{getSortIndicator('name')}</span>
+                  </button>
+                </th>
+                <th>Stats</th>
+                <th>
+                  <button type="button" className="sort-btn" onClick={() => toggleSort('vocab_size')}>
+                    Vocab <span className="sort-indicator">{getSortIndicator('vocab_size')}</span>
+                  </button>
+                </th>
+                <th>
+                  <button type="button" className="sort-btn" onClick={() => toggleSort('compat')}>
+                    Compat <span className="sort-indicator">{getSortIndicator('compat')}</span>
+                  </button>
+                </th>
+              </tr>
+            </thead>
             <tbody>
-              {models.length === 0 ? (
+              {displayModels.length === 0 ? (
                 <tr>
-                  <td className="loading">
+                  <td colSpan={4} className="loading">
                     {!provider ? 'Select a provider first' : isLoadingModels ? 'Loading...' : 'No results'}
                   </td>
                 </tr>
               ) : (
-                models.map(m => (
-                  <tr
-                    key={m.value}
-                    className={m.value && modelName === m.value ? 'selected' : ''}
-                    onClick={() => m.value && onModelChange(m.value)}
-                  >
-                    <td className="model-name">{m.label}</td>
-                    <td className="model-desc">{m.description}</td>
-                  </tr>
-                ))
+                displayModels.map(m => {
+                  const meta = modelMetas.get(m.value)
+                  return (
+                    <tr
+                      key={m.value}
+                      className={m.value && modelName === m.value ? 'selected' : ''}
+                      onClick={() => m.value && onModelChange(m.value)}
+                    >
+                      <td className="model-name">{m.label}</td>
+                      <td className="model-desc">{m.description}</td>
+                      <td className="model-vocab">
+                        {meta ? (meta.vocab_size != null ? meta.vocab_size.toLocaleString() : '—') : '…'}
+                      </td>
+                      <td className="model-compat">
+                        {meta ? (meta.compatible ? '✓' : '⚠') : '…'}
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
@@ -190,20 +308,20 @@ export default function ControlPanel({
 
         {/* Pagination controls */}
         <div className="pagination">
-          <button 
-            type="button" 
-            onClick={handlePrev} 
+          <button
+            type="button"
+            onClick={handlePrev}
             disabled={offset === 0}
             className="pagination-btn"
           >
             ← Prev
           </button>
           <span className="pagination-info">
-            {models.length > 0 ? `${offset + 1}–${offset + models.length}` : '—'}
+            {displayModels.length > 0 ? `${offset + 1}–${offset + displayModels.length}` : '—'}
           </span>
-          <button 
-            type="button" 
-            onClick={handleNext} 
+          <button
+            type="button"
+            onClick={handleNext}
             disabled={models.length < MODEL_LIMIT}
             className="pagination-btn"
           >

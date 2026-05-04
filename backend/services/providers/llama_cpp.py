@@ -3,14 +3,61 @@ Llama.cpp Model Provider
 Implementation using llama-cpp-python bindings.
 """
 import math
+import os
+from functools import lru_cache
 from typing import Any, List, Dict, Optional, Callable
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, ModelMeta
+
+
+@lru_cache(maxsize=64)
+def _fetch_llama_meta(model_id: str) -> Optional[ModelMeta]:
+    """Read GGUF header metadata without loading model weights."""
+    if not os.path.isfile(model_id):
+        return None
+
+    meta = ModelMeta(
+        model_id=model_id,
+        provider="llama-cpp",
+        compatible=False,
+        compat_warnings=["llama.cpp does not support get_vocab_embeddings() — vocabulary cloud unavailable"],
+    )
+
+    try:
+        from gguf import GGUFReader  # type: ignore[reportMissingImports]
+        reader = GGUFReader(model_id)
+        fields = reader.fields
+
+        def _int(key: str) -> Optional[int]:
+            f = fields.get(key)
+            return int(f.parts[-1]) if f is not None else None
+
+        def _str(key: str) -> Optional[str]:
+            f = fields.get(key)
+            if f is None:
+                return None
+            try:
+                return bytes(f.parts[-1]).decode("utf-8")
+            except Exception:
+                return None
+
+        meta.vocab_size = _int("llama.vocab_size") or _int("tokenizer.ggml.tokens")
+        meta.hidden_size = _int("llama.embedding_length")
+        meta.max_position_embeddings = _int("llama.context_length")
+        meta.architecture = _str("general.architecture")
+    except Exception:
+        pass
+
+    return meta
 
 
 class LlamaCppProvider(ModelProvider):
     """Model provider using llama-cpp-python."""
 
     PROVIDER_LABEL = "llama.cpp (Local GGUF)"
+
+    @classmethod
+    def model_meta(cls, model_id: str) -> Optional[ModelMeta]:
+        return _fetch_llama_meta(model_id)
 
     @classmethod
     def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:

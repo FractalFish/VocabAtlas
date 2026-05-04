@@ -3,8 +3,9 @@ Sentence Transformers Provider
 Lightweight embedding provider using sentence-transformers library.
 Designed specifically for generating text embeddings efficiently.
 """
+from functools import lru_cache
 from typing import List, Optional, Callable
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, get_default_device
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, ModelMeta, get_default_device
 
 
 def _import_sentence_transformers():
@@ -18,10 +19,38 @@ def _import_sentence_transformers():
         )
 
 
+@lru_cache(maxsize=256)
+def _fetch_st_meta(model_id: str) -> Optional[ModelMeta]:
+    """Fetch sentence-transformer model metadata via HF Hub config.json."""
+    import json
+    try:
+        from huggingface_hub import hf_hub_download
+        config_path = hf_hub_download(repo_id=model_id, filename="config.json")
+        with open(config_path) as f:
+            config = json.load(f)
+        return ModelMeta(
+            model_id=model_id,
+            provider="sentence-transformers",
+            vocab_size=config.get("vocab_size"),
+            architecture=(config.get("architectures") or [None])[0],
+            hidden_size=config.get("hidden_size"),
+            max_position_embeddings=config.get("max_position_embeddings"),
+            gated=False,
+            compatible=False,
+            compat_warnings=["Sentence Transformers do not support generate() — use for vocabulary embeddings only"],
+        )
+    except Exception:
+        return None
+
+
 class SentenceTransformerProvider(ModelProvider):
     """Model provider using Sentence Transformers for efficient embeddings."""
 
     PROVIDER_LABEL = "Sentence Transformers"
+
+    @classmethod
+    def model_meta(cls, model_id: str) -> Optional[ModelMeta]:
+        return _fetch_st_meta(model_id)
 
     @classmethod
     def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:

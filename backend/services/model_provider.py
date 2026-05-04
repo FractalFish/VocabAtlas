@@ -3,7 +3,7 @@ Model Provider Abstract Interface
 Defines the contract for all LLM backends (llama.cpp, Hugging Face, etc.)
 """
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Callable
 
 
@@ -50,6 +50,21 @@ class ProviderInfo:
     label: str
 
 
+@dataclass
+class ModelMeta:
+    """Lightweight model metadata fetched without loading weights."""
+    model_id: str
+    provider: str
+    vocab_size: Optional[int] = None
+    architecture: Optional[str] = None
+    hidden_size: Optional[int] = None
+    num_parameters: Optional[int] = None
+    max_position_embeddings: Optional[int] = None
+    gated: bool = False
+    compatible: bool = True
+    compat_warnings: List[str] = field(default_factory=list)
+
+
 class ModelProvider(ABC):
     """Abstract base class for model providers."""
 
@@ -60,6 +75,11 @@ class ModelProvider(ABC):
         self._model = None
         self._tokenizer = None
         self._model_loaded = False
+
+    @classmethod
+    def model_meta(cls, model_id: str) -> Optional['ModelMeta']:
+        """Return lightweight metadata without loading weights. Override in subclasses."""
+        return None
 
     @classmethod
     def get_provider_info(cls) -> ProviderInfo:
@@ -130,4 +150,4 @@ class ModelProvider(ABC):
 
 
 # Export for convenience
-__all__ = ["ModelProvider", "TokenInfo", "GenerationStep"]
+__all__ = ["ModelProvider", "ModelMeta", "TokenInfo", "GenerationStep"]
