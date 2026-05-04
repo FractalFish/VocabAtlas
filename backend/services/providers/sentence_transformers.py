@@ -64,8 +64,7 @@ class SentenceTransformerProvider(ModelProvider):
         from huggingface_hub import HfApi
         api = HfApi()
         
-        # Fetch more than limit to handle client-side filtering
-        fetch_limit = max(limit * 3, 50)
+        fetch_limit = min(max(limit * 2, 100), 200)
         
         # Build search query - always search sentence-transformers
         search_query = "sentence-transformers"

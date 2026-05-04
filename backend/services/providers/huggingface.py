@@ -54,12 +54,35 @@ def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
     try:
         from huggingface_hub import hf_hub_download, HfApi
 
-        config_path = hf_hub_download(repo_id=model_id, filename="config.json")
-        with open(config_path) as f:
-            config = json.load(f)
+        # Check gated status first — model_info() returns public metadata without auth
+        gated = False
+        try:
+            info = HfApi().model_info(model_id)
+            gated = bool(getattr(info, "gated", False))
+        except Exception:
+            pass
+
+        try:
+            config_path = hf_hub_download(repo_id=model_id, filename="config.json")
+            with open(config_path) as f:
+                config = json.load(f)
+        except Exception:
+            # Config unavailable — gated without token, private repo, or network error
+            compat_warnings: List[str] = []
+            if gated and not os.environ.get("HF_TOKEN"):
+                compat_warnings.append("Model is gated — set HF_TOKEN env var to access")
+            else:
+                compat_warnings.append("Model config unavailable")
+            return ModelMeta(
+                model_id=model_id,
+                provider="huggingface",
+                gated=gated,
+                compatible=True,
+                compat_warnings=compat_warnings,
+            )
 
         architecture = (config.get("architectures") or [None])[0]
-        compat_warnings: List[str] = []
+        compat_warnings = []
         compatible = True
         arch = architecture or ""
         if not any(lm in arch for lm in ["LMHead", "CausalLM", "ForCausalLM"]):
@@ -67,17 +90,8 @@ def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
             compat_warnings.append(
                 f"Architecture '{arch or 'unknown'}' has no LM head — generate() unavailable"
             )
-
-        gated = False
-        num_parameters = None
-        try:
-            info = HfApi().model_info(model_id)
-            gated = bool(getattr(info, "gated", False))
-            num_parameters = getattr(info, "safetensors", {}) and None  # not reliably in API
-            if gated and not os.environ.get("HF_TOKEN"):
-                compat_warnings.append("Model is gated — set HF_TOKEN env var to access")
-        except Exception:
-            pass
+        if gated and not os.environ.get("HF_TOKEN"):
+            compat_warnings.append("Model is gated — set HF_TOKEN env var to access")
 
         return ModelMeta(
             model_id=model_id,
@@ -85,7 +99,7 @@ def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
             vocab_size=config.get("vocab_size"),
             architecture=architecture,
             hidden_size=config.get("hidden_size"),
-            num_parameters=num_parameters,
+            num_parameters=None,
             max_position_embeddings=config.get("max_position_embeddings"),
             gated=gated,
             compatible=compatible,
@@ -116,8 +130,8 @@ class HuggingFaceProvider(ModelProvider):
         from huggingface_hub import HfApi
         api = HfApi()
         
-        # Fetch more than limit to handle client-side filtering
-        fetch_limit = max(limit * 3, 100)
+        # Cap at 200 — client fetches 100 at a time; over-fetch slightly to absorb filtering
+        fetch_limit = min(max(limit * 2, 100), 200)
 
         # Restrict to text-generation so encoder-only, vision, and embedding
         # models don't appear — they can't serve generate() and would all show ⚠.
