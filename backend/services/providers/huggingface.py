@@ -163,6 +163,8 @@ class HuggingFaceProvider(ModelProvider):
                 value=model.id,
                 label=model.id.split("/")[-1] if "/" in model.id else model.id,
                 description=description,
+                downloads=model.downloads or None,
+                likes=model.likes or None,
             ))
         
         return filtered[offset:offset + limit]

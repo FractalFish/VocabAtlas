@@ -41,6 +41,8 @@ class ModelInfo:
     value: str
     label: str
     description: str
+    downloads: Optional[int] = None
+    likes: Optional[int] = None
 
 
 @dataclass

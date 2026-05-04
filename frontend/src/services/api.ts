@@ -156,13 +156,13 @@ export const api = {
     }
   },
 
-  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string }>> => {
+  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null }>> => {
     const params: Record<string, string> = { provider }
     if (offset !== undefined) params.offset = String(offset)
     if (limit !== undefined) params.limit = String(limit)
     if (search) params.search = search
     
-    const { data } = await client.get<Array<{ value: string; label: string; description: string }>>('/models', { params })
+    const { data } = await client.get<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null }>>('/models', { params })
     return data
   },
 

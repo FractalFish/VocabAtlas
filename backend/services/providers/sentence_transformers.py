@@ -36,8 +36,8 @@ def _fetch_st_meta(model_id: str) -> Optional[ModelMeta]:
             hidden_size=config.get("hidden_size"),
             max_position_embeddings=config.get("max_position_embeddings"),
             gated=False,
-            compatible=False,
-            compat_warnings=["Sentence Transformers do not support generate() — use for vocabulary embeddings only"],
+            compatible=True,
+            compat_warnings=["Generation not supported — embedding and vocabulary visualization only"],
         )
     except Exception:
         return None
@@ -92,6 +92,8 @@ class SentenceTransformerProvider(ModelProvider):
                 value=model.id,
                 label=model.id.replace("sentence-transformers/", ""),
                 description=description,
+                downloads=model.downloads or None,
+                likes=model.likes or None,
             ))
 
         return filtered[offset:offset + limit]

@@ -283,16 +283,6 @@
   white-space: nowrap;
 }
 
-.model-compat {
-  text-align: center;
-  font-size: 0.8rem;
-  color: #4ade80;
-}
-
-.model-compat:has-text('⚠') {
-  color: #f59e0b;
-}
-
 .model-list tbody tr {
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -312,9 +302,24 @@
 }
 
 .model-name {
+  position: relative;
   font-weight: 500;
   color: #fff;
+  padding-right: 1.4rem;
 }
+
+.compat-indicator {
+  position: absolute;
+  top: 50%;
+  right: 0.3rem;
+  transform: translateY(-50%);
+  font-size: 0.6rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.compat-ok { color: #4ade80; }
+.compat-warn { color: #f59e0b; }
 
 .model-list .loading {
   text-align: center;

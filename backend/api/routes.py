@@ -152,7 +152,8 @@ async def list_models(provider: str, offset: int = 0, limit: int = 20, search: s
     """
     models = ModelRegistry.list_models(provider, offset=offset, limit=limit, search=search)
     return [
-        {"value": m.value, "label": m.label, "description": m.description}
+        {"value": m.value, "label": m.label, "description": m.description,
+         "downloads": m.downloads, "likes": m.likes}
         for m in models
     ]
 

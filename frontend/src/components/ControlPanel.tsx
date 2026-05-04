@@ -24,6 +24,8 @@ interface ModelOption {
   value: string
   label: string
   description?: string
+  downloads: number | null
+  likes: number | null
 }
 
 interface ProviderOption {
@@ -31,7 +33,7 @@ interface ProviderOption {
   label: string
 }
 
-type SortKey = 'name' | 'vocab_size' | 'compat'
+type SortKey = 'name' | 'downloads' | 'vocab_size'
 type SortDir = 'asc' | 'desc'
 interface SortEntry { key: SortKey; dir: SortDir }
 
@@ -88,7 +90,7 @@ export default function ControlPanel({
     if (!provider) return
     setIsLoadingModels(true)
     api.listModels(provider, 0, FETCH_LIMIT, newSearch || undefined).then((modelList) => {
-      setAllModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description })))
+      setAllModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description, downloads: m.downloads, likes: m.likes })))
       setPage(0)
       setSearch(newSearch)
     }).catch(console.error).finally(() => setIsLoadingModels(false))
@@ -165,14 +167,12 @@ export default function ControlPanel({
         let cmp = 0
         if (key === 'name') {
           cmp = a.label.localeCompare(b.label)
+        } else if (key === 'downloads') {
+          cmp = (a.downloads ?? -1) - (b.downloads ?? -1)
         } else if (key === 'vocab_size') {
           const va = modelMetas.get(a.value)?.vocab_size ?? -1
           const vb = modelMetas.get(b.value)?.vocab_size ?? -1
           cmp = va - vb
-        } else if (key === 'compat') {
-          const ca = modelMetas.get(a.value)?.compatible === false ? 0 : 1
-          const cb = modelMetas.get(b.value)?.compatible === false ? 0 : 1
-          cmp = ca - cb
         }
         if (cmp !== 0) return dir === 'asc' ? cmp : -cmp
       }
@@ -260,15 +260,14 @@ export default function ControlPanel({
                     Name <span className="sort-indicator">{getSortIndicator('name')}</span>
                   </button>
                 </th>
-                <th>Stats</th>
                 <th>
-                  <button type="button" className="sort-btn" onClick={() => toggleSort('vocab_size')}>
-                    Vocab <span className="sort-indicator">{getSortIndicator('vocab_size')}</span>
+                  <button type="button" className="sort-btn" onClick={() => toggleSort('downloads')}>
+                    Downloads <span className="sort-indicator">{getSortIndicator('downloads')}</span>
                   </button>
                 </th>
                 <th>
-                  <button type="button" className="sort-btn" onClick={() => toggleSort('compat')}>
-                    Compat <span className="sort-indicator">{getSortIndicator('compat')}</span>
+                  <button type="button" className="sort-btn" onClick={() => toggleSort('vocab_size')}>
+                    Vocab <span className="sort-indicator">{getSortIndicator('vocab_size')}</span>
                   </button>
                 </th>
               </tr>
@@ -276,7 +275,7 @@ export default function ControlPanel({
             <tbody>
               {displayModels.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="loading">
+                  <td colSpan={3} className="loading">
                     {!provider ? 'Select a provider first' : isLoadingModels ? 'Loading...' : 'No results'}
                   </td>
                 </tr>
@@ -289,13 +288,19 @@ export default function ControlPanel({
                       className={m.value && modelName === m.value ? 'selected' : ''}
                       onClick={() => m.value && onModelChange(m.value)}
                     >
-                      <td className="model-name">{m.label}</td>
-                      <td className="model-desc">{m.description}</td>
+                      <td className="model-name">
+                        {m.label}
+                        {meta != null && (
+                          <span className={`compat-indicator ${meta.compatible ? 'compat-ok' : 'compat-warn'}`}>
+                            {meta.compatible ? '✓' : '⚠'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="model-desc">
+                        {m.downloads != null ? m.downloads.toLocaleString() : '—'}
+                      </td>
                       <td className="model-vocab">
                         {meta === undefined ? '…' : meta === null ? '—' : meta.vocab_size != null ? meta.vocab_size.toLocaleString() : '—'}
-                      </td>
-                      <td className="model-compat">
-                        {meta === undefined ? '…' : meta === null ? '—' : meta.compatible ? '✓' : '⚠'}
                       </td>
                     </tr>
                   )
