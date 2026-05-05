@@ -185,7 +185,7 @@ interface CameraControllerProps {
 
 function CameraController({ controlsRef }: CameraControllerProps) {
   const { camera } = useThree()
-  const { trajectory, embeddings, cameraFocusTarget, setCameraFocusTarget, refocusRequestId } = useStore()
+  const { trajectory, embeddings, vocabularyPositions, cameraFocusTarget, setCameraFocusTarget, refocusRequestId } = useStore()
   const hasFocusedThisGeneration = useRef(false)
   const prevIsGenerating = useRef(false)
 
@@ -223,9 +223,9 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     if (anim.t >= 1) anim.active = false
   })
   
-  // Compute focus target from trajectory or embeddings
+  // Compute focus target from trajectory or embeddings or vocabulary
   const focusTarget = useMemo(() => {
-    // Priority: trajectory steps > embeddings > origin
+    // Priority: trajectory steps > embeddings > vocabulary > origin
     const points: [number, number, number][] = []
     
     if (trajectory.steps.length > 0) {
@@ -237,6 +237,11 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     } else if (embeddings.length > 0) {
       embeddings.forEach(emb => {
         if (emb.position) points.push(emb.position)
+      })
+    } else if (vocabularyPositions && vocabularyPositions.tokens.length > 0) {
+      // Use vocabulary centroid as fallback focus target
+      vocabularyPositions.tokens.forEach(token => {
+        points.push(token.position)
       })
     }
     
@@ -336,7 +341,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
 
 // Single status overlay to avoid overlapping messages
 function StatusOverlay() {
-  const { vocabularyLoading, embeddings, trajectory } = useStore()
+  const { vocabularyLoading, embeddings, trajectory, vocabularyPositions } = useStore()
 
   if (vocabularyLoading) {
     return (
@@ -349,7 +354,7 @@ function StatusOverlay() {
     )
   }
 
-  if (embeddings.length === 0 && trajectory.steps.length === 0 && !trajectory.isGenerating) {
+  if (embeddings.length === 0 && trajectory.steps.length === 0 && !trajectory.isGenerating && (!vocabularyPositions || vocabularyPositions.tokens.length === 0)) {
     return (
       <Html center>
         <div style={{ color: '#888', textAlign: 'center' }}>
