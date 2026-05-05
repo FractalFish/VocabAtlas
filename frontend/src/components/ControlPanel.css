@@ -73,6 +73,30 @@
   to { opacity: 1; }
 }
 
+/* Section sublabel — small label above a field within a section */
+
+.section-sublabel {
+  font-size: 0.7rem;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.3rem;
+}
+
+/* Thin rule used to separate logical groups within a section */
+
+.section-divider {
+  border: none;
+  border-top: 1px solid #333;
+  margin: 0.75rem 0;
+}
+
+/* Selected display with top spacing when preceded by another field */
+
+.selected-display--spaced {
+  margin-top: 0.75rem;
+}
+
 /* Provider select */
 
 .provider-select {
