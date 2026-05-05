@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, MouseEvent as ReactMouseEvent } from 'react'
 
 export function useResizable(
   storageKey: string,
@@ -15,7 +15,7 @@ export function useResizable(
 
   const sidebarRef = useRef<HTMLElement | null>(null)
 
-  const handleMouseDown = (e: React.MouseEvent) => {
+  const handleMouseDown = (e: ReactMouseEvent) => {
     e.preventDefault()
     const el = sidebarRef.current
     const startX = e.clientX
@@ -31,9 +31,10 @@ export function useResizable(
       el.style.minWidth = `${w}px`
     }
 
-    const onUp = (ev: MouseEvent) => {
-      const delta = side === 'left' ? ev.clientX - startX : startX - ev.clientX
-      const final = Math.min(max, Math.max(min, startWidth + delta))
+    const onUp = () => {
+      const el = sidebarRef.current
+      const currentWidth = el ? parseInt(el.style.width, 10) || width : width
+      const final = Math.min(max, Math.max(min, currentWidth))
       setWidth(final)
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
