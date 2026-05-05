@@ -1,13 +1,14 @@
 .sidebar-right {
-  width: 17.5vw;
-  min-width: 220px;
-  max-width: 340px;
-  flex-shrink: 0;
+  width: clamp(180px, 18vw, 480px);
   background-color: #1a1a1a;
   border-left: 1px solid #333;
   display: flex;
   flex-direction: column;
-  transition: width 0.3s ease, min-width 0.3s ease;
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  z-index: 10;
 }
 
 .sidebar-right.collapsed {

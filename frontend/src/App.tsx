@@ -6,6 +6,7 @@ import VisualizationControls from './components/VisualizationControls'
 import TrajectorySidebar from './components/TrajectorySidebar'
 import EmbeddingSidebar from './components/EmbeddingSidebar'
 import { useStore } from './hooks/useStore'
+import { useResizable } from './hooks/useResizable'
 import { api, streamGenerate } from './services/api'
 import './App.css'
 
@@ -274,6 +275,7 @@ function App() {
   const statusDisplay = getStatusDisplay()
 
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true)
+  const { width: leftWidth, sidebarRef: leftSidebarRef, handleMouseDown: leftResizeDown } = useResizable('ll-left-sidebar', 0.22, 'left')
 
   return (
     <div className="app">
@@ -285,17 +287,21 @@ function App() {
           <span className="status-text">{statusDisplay.text}</span>
           {statusDisplay.showProgress && statusDisplay.progress !== null && (
             <div className="status-progress">
-              <div 
-                className="status-progress-bar" 
+              <div
+                className="status-progress-bar"
                 style={{ width: `${Math.round((statusDisplay.progress ?? 0) * 100)}%` }}
               />
             </div>
           )}
         </div>
       </header>
-      
+
       <main className="app-main">
-        <aside className={`sidebar ${leftSidebarOpen ? '' : 'collapsed'}`}>
+        <aside
+          ref={(el) => { leftSidebarRef.current = el }}
+          className={`sidebar ${leftSidebarOpen ? '' : 'collapsed'}`}
+          style={leftSidebarOpen ? { width: leftWidth, minWidth: leftWidth, transition: 'none' } : undefined}
+        >
           <div className="sidebar-toggle">
             <button className="sidebar-toggle-btn" onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}>
               {leftSidebarOpen ? '◂ Collapse' : '▸'}
@@ -320,6 +326,9 @@ function App() {
               onModelChange={setModelName}
             />
           </div>
+          {leftSidebarOpen && (
+            <div className="resize-handle resize-handle--right" onMouseDown={leftResizeDown} />
+          )}
         </aside>
 
         <div className="viewer-container">

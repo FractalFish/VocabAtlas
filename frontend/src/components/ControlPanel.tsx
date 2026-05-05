@@ -197,7 +197,10 @@ export default function ControlPanel({
   return (
     <div className="control-panel">
       <section className="control-section">
-        <h3>Model Provider</h3>
+        <h3>Model</h3>
+
+        {/* Provider */}
+        <div className="section-sublabel">Provider</div>
         <select
           value={provider}
           onChange={(e) => handleProviderChange(e.target.value)}
@@ -207,13 +210,9 @@ export default function ControlPanel({
             <option key={p.value} value={p.value}>{p.label}</option>
           ))}
         </select>
-      </section>
-
-      <section className="control-section">
-        <h3>Model</h3>
 
         {/* Selected model display */}
-        <div className="selected-display">
+        <div className="selected-display selected-display--spaced">
           <span className="selected-label">Selected:</span>
           <span className="selected-model">{selectedModelLabel || 'None'}</span>
           {selectedMeta?.vocab_size != null && (
@@ -334,10 +333,9 @@ export default function ControlPanel({
             Next →
           </button>
         </div>
-      </section>
 
-      <section className="control-section">
-        <h3>Load Vocabulary</h3>
+        {/* Load Vocabulary */}
+        <hr className="section-divider" />
         <button
           type="button"
           onClick={onLoadVocabulary}
