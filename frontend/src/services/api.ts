@@ -6,6 +6,19 @@ const client = axios.create({
   timeout: 30000,
 })
 
+export interface ModelMeta {
+  model_id: string
+  provider: string
+  vocab_size: number | null
+  architecture: string | null
+  hidden_size: number | null
+  num_parameters: number | null
+  max_position_embeddings: number | null
+  gated: boolean
+  compatible: boolean
+  compat_warnings: string[]
+}
+
 export interface GenerateRequest {
   prompt: string
   model_provider?: string
@@ -131,13 +144,25 @@ export const api = {
     return data
   },
 
-  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string }>> => {
+  getModelInfo: async (provider: string, modelId: string): Promise<ModelMeta | null> => {
+    try {
+      const { data } = await client.get<ModelMeta>('/model-info', {
+        params: { provider, model_id: modelId },
+        timeout: 5000,
+      })
+      return data
+    } catch {
+      return null
+    }
+  },
+
+  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null }>> => {
     const params: Record<string, string> = { provider }
     if (offset !== undefined) params.offset = String(offset)
     if (limit !== undefined) params.limit = String(limit)
     if (search) params.search = search
     
-    const { data } = await client.get<Array<{ value: string; label: string; description: string }>>('/models', { params })
+    const { data } = await client.get<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null }>>('/models', { params })
     return data
   },
 
