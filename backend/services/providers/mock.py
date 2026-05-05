@@ -6,7 +6,7 @@ Thread-safe: Uses random.Random instances instead of global random state.
 """
 import random
 from typing import List, Dict, Optional, Callable
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, ModelMeta
 
 
 class MockProvider(ModelProvider):
@@ -16,6 +16,21 @@ class MockProvider(ModelProvider):
     """
 
     PROVIDER_LABEL = "Mock (Testing)"
+
+    @classmethod
+    def model_meta(cls, model_id: str) -> ModelMeta:
+        return ModelMeta(
+            model_id=model_id,
+            provider="mock",
+            vocab_size=50257,
+            architecture="MockCausalLM",
+            hidden_size=768,
+            num_parameters=117_000_000,
+            max_position_embeddings=1024,
+            gated=False,
+            compatible=True,
+            compat_warnings=[],
+        )
 
     @classmethod
     def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:

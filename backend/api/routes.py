@@ -10,6 +10,7 @@ from api.models import (
     EvaluationRequest, EvaluationResponse,
     VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
     LoadingStatusResponse,
+    ModelMetaResponse,
 )
 from services.model_provider import ModelProvider, ModelInfo
 from services.providers.registry import get_provider, ModelRegistry
@@ -110,6 +111,37 @@ async def health_check():
     )
 
 
+@router.get("/model-info", response_model=ModelMetaResponse)
+async def get_model_info(provider: str, model_id: str):
+    """Return lightweight model metadata without loading weights.
+
+    Fetches config.json (HuggingFace/ST) or reads GGUF header (llama.cpp) to
+    surface vocab_size, architecture, and compatibility without downloading weights.
+    Results are cached in-process (lru_cache per provider).
+    """
+    loop = asyncio.get_event_loop()
+    meta = await loop.run_in_executor(
+        None, lambda: ModelRegistry.model_meta(provider, model_id)
+    )
+    if meta is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Could not fetch metadata for '{provider}/{model_id}'"
+        )
+    return ModelMetaResponse(
+        model_id=meta.model_id,
+        provider=meta.provider,
+        vocab_size=meta.vocab_size,
+        architecture=meta.architecture,
+        hidden_size=meta.hidden_size,
+        num_parameters=meta.num_parameters,
+        max_position_embeddings=meta.max_position_embeddings,
+        gated=meta.gated,
+        compatible=meta.compatible,
+        compat_warnings=meta.compat_warnings,
+    )
+
+
 @router.get("/models", response_model=list[dict])
 async def list_models(provider: str, offset: int = 0, limit: int = 20, search: str = None):
     """List available models for a provider with pagination and search.
@@ -120,7 +152,8 @@ async def list_models(provider: str, offset: int = 0, limit: int = 20, search: s
     """
     models = ModelRegistry.list_models(provider, offset=offset, limit=limit, search=search)
     return [
-        {"value": m.value, "label": m.label, "description": m.description}
+        {"value": m.value, "label": m.label, "description": m.description,
+         "downloads": m.downloads, "likes": m.likes}
         for m in models
     ]
 

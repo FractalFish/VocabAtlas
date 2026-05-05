@@ -3,7 +3,7 @@ Model Provider Registry
 Factory for creating model providers based on configuration.
 """
 from typing import Optional, List
-from ..model_provider import ModelProvider, ModelInfo, ProviderInfo
+from ..model_provider import ModelProvider, ModelInfo, ModelMeta, ProviderInfo
 from .llama_cpp import LlamaCppProvider
 from .huggingface import HuggingFaceProvider
 from .mock import MockProvider
@@ -57,6 +57,14 @@ class ModelRegistry:
             info = provider_cls.get_provider_info()
             results.append(ProviderInfo(value=key, label=info.label))
         return results
+
+    @classmethod
+    def model_meta(cls, provider_type: str, model_id: str) -> Optional[ModelMeta]:
+        """Return lightweight model metadata without loading weights."""
+        provider_type = provider_type.lower()
+        if provider_type not in cls._providers:
+            return None
+        return cls._providers[provider_type].model_meta(model_id)
 
     @classmethod
     def list_models(cls, provider_type: str, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
@@ -115,4 +123,4 @@ def get_provider(provider_type: str, **kwargs) -> ModelProvider:
     return ModelRegistry.create(provider_type, **kwargs)
 
 
-__all__ = ["ModelRegistry", "get_model_provider", "get_provider"]
+__all__ = ["ModelRegistry", "ModelMeta", "get_model_provider", "get_provider"]

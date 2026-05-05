@@ -149,5 +149,43 @@ def test_embed_batch_default_provider():
     assert data[1]["provider"] == "sentence-transformers"
 
 
+def test_model_info_mock():
+    """Mock provider returns full metadata without loading the model."""
+    response = client.get("/api/model-info?provider=mock&model_id=mock")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["model_id"] == "mock"
+    assert data["provider"] == "mock"
+    assert data["vocab_size"] == 50257
+    assert data["architecture"] == "MockCausalLM"
+    assert data["compatible"] is True
+    assert data["gated"] is False
+    assert isinstance(data["compat_warnings"], list)
+    assert len(data["compat_warnings"]) == 0
+
+
+def test_model_info_does_not_touch_model_registry():
+    """model-info must never load a model into the inference registry."""
+    from api.routes import _model_registry
+    registry_snapshot = set(_model_registry.keys())
+    client.get("/api/model-info?provider=mock&model_id=mock")
+    assert set(_model_registry.keys()) == registry_snapshot
+
+
+def test_model_info_unknown_provider():
+    """Unknown provider returns 404."""
+    response = client.get("/api/model-info?provider=nonexistent&model_id=gpt2")
+    assert response.status_code == 404
+
+
+def test_model_info_response_shape():
+    """Response always includes all required fields."""
+    response = client.get("/api/model-info?provider=mock&model_id=mock")
+    data = response.json()
+    for field in ["model_id", "provider", "vocab_size", "architecture", "hidden_size",
+                  "num_parameters", "max_position_embeddings", "gated", "compatible", "compat_warnings"]:
+        assert field in data, f"Missing field: {field}"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

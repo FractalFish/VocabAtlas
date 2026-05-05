@@ -5,6 +5,7 @@ Implementation using Transformers library (GPT-2, Llama, etc.)
 NOTE: Dependencies are imported lazily to allow optional installation.
 Install with: pip install transformers torch
 """
+from functools import lru_cache
 from typing import List, Dict, Optional, Callable, TYPE_CHECKING
 import os
 
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
         PreTrainedTokenizer,
     )
 
-from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, get_default_device
+from ..model_provider import ModelProvider, TokenInfo, GenerationStep, ModelInfo, ModelMeta, get_default_device
 
 
 def _import_torch():
@@ -46,10 +47,76 @@ def _import_transformers():
         )
 
 
+@lru_cache(maxsize=256)
+def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
+    """Fetch HuggingFace model metadata via config.json — no weights downloaded."""
+    import json
+    try:
+        from huggingface_hub import hf_hub_download, HfApi
+
+        # Check gated status first — model_info() returns public metadata without auth
+        gated = False
+        try:
+            info = HfApi().model_info(model_id)
+            gated = bool(getattr(info, "gated", False))
+        except Exception:
+            pass
+
+        try:
+            config_path = hf_hub_download(repo_id=model_id, filename="config.json")
+            with open(config_path) as f:
+                config = json.load(f)
+        except Exception:
+            # Config unavailable — gated without token, private repo, or network error
+            compat_warnings: List[str] = []
+            if gated and not os.environ.get("HF_TOKEN"):
+                compat_warnings.append("Model is gated — set HF_TOKEN env var to access")
+            else:
+                compat_warnings.append("Model config unavailable")
+            return ModelMeta(
+                model_id=model_id,
+                provider="huggingface",
+                gated=gated,
+                compatible=True,
+                compat_warnings=compat_warnings,
+            )
+
+        architecture = (config.get("architectures") or [None])[0]
+        compat_warnings = []
+        compatible = True
+        arch = architecture or ""
+        if not any(lm in arch for lm in ["LMHead", "CausalLM", "ForCausalLM"]):
+            compatible = False
+            compat_warnings.append(
+                f"Architecture '{arch or 'unknown'}' has no LM head — generate() unavailable"
+            )
+        if gated and not os.environ.get("HF_TOKEN"):
+            compat_warnings.append("Model is gated — set HF_TOKEN env var to access")
+
+        return ModelMeta(
+            model_id=model_id,
+            provider="huggingface",
+            vocab_size=config.get("vocab_size"),
+            architecture=architecture,
+            hidden_size=config.get("hidden_size"),
+            num_parameters=None,
+            max_position_embeddings=config.get("max_position_embeddings"),
+            gated=gated,
+            compatible=compatible,
+            compat_warnings=compat_warnings,
+        )
+    except Exception:
+        return None
+
+
 class HuggingFaceProvider(ModelProvider):
     """Model provider using Hugging Face Transformers."""
 
     PROVIDER_LABEL = "Hugging Face (Transformers)"
+
+    @classmethod
+    def model_meta(cls, model_id: str) -> Optional[ModelMeta]:
+        return _fetch_hf_meta(model_id)
 
     @classmethod
     def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
@@ -63,11 +130,13 @@ class HuggingFaceProvider(ModelProvider):
         from huggingface_hub import HfApi
         api = HfApi()
         
-        # Fetch more than limit to handle client-side filtering
-        fetch_limit = max(limit * 3, 100)
-        
-        # Get all text generation models with optional search
+        # Cap at 200 — client fetches 100 at a time; over-fetch slightly to absorb filtering
+        fetch_limit = min(max(limit * 2, 100), 200)
+
+        # Restrict to text-generation so encoder-only, vision, and embedding
+        # models don't appear — they can't serve generate() and would all show ⚠.
         models = api.list_models(
+            pipeline_tag="text-generation",
             sort="downloads",
             limit=fetch_limit,
             search=search,
@@ -94,6 +163,8 @@ class HuggingFaceProvider(ModelProvider):
                 value=model.id,
                 label=model.id.split("/")[-1] if "/" in model.id else model.id,
                 description=description,
+                downloads=model.downloads or None,
+                likes=model.likes or None,
             ))
         
         return filtered[offset:offset + limit]

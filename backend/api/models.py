@@ -181,6 +181,20 @@ class VocabularyPositionsResponse(BaseModel):
     )
 
 
+class ModelMetaResponse(BaseModel):
+    """Lightweight model metadata returned without loading weights."""
+    model_id: str
+    provider: str
+    vocab_size: Optional[int] = None
+    architecture: Optional[str] = None
+    hidden_size: Optional[int] = None
+    num_parameters: Optional[int] = None
+    max_position_embeddings: Optional[int] = None
+    gated: bool = False
+    compatible: bool = True
+    compat_warnings: list[str] = Field(default_factory=list)
+
+
 class VocabularyPositionsStatus(BaseModel):
     """Status of vocabulary UMAP fitting."""
     is_fitted: bool = Field(..., description="Whether vocabulary UMAP is fitted")
