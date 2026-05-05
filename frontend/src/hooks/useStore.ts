@@ -138,7 +138,7 @@ export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
   trajectoryMaxTokens: 30,
   useCustomTokenLimit: true,
   dynamicMaxCap: 150,
-  stopSequences: [],
+  stopSequences: ['<|im_end|>', '<|endoftext|>', '</s>', '<|eot_id|>'],
   enableRepetitionDetection: true,
   repetitionWindow: 24,
 }
