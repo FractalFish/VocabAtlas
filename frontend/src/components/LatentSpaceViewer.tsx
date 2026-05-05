@@ -272,7 +272,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     })
     
     return { centroid, radius: Math.max(maxDist, 2), pointCount: points.length }
-  }, [trajectory.steps, embeddings])
+  }, [trajectory.steps, embeddings, vocabularyPositions])
   
   useEffect(() => {
     const { isGenerating } = trajectory

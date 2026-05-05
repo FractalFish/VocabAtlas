@@ -1,4 +1,4 @@
-import { useState, useRef, MouseEvent as ReactMouseEvent } from 'react'
+import { useState, useRef, MouseEvent as ReactMouseEvent, useEffect } from 'react'
 
 export function useResizable(
   storageKey: string,
@@ -14,31 +14,47 @@ export function useResizable(
   })
 
   const sidebarRef = useRef<HTMLElement | null>(null)
+  const isDragging = useRef(false)
+
+  // Cleanup on unmount - prevents leaks
+  useEffect(() => {
+    const cleanup = () => {
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    window.addEventListener('blur', cleanup)
+    return () => {
+      window.removeEventListener('blur', cleanup)
+      cleanup()
+    }
+  }, [])
 
   const handleMouseDown = (e: ReactMouseEvent) => {
     e.preventDefault()
+    isDragging.current = true
     const el = sidebarRef.current
+    if (!el) return
+    
     const startX = e.clientX
-    const startWidth = el ? parseInt(el.style.width, 10) || width : width
+    const startWidth = width
+    
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
 
     const onMove = (ev: MouseEvent) => {
-      if (!el) return
+      if (!el || !isDragging.current) return
       const delta = side === 'left' ? ev.clientX - startX : startX - ev.clientX
       const w = Math.min(max, Math.max(min, startWidth + delta))
-      el.style.width = `${w}px`
-      el.style.minWidth = `${w}px`
+      // Update state during drag (React will re-render)
+      setWidth(w)
     }
 
     const onUp = () => {
-      const el = sidebarRef.current
-      const currentWidth = el ? parseInt(el.style.width, 10) || width : width
-      const final = Math.min(max, Math.max(min, currentWidth))
-      setWidth(final)
+      if (!isDragging.current) return
+      isDragging.current = false
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
-      localStorage.setItem(storageKey, String(final))
+      localStorage.setItem(storageKey, String(width))
       document.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseup', onUp)
     }
@@ -47,5 +63,5 @@ export function useResizable(
     document.addEventListener('mouseup', onUp)
   }
 
-  return { width, sidebarRef, handleMouseDown }
+  return { width, sidebarRef, handleMouseDown, isDragging }
 }
