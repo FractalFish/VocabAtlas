@@ -123,33 +123,39 @@ class VocabularyUMAPService:
     
     def fit(
         self,
-        vocab_embeddings: Dict[str, List[float]],
+        vocab_embeddings: Dict[str, List[float]] | Tuple[List[str], List[int], np.ndarray],
         model_name: str,
     ) -> VocabularyCache:
         """Fit UMAP on full vocabulary embeddings.
         
         Args:
-            vocab_embeddings: Dict mapping token text to embedding vector
+            vocab_embeddings: Either:
+                - Dict[str, List[float]] mapping token text to embedding (legacy)
+                - Tuple of (token_texts, token_ids, np.ndarray) (memory-efficient)
             model_name: Model identifier for cache key
             
         Returns:
             VocabularyCache with positions for all tokens
         """
-        vocab_size = len(vocab_embeddings)
+        # Accept both dict (legacy) and tuple (memory-efficient) formats
+        if isinstance(vocab_embeddings, tuple):
+            token_texts, token_ids, embeddings = vocab_embeddings
+            vocab_size = len(token_texts)
+            # Ensure float32
+            if embeddings.dtype != np.float32:
+                embeddings = embeddings.astype(np.float32)
+        else:
+            vocab_size = len(vocab_embeddings)
+            token_texts = list(vocab_embeddings.keys())
+            embeddings = np.array([vocab_embeddings[t] for t in token_texts], dtype=np.float32)
+            token_ids = list(range(vocab_size))
+        
         model_hash = self._compute_model_hash(model_name, vocab_size)
         
         logger.info(
             "Fitting vocabulary UMAP for %s (%d tokens, hash=%s)...",
             model_name, vocab_size, model_hash
         )
-        
-        # Convert to arrays with explicit float32 to save memory
-        token_texts = list(vocab_embeddings.keys())
-        embeddings = np.array([vocab_embeddings[t] for t in token_texts], dtype=np.float32)
-        
-        # We need token IDs - for now, use index as pseudo-ID
-        # In practice, the provider should give us token_id -> embedding mapping
-        token_ids = list(range(vocab_size))
         
         # Normalize embeddings
         self._scaler = StandardScaler()
@@ -184,8 +190,8 @@ class VocabularyUMAPService:
         self._cache = VocabularyCache(
             model_hash=model_hash,
             model_name=model_name,
-            token_ids=token_ids,
-            token_texts=token_texts,
+            token_ids=token_ids if isinstance(token_ids, list) else list(token_ids),
+            token_texts=token_texts if isinstance(token_texts, list) else list(token_texts),
             positions_3d=positions_3d,
         )
         self._model_hash = model_hash

@@ -10,6 +10,15 @@ interface VisualizationParams {
   nodeOverlapSpread: number
 }
 
+interface GenerationParams {
+  trajectoryMaxTokens: number
+  useCustomTokenLimit: boolean
+  dynamicMaxCap: number
+  stopSequences: string[]
+  enableRepetitionDetection: boolean
+  repetitionWindow: number
+}
+
 interface SceneParams {
   autoRotate: boolean
   autoRotateSpeed: number
@@ -45,8 +54,9 @@ interface AppState {
   vocabularyError: string | null
   visualizationParams: VisualizationParams
   sceneParams: SceneParams
+  generationParams: GenerationParams
   loadingStatus: LoadingStatus
-  
+
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
   removeEmbedding: (id: number) => void
@@ -58,17 +68,17 @@ interface AppState {
   setSelectedStepIndex: (index: number | null) => void
   setLODConfig: (config: LODConfig) => void
   setCameraDistance: (distance: number) => void
-  
+
   startGeneration: (prompt: string, modelName?: string) => void
   addTrajectoryStep: (step: TrajectoryStep) => void
   clearTrajectory: () => void
   setGenerating: (isGenerating: boolean) => void
-  
+
   // Vocabulary UMAP actions
   setVocabularyPositions: (positions: VocabularyPositions | null) => void
   setVocabularyLoading: (loading: boolean) => void
   setVocabularyError: (error: string | null) => void
-  
+
   // Visualization parameters actions
   setVisualizationParams: (params: Partial<VisualizationParams>) => void
   setNodeSize: (nodeSize: number) => void
@@ -77,7 +87,12 @@ interface AppState {
   setLabelFadeDistance: (labelFadeDistance: number) => void
   setLodDistances: (lodDistances: [number, number, number, number]) => void
   setNodeOverlapSpread: (nodeOverlapSpread: number) => void
-  
+
+  // Generation parameters actions
+  setGenerationParams: (params: Partial<GenerationParams>) => void
+  setTrajectoryMaxTokens: (maxTokens: number) => void
+  setUseCustomTokenLimit: (useCustom: boolean) => void
+
   // Scene parameters actions
   setSceneParams: (params: Partial<SceneParams>) => void
   setAutoRotate: (autoRotate: boolean) => void
@@ -87,7 +102,7 @@ interface AppState {
   setBackgroundColor: (color: string) => void
   setAmbientIntensity: (intensity: number) => void
   setFov: (fov: number) => void
-  
+
   // Loading status actions
   setLoadingStatus: (status: LoadingStatus) => void
 
@@ -119,11 +134,20 @@ export const DEFAULT_VIS_PARAMS = {
   nodeOverlapSpread: 0.1,
 }
 
+export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
+  trajectoryMaxTokens: 30,
+  useCustomTokenLimit: true,
+  dynamicMaxCap: 150,
+  stopSequences: ['<|im_end|>', '<|endoftext|>', '</s>', '<|eot_id|>'],
+  enableRepetitionDetection: true,
+  repetitionWindow: 24,
+}
+
 export const DEFAULT_SCENE_PARAMS = {
   autoRotate: false,
   autoRotateSpeed: 1.0,
-  showAxes: false,
-  showGrid: false,
+  showAxes: true,
+  showGrid: true,
   backgroundColor: '#1a1a1a',
   ambientIntensity: 0.5,
   fov: 50,
@@ -132,7 +156,7 @@ export const DEFAULT_SCENE_PARAMS = {
 export const useStore = create<AppState>((set) => ({
   embeddings: [],
   clusters: [],
-  modelProvider: 'sentence-transformers',
+  modelProvider: 'huggingface',
   modelName: '',
   selectedEmbedding: null,
   selectedStepIndex: null,
@@ -149,6 +173,7 @@ export const useStore = create<AppState>((set) => ({
   vocabularyError: null,
   visualizationParams: { ...DEFAULT_VIS_PARAMS },
   sceneParams: { ...DEFAULT_SCENE_PARAMS },
+  generationParams: { ...DEFAULT_GENERATION_PARAMS },
   loadingStatus: {
     stage: 'idle',
     message: 'Initializing...',
@@ -168,31 +193,31 @@ export const useStore = create<AppState>((set) => ({
   setEmbeddings: (embeddings) => set((state) => ({
     embeddings: typeof embeddings === 'function' ? embeddings(state.embeddings) : embeddings
   })),
-  
+
   addEmbedding: (embedding) => set((state) => ({
     embeddings: [...state.embeddings, embedding]
   })),
-  
+
   removeEmbedding: (id) => set((state) => ({
     embeddings: state.embeddings.filter(e => e.id !== id)
   })),
-  
+
   clearEmbeddings: () => set({ embeddings: [], clusters: [] }),
-  
+
   setClusters: (clusters) => set({ clusters }),
-  
+
   setModelProvider: (modelProvider) => set({ modelProvider }),
-  
+
   setModelName: (modelName) => set({ modelName }),
-  
+
   setSelectedEmbedding: (selectedEmbedding) => set({ selectedEmbedding }),
-  
+
   setSelectedStepIndex: (selectedStepIndex) => set({ selectedStepIndex }),
-  
+
   setLODConfig: (lodConfig) => set({ lodConfig }),
-  
+
   setCameraDistance: (cameraDistance) => set({ cameraDistance }),
-  
+
   startGeneration: (prompt, modelName) => set({
     trajectory: { steps: [], isGenerating: true, currentStep: -1, prompt, modelName },
     selectedStepIndices: [],
@@ -225,7 +250,7 @@ export const useStore = create<AppState>((set) => ({
   setVocabularyPositions: (vocabularyPositions) => set({ vocabularyPositions }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
-  
+
   // Visualization parameters actions
   setVisualizationParams: (params) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, ...params }
@@ -248,7 +273,18 @@ export const useStore = create<AppState>((set) => ({
   setNodeOverlapSpread: (nodeOverlapSpread) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, nodeOverlapSpread }
   })),
-  
+
+  // Generation parameters actions
+  setGenerationParams: (params) => set((state) => ({
+    generationParams: { ...state.generationParams, ...params }
+  })),
+  setTrajectoryMaxTokens: (trajectoryMaxTokens) => set((state) => ({
+    generationParams: { ...state.generationParams, trajectoryMaxTokens }
+  })),
+  setUseCustomTokenLimit: (useCustomTokenLimit) => set((state) => ({
+    generationParams: { ...state.generationParams, useCustomTokenLimit }
+  })),
+
   // Scene parameters actions
   setSceneParams: (params) => set((state) => ({
     sceneParams: { ...state.sceneParams, ...params }
@@ -274,7 +310,7 @@ export const useStore = create<AppState>((set) => ({
   setFov: (fov) => set((state) => ({
     sceneParams: { ...state.sceneParams, fov }
   })),
-  
+
   // Loading status actions
   setLoadingStatus: (loadingStatus) => set({ loadingStatus }),
 
