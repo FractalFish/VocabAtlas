@@ -46,7 +46,7 @@ const TrajectorySidebar: React.FC = () => {
     }
   }, [trajectory.steps, searchTerm, isOpen, trajectory.isGenerating])
 
-  // When a node is clicked in the 3D view, expand and scroll to that card
+  // When a main node is clicked in the 3D view, expand and scroll to that card
   useEffect(() => {
     if (selectedStepIndex === null) return
     setExpandedSteps(prev => new Set([...prev, selectedStepIndex]))
@@ -55,6 +55,17 @@ const TrajectorySidebar: React.FC = () => {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
     }
   }, [selectedStepIndex])
+
+  // When an alt token is clicked in the 3D view, expand and scroll to its parent step card
+  useEffect(() => {
+    if (selectedAltTokenPairs.length === 0) return
+    const last = selectedAltTokenPairs[selectedAltTokenPairs.length - 1]
+    setExpandedSteps(prev => new Set([...prev, last.stepIndex]))
+    const el = itemRefs.current[last.stepIndex]
+    if (el && listRef.current) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [selectedAltTokenPairs])
 
   if (trajectory.steps.length === 0 && !trajectory.isGenerating && !trajectory.prompt) {
     return null
@@ -173,7 +184,7 @@ const TrajectorySidebar: React.FC = () => {
                         </div>
                       )}
                       {step.topKTokens.length > 0 && (() => {
-                        const tokens = step.topKTokens.slice(0, 8)
+                        const tokens = step.topKTokens
                         const maxLogit = Math.max(...tokens.map(t => t.logit))
                         const minLogit = Math.min(...tokens.map(t => t.logit))
                         const logitRange = maxLogit - minLogit || 1
