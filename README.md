@@ -134,9 +134,30 @@ The `/api/generate` endpoint supports the following parameters:
 |-----------|------|---------|-------------|
 | `prompt` | string | required | Input text to generate from |
 | `max_tokens` | int | 50 | Maximum number of tokens to generate |
-| `top_k` | int | 10 | Number of highest probability tokens to consider |
-| `top_p` | float | 0.9 | Nucleus sampling threshold (0.0 to 1.0) |
-| `temperature` | float | 0.7 | Sampling temperature |
+| `top_k` | int | 10 | Maximum number of candidate tokens to return per step |
+| `top_p` | float | 0.9 | Nucleus sampling threshold — candidates are drawn from the smallest set of tokens whose cumulative probability ≥ top_p |
+| `temperature` | float | 0.7 | Sampling temperature applied before softmax |
+
+### Generation Response Format
+
+Each `trajectory_step` SSE event contains a `TrajectoryStep` object:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `step` | int | 0-indexed position in the generated sequence |
+| `token.id` | int | Vocabulary ID of the selected token |
+| `token.text` | string | Decoded text of the selected token |
+| `token.logit` | float | **Temperature-scaled** logit (`raw_logit / temperature`). Equals the raw logit when `temperature=1.0`. |
+| `token.probability` | float | Probability from the **full-vocabulary** softmax (before top-p/k filtering). Not re-normalised. |
+| `top_k_tokens` | array | `min(top_k, nucleus_size)` candidates ordered by probability (descending). Same logit/probability conventions as `token`. |
+| `entropy` | float | Shannon entropy H = −Σ p·log(p) computed on the **full** distribution before any filtering. Lower = more confident. |
+| `embedding` | float[] | Token embedding vector (null if unavailable) |
+| `position_3d` | float[3] | Stable 3D UMAP position in vocabulary space (null if UMAP not fitted) |
+
+**Sampling behaviour:** Token selection is **greedy** — the highest-probability token
+in the filtered set is always chosen.  `top_k` and `top_p` only affect which
+*alternative candidates* (`top_k_tokens`) are shown, not which token is selected.
+See `docs/ADL.md` ADR-011 for the full pipeline specification.
 
 ## Model Providers
 
