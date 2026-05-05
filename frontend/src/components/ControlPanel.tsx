@@ -47,8 +47,17 @@ const PAGE_SIZE = 15
  * Reads/writes directly to the Zustand store's generationParams.
  */
 function TrajectoryTokenControls() {
-  const { generationParams, setGenerationParams, setTrajectoryMaxTokens, setUseCustomTokenLimit } = useStore()
+  const generationParams = useStore(state => state.generationParams)
+  const setGenerationParams = useStore(state => state.setGenerationParams)
+  const setTrajectoryMaxTokens = useStore(state => state.setTrajectoryMaxTokens)
+  const setUseCustomTokenLimit = useStore(state => state.setUseCustomTokenLimit)
+
   const [stopSeqInput, setStopSeqInput] = useState(generationParams.stopSequences.join(', '))
+
+  // Keep local input state in sync with the store if it changes elsewhere
+  useEffect(() => {
+    setStopSeqInput(generationParams.stopSequences.join(', '))
+  }, [generationParams.stopSequences])
 
   const handleStopSeqBlur = () => {
     const sequences = stopSeqInput

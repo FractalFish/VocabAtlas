@@ -346,12 +346,23 @@ class HuggingFaceProvider(ModelProvider):
                     token_texts.append(token_str)
                     token_ids.append(token_id)
                 
-                # Single bulk GPU→CPU transfer for ALL tokens at once
-                all_ids = torch.tensor(token_ids, dtype=torch.long)
-                embeddings_np = self._embedding_matrix[all_ids].cpu().numpy().astype(np.float32)
+                # Pre-allocate numpy array to avoid massive intermediate GPU tensors
+                embedding_dim = self._embedding_matrix.shape[1]
+                embeddings_np = np.zeros((total, embedding_dim), dtype=np.float32)
                 
-                if progress_callback:
-                    progress_callback(total, total)
+                # Process in batches to balance GPU memory and throughput
+                batch_size = 10000
+                for i in range(0, total, batch_size):
+                    batch_end = min(i + batch_size, total)
+                    batch_ids = token_ids[i:batch_end]
+                    
+                    # Create tensor on same device as embedding_matrix
+                    tensor_ids = torch.tensor(batch_ids, dtype=torch.long, device=self._embedding_matrix.device)
+                    batch_embeddings = self._embedding_matrix[tensor_ids].cpu().numpy().astype(np.float32)
+                    embeddings_np[i:batch_end] = batch_embeddings
+                    
+                    if progress_callback:
+                        progress_callback(batch_end, total)
             else:
                 # No embedding matrix available — return empty embeddings
                 embeddings_np = np.zeros((total, 0), dtype=np.float32)
@@ -506,7 +517,7 @@ class HuggingFaceProvider(ModelProvider):
                         break
 
                 # Stop on repetition: check if last N tokens form a repeating pattern
-                if repetition_window and len(generated_token_ids) >= repetition_window:
+                if repetition_window and len(generated_token_ids) >= 3:
                     if self._detect_repetition(generated_token_ids, repetition_window):
                         break
 

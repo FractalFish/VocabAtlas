@@ -123,7 +123,7 @@ class VocabularyUMAPService:
     
     def fit(
         self,
-        vocab_embeddings,
+        vocab_embeddings: Dict[str, List[float]] | Tuple[List[str], List[int], np.ndarray],
         model_name: str,
     ) -> VocabularyCache:
         """Fit UMAP on full vocabulary embeddings.

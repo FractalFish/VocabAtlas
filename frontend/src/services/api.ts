@@ -50,8 +50,8 @@ export const streamGenerate = (
       temperature: request.temperature ?? 0.7,
       top_k: request.top_k ?? 10,
       top_p: request.top_p ?? 0.9,
-      ...(request.stop_sequences && { stop_sequences: request.stop_sequences }),
-      ...(request.repetition_window && { repetition_window: request.repetition_window }),
+      ...(request.stop_sequences?.length && request.stop_sequences.length > 0 ? { stop_sequences: request.stop_sequences } : {}),
+      ...(request.repetition_window != null ? { repetition_window: request.repetition_window } : {}),
     }),
     signal: controller.signal,
   })
