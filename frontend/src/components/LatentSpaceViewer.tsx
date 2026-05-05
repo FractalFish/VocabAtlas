@@ -369,7 +369,7 @@ export default function LatentSpaceViewer() {
 
   return (
     <ErrorBoundary>
-      <Canvas camera={{ position: [5, 5, 5], fov: sceneParams.fov }}>
+      <Canvas camera={{ position: [5, 5, 5], fov: sceneParams.fov }} resize={{ scroll: false, debounce: { scroll: 50, resize: 0 } }}>
         <color attach="background" args={[sceneParams.backgroundColor]} />
         <PerformanceMonitor>
           <ambientLight intensity={sceneParams.ambientIntensity} />

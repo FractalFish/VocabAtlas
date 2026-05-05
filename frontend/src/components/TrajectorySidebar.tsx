@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useStore } from '../hooks/useStore'
+import { useResizable } from '../hooks/useResizable'
 import './TrajectorySidebar.css'
 
 function formatProbability(prob: number): string {
@@ -23,6 +24,8 @@ const TrajectorySidebar: React.FC = () => {
     selectedAltTokenPairs,
     toggleSelectedAltTokenPair,
   } = useStore()
+
+  const { width: rightWidth, sidebarRef: rightSidebarRef, handleMouseDown: rightResizeDown } = useResizable('ll-right-sidebar', 0.18, 'right')
 
   const [searchTerm, setSearchTerm] = useState('')
   const [isOpen, setIsOpen] = useState(true)
@@ -81,7 +84,12 @@ const TrajectorySidebar: React.FC = () => {
   })
 
   return (
-    <aside className={`sidebar-right ${isOpen ? '' : 'collapsed'}`}>
+    <aside
+      ref={(el) => { rightSidebarRef.current = el }}
+      className={`sidebar-right ${isOpen ? '' : 'collapsed'}`}
+      style={isOpen ? { width: rightWidth, minWidth: rightWidth, transition: 'none' } : undefined}
+    >
+      {isOpen && <div className="resize-handle resize-handle--left" onMouseDown={rightResizeDown} />}
       <div className="sidebar-right-toggle">
         <button className="sidebar-right-toggle-btn" onClick={() => setIsOpen(!isOpen)}>
           {isOpen ? '▸ Collapse' : '◂'}
