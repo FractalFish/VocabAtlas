@@ -46,6 +46,14 @@ def test_huggingface_get_vocab_embeddings_raises_runtime_error_when_model_not_lo
         provider.get_vocab_embeddings()
 
 
+def test_huggingface_get_vocab_hidden_states_raises_runtime_error_when_model_not_loaded():
+    """Test get_vocab_hidden_states() raises when model/tokenizer are unavailable."""
+    provider = HuggingFaceProvider(model_path="gpt2")
+
+    with pytest.raises(RuntimeError, match="Model not loaded"):
+        provider.get_vocab_hidden_states()
+
+
 def test_huggingface_generate_raises_runtime_error_when_model_not_loaded():
     """Test generate() fails when called without a loaded model."""
     provider = HuggingFaceProvider(model_path="gpt2")

@@ -269,7 +269,19 @@ class HuggingFaceProvider(ModelProvider):
         return self._tokenizer
 
     def embed(self, text: str) -> List[float]:
-        """Generate embedding for input text using mean pooling of last hidden state."""
+        """Generate embedding for input text using mean pooling of last hidden state.
+
+        This method operates in the **last_hidden_states** embedding space: the input
+        is tokenised, passed through the full transformer stack, and the last hidden
+        state is mean-pooled over the sequence length.  The result is a contextual,
+        post-transformer representation.
+
+        Note: This space is *different* from the input embedding space used by
+        :meth:`get_vocab_embeddings`.  When vocabulary UMAP is fitted on input
+        embeddings, projecting the output of this method via ``transform()`` is
+        semantically inconsistent.  Use :meth:`get_vocab_hidden_states` to fit the
+        vocabulary UMAP in the same space as this method.
+        """
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("Model not loaded. Call load_model() first.")
         
@@ -297,8 +309,18 @@ class HuggingFaceProvider(ModelProvider):
         self,
         progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> Dict[str, List[float]]:
-        """Get embeddings for all tokens in the vocabulary.
-        
+        """Get **input embeddings** for all vocabulary tokens.
+
+        Returns vectors from the token embedding lookup table
+        (``model.get_input_embeddings().weight``).  These are the token representations
+        *before* any transformer layer — context-independent and computationally cheap
+        (a single matrix lookup per token).
+
+        This is the default source for fitting the vocabulary UMAP.  The resulting
+        UMAP captures token *similarity in input space*, not the richer structure
+        computed by the transformer.  To fit the UMAP on post-transformer
+        representations instead, use :meth:`get_vocab_hidden_states`.
+
         Args:
             progress_callback: Optional callback(processed, total) for progress reporting.
         """
@@ -342,6 +364,83 @@ class HuggingFaceProvider(ModelProvider):
 
         return embeddings
 
+    def get_vocab_hidden_states(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+        batch_size: int = 256,
+    ) -> Dict[str, List[float]]:
+        """Get **last hidden states** for all vocabulary tokens.
+
+        Computes the last hidden state for each vocabulary token by running it
+        through the full model as a single-token input (``seq_len=1``).  Because
+        each token is processed without surrounding context, there is no
+        cross-token attention; however, positional encoding (position 0) and all
+        feed-forward, layer-norm, and attention layers are applied.
+
+        This produces an embedding for each token in the **last_hidden_states**
+        space — the same space used by :meth:`embed` — making it suitable for
+        fitting a vocabulary UMAP that is consistent with trajectory embeddings
+        produced by :meth:`generate`.
+
+        Compared to :meth:`get_vocab_embeddings`:
+
+        - *Richer*: captures what the model computes, not just the lookup table.
+        - *Slower*: requires ``ceil(vocab_size / batch_size)`` forward passes.
+        - *Consistent* with :meth:`embed` and with the trajectory embeddings in
+          :meth:`generate` (which also use the last hidden state of the generated
+          token in its context).
+
+        Args:
+            progress_callback: Optional callback(processed, total) for progress reporting.
+            batch_size: Number of single-token inputs per forward pass (default: 256).
+                Reduce if you encounter out-of-memory errors on large models.
+
+        Returns:
+            Dict mapping token text to last hidden state vector
+            (shape ``[hidden_size]``).
+
+        Raises:
+            RuntimeError: If the model is not loaded.
+        """
+        if self._model is None or self._tokenizer is None:
+            raise RuntimeError("Model not loaded")
+
+        torch = _import_torch()
+
+        vocab = self._tokenizer.get_vocab()
+        total = len(vocab)
+        hidden_states_dict: Dict[str, List[float]] = {}
+
+        if progress_callback:
+            progress_callback(0, total)
+
+        items = list(vocab.items())
+        with torch.no_grad():
+            for batch_start in range(0, total, batch_size):
+                batch_end = min(batch_start + batch_size, total)
+                batch = items[batch_start:batch_end]
+
+                # Build (batch_size, 1) input tensor — each row is one vocabulary token
+                token_ids = [token_id for _, token_id in batch]
+                input_ids = torch.tensor(
+                    [[tid] for tid in token_ids],
+                    dtype=torch.long,
+                    device=self.device,
+                )
+
+                outputs = self._model(input_ids, output_hidden_states=True)
+                # last hidden state shape: (batch_size, seq_len=1, hidden_size)
+                # Take position 0 (the only token) for each item in the batch.
+                batch_hidden = outputs.hidden_states[-1][:, 0, :].cpu().numpy()
+
+                for i, (token_str, _) in enumerate(batch):
+                    hidden_states_dict[token_str] = batch_hidden[i].tolist()
+
+                if progress_callback:
+                    progress_callback(batch_end, total)
+
+        return hidden_states_dict
+
     def generate(
         self,
         prompt: str,
@@ -360,6 +459,21 @@ class HuggingFaceProvider(ModelProvider):
         5. Apply top-p filter (nucleus sampling)
         6. Apply top-k cap
         7. Store ORIGINAL probabilities (from step 3) for display
+
+        Trajectory embedding space
+        --------------------------
+        The ``embedding`` field of each :class:`GenerationStep` is the **last hidden
+        state** of the generated token in its full context (i.e. the hidden state at
+        the last sequence position, after all transformer layers).  This is the same
+        embedding space as :meth:`embed` (``last_hidden_states``), and is consistent
+        with a vocabulary UMAP fitted by :meth:`get_vocab_hidden_states`.
+
+        If the vocabulary UMAP was fitted on **input embeddings** (via
+        :meth:`get_vocab_embeddings`), projecting these trajectory embeddings through
+        that UMAP is semantically inconsistent: the trajectory lives in a different
+        space from the vocabulary cloud.  In that case, consider re-fitting the
+        vocabulary UMAP with ``embedding_space="last_hidden_states"`` or interpret
+        trajectory positions as approximate only.
         """
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("Model not loaded")
@@ -374,8 +488,10 @@ class HuggingFaceProvider(ModelProvider):
         with torch.no_grad():
             # Generate token by token to capture trajectory
             for step in range(max_tokens):
-                # Get logits for next token
-                outputs = self._model(input_ids)
+                # Request hidden states so we can record the trajectory in the
+                # last_hidden_states space (consistent with embed() and with a
+                # vocabulary UMAP fitted via get_vocab_hidden_states()).
+                outputs = self._model(input_ids, output_hidden_states=True)
                 logits = outputs.logits[:, -1, :]  # Only last position
 
                 # Apply temperature
@@ -426,10 +542,13 @@ class HuggingFaceProvider(ModelProvider):
                 next_token_id = selected_indices[0, 0].item()
                 next_token_text = self._tokenizer.decode(next_token_id)
 
-                # Get embedding for this token if available
-                embedding = None
-                if self._embedding_matrix is not None:
-                    embedding = self._embedding_matrix[next_token_id].cpu().numpy().tolist()
+                # Capture the last hidden state of the most recently generated token
+                # (the last sequence position).  This places the trajectory in the
+                # last_hidden_states space — consistent with embed() and with a
+                # vocabulary UMAP fitted via get_vocab_hidden_states().
+                # Shape: (1, seq_len, hidden_size) → squeeze to (hidden_size,)
+                last_hidden = outputs.hidden_states[-1][:, -1, :]
+                embedding = last_hidden.squeeze(0).cpu().numpy().tolist()
 
                 # Create generation step with entropy
                 generation_step = GenerationStep(

@@ -163,6 +163,15 @@ class VocabularyPositionsResponse(BaseModel):
     vocab_size: int = Field(..., description="Total vocabulary size")
     tokens: list[VocabularyToken] = Field(..., description="All tokens with 3D positions")
     is_cached: bool = Field(..., description="Whether positions were loaded from cache")
+    embedding_space: str = Field(
+        default="input_embeddings",
+        description=(
+            "Embedding space used to fit the vocabulary UMAP. "
+            "'input_embeddings': token lookup table (pre-transformer, context-independent). "
+            "'last_hidden_states': post-transformer single-token forward pass "
+            "(richer, consistent with generate() trajectory embeddings)."
+        ),
+    )
     
     model_config = ConfigDict(
         json_schema_extra={
@@ -174,6 +183,7 @@ class VocabularyPositionsResponse(BaseModel):
                     {"id": 1, "text": "\"", "position": [1.1, -0.4, 2.1]},
                 ],
                 "is_cached": True,
+                "embedding_space": "input_embeddings",
             }
         }
     )
@@ -199,6 +209,13 @@ class VocabularyPositionsStatus(BaseModel):
     model_name: Optional[str] = Field(default=None, description="Model name if fitted")
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if fitted")
     cache_path: Optional[str] = Field(default=None, description="Cache file path")
+    embedding_space: Optional[str] = Field(
+        default=None,
+        description=(
+            "Embedding space of the fitted UMAP, or null if not fitted. "
+            "'input_embeddings' or 'last_hidden_states'."
+        ),
+    )
 
 
 # ==================== Loading Status Models ====================

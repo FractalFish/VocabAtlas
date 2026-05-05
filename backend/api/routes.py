@@ -12,7 +12,7 @@ from api.models import (
     LoadingStatusResponse,
     ModelMetaResponse,
 )
-from services.model_provider import ModelProvider, ModelInfo
+from services.model_provider import ModelProvider, ModelInfo, EmbeddingSpace
 from services.providers.registry import get_provider, ModelRegistry
 from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
@@ -459,6 +459,7 @@ async def get_vocabulary_status():
             model_name=None,
             vocab_size=None,
             cache_path=None,
+            embedding_space=None,
         )
     
     return VocabularyPositionsStatus(
@@ -466,6 +467,7 @@ async def get_vocabulary_status():
         model_name=cache.model_name,  # Return actual model name from cache
         vocab_size=len(cache.token_ids),
         cache_path=str(service.cache_dir),
+        embedding_space=cache.embedding_space,
     )
 
 
@@ -474,6 +476,7 @@ async def get_vocabulary_positions(
     provider_name: Optional[str] = None,
     model_name: Optional[str] = None,
     force_refit: bool = False,
+    embedding_space: EmbeddingSpace = "input_embeddings",
 ):
     """Get 3D positions for all vocabulary tokens.
     
@@ -484,11 +487,26 @@ async def get_vocabulary_positions(
     - Similar tokens cluster together
     - Positions are stable across generations
     - Trajectory tokens map to their vocabulary positions
+
+    Embedding space
+    ---------------
+    ``embedding_space="input_embeddings"`` (default, fast):
+        Fits UMAP on the token embedding lookup table — context-independent vectors
+        before any transformer layer.  Cheap to compute (matrix lookup only).
+
+    ``embedding_space="last_hidden_states"`` (recommended for semantic accuracy):
+        Fits UMAP on last hidden states computed via single-token forward passes.
+        Captures what the model actually computes internally.  Consistent with
+        trajectory embeddings from ``/api/generate`` (HuggingFace provider only).
+        More expensive: requires one batched forward pass per 256 vocabulary tokens.
+        Only available for providers that implement ``get_vocab_hidden_states()``.
     
     Args:
         provider_name: Model provider to use (default: from env or sentence-transformers)
         model_name: Specific model to load (overrides provider's default)
         force_refit: Force re-fitting even if cached (for debugging)
+        embedding_space: Which embedding space to use for fitting ("input_embeddings"
+            or "last_hidden_states").  Different spaces are cached independently.
     
     Returns:
         VocabularyPositionsResponse with all token positions
@@ -522,7 +540,7 @@ async def get_vocabulary_positions(
         # Try to load from cache first
         is_cached = False
         if not force_refit:
-            cache = service.load(cache_model_name, vocab_size)
+            cache = service.load(cache_model_name, vocab_size, embedding_space)
             if cache is not None:
                 is_cached = True
                 status.set_ready()
@@ -531,23 +549,40 @@ async def get_vocabulary_positions(
         
         # Fit if not cached
         if cache is None:
-            logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", cache_model_name, vocab_size)
+            logger.info(
+                "Fitting vocabulary UMAP for %s (%d tokens, space=%s)...",
+                cache_model_name, vocab_size, embedding_space,
+            )
             
-            # Get all vocabulary embeddings from provider
+            # Get vocabulary embeddings from the appropriate source
             status.set_extracting_embeddings(vocab_size)
             loop = asyncio.get_event_loop()
-            vocab_embeddings = await loop.run_in_executor(
-                None,
-                lambda: provider.get_vocab_embeddings(
-                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+
+            if embedding_space == "last_hidden_states":
+                # Use single-token forward passes to get post-transformer representations.
+                # This is more expensive but produces a semantically richer UMAP that is
+                # consistent with the trajectory embeddings from generate().
+                vocab_embeddings = await loop.run_in_executor(
+                    None,
+                    lambda: provider.get_vocab_hidden_states(
+                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                    )
                 )
-            )
+            else:
+                # Default: use the token embedding lookup table (input_embeddings).
+                # Fast (matrix lookup), but pre-transformer and context-independent.
+                vocab_embeddings = await loop.run_in_executor(
+                    None,
+                    lambda: provider.get_vocab_embeddings(
+                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                    )
+                )
             
             # Fit UMAP (this can take a while)
             status.set_fitting_umap(vocab_size)
             cache = await loop.run_in_executor(
                 None,
-                lambda: service.fit(vocab_embeddings, model_name)
+                lambda: service.fit(vocab_embeddings, model_name, embedding_space)
             )
             is_cached = False  # Just fitted, not from cache
             status.set_ready()
@@ -567,6 +602,7 @@ async def get_vocabulary_positions(
             vocab_size=len(tokens),
             tokens=tokens,
             is_cached=is_cached,
+            embedding_space=cache.embedding_space,
         )
         
     except RuntimeError as e:
@@ -579,6 +615,12 @@ async def get_vocabulary_positions(
 
 # ==================== Generation Trajectory ====================
 
+# Trajectory embedding space produced by HuggingFaceProvider.generate().
+# The provider captures the last hidden state of each generated token, placing
+# trajectory embeddings in the "last_hidden_states" space.
+_TRAJECTORY_EMBEDDING_SPACE: EmbeddingSpace = "last_hidden_states"
+
+
 def _compute_trajectory_positions(
     steps: list,
     n_neighbors: int = 5,
@@ -588,6 +630,20 @@ def _compute_trajectory_positions(
     
     Uses vocabulary UMAP transform() if available for consistent coordinates.
     Falls back to per-trajectory fit_transform() if vocabulary UMAP not fitted.
+
+    Embedding space consistency
+    ---------------------------
+    Trajectory embeddings from :class:`HuggingFaceProvider` are in the
+    ``last_hidden_states`` space (post-transformer, contextual).  If the
+    vocabulary UMAP was fitted on ``input_embeddings`` (pre-transformer),
+    projecting trajectory embeddings through it is semantically inconsistent:
+    the two spaces are different despite having the same dimensionality.
+
+    When a mismatch is detected, a warning is logged.  The projection is still
+    attempted because even a cross-space transform can produce visually useful
+    (if imprecise) positions; however, the thesis and UI should acknowledge the
+    limitation.  To achieve a consistent mapping, re-fit the vocabulary UMAP with
+    ``embedding_space="last_hidden_states"`` via ``GET /api/vocabulary/positions``.
     
     Args:
         steps: List of GenerationStep objects with embeddings
@@ -612,7 +668,21 @@ def _compute_trajectory_positions(
     
     # Try to use vocabulary UMAP for consistent coordinate space
     vocab_service = get_vocabulary_umap_service()
-    if vocab_service.get_positions() is not None:
+    vocab_cache = vocab_service.get_positions()
+    if vocab_cache is not None:
+        # Warn when trajectory and vocabulary UMAP live in different embedding spaces.
+        if vocab_cache.embedding_space != _TRAJECTORY_EMBEDDING_SPACE:
+            logger.warning(
+                "Embedding space mismatch: trajectory embeddings are in '%s' "
+                "(last hidden state, post-transformer) but vocabulary UMAP was "
+                "fitted on '%s' (pre-transformer input embeddings). "
+                "Trajectory positions will be projected into a semantically "
+                "inconsistent coordinate space. "
+                "Re-fit the vocabulary UMAP with embedding_space='last_hidden_states' "
+                "for a consistent visualisation.",
+                _TRAJECTORY_EMBEDDING_SPACE,
+                vocab_cache.embedding_space,
+            )
         try:
             logger.debug("Using vocabulary UMAP transform for %d trajectory embeddings", len(embeddings))
             positions_3d = vocab_service.transform(embeddings)

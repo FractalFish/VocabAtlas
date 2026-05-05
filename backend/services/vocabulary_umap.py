@@ -6,6 +6,25 @@ This is the foundation for meaningful visualization (ADR-008):
 - Fit UMAP once on all vocabulary embeddings
 - Use transform() for trajectory tokens (not fit_transform)
 - Cache fitted model and positions to disk for persistence
+
+Embedding space note
+--------------------
+UMAP can be fitted on two different embedding spaces:
+
+``input_embeddings`` (default, fast)
+    Token lookup table vectors before any transformer layer.  Context-independent
+    and cheap to compute, but represents the *start* of the forward pass, not
+    the model's internal processing.
+
+``last_hidden_states`` (recommended for semantic accuracy)
+    Last hidden state after the full transformer stack, computed via a
+    single-token forward pass per vocabulary token.  Captures what the model
+    actually *computes* internally, and is consistent with the trajectory
+    embeddings produced by :meth:`HuggingFaceProvider.generate` and the
+    multi-token embeddings from :meth:`HuggingFaceProvider.embed`.
+
+The ``embedding_space`` value is included in the cache hash so the two variants
+are stored as separate cache entries and never mixed.
 """
 import numpy as np
 import logging
@@ -15,11 +34,13 @@ import threading
 import gc
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import joblib
 import umap
 from sklearn.preprocessing import StandardScaler
+
+from .model_provider import EmbeddingSpace
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +48,16 @@ logger = logging.getLogger(__name__)
 @dataclass
 class VocabularyCache:
     """Cached vocabulary UMAP data."""
-    model_hash: str  # Hash of model name + vocab size for cache invalidation
+    model_hash: str  # Hash of model name + vocab size + embedding_space for cache invalidation
     model_name: str  # Original model name for display
     token_ids: List[int]  # Token ID for each position
     token_texts: List[str]  # Token text for each position
     positions_3d: np.ndarray  # Shape: (vocab_size, 3)
+    # Which embedding space was used to fit this UMAP.  Either "input_embeddings"
+    # (token lookup table, pre-transformer) or "last_hidden_states" (post-transformer,
+    # single-token forward pass).  Determines whether trajectory embeddings from
+    # HuggingFaceProvider.generate() can be meaningfully projected via transform().
+    embedding_space: EmbeddingSpace = field(default="input_embeddings")
 
 
 def _get_default_cache_dir() -> Path:
@@ -82,12 +108,22 @@ class VocabularyUMAPService:
         self._cache: Optional[VocabularyCache] = None
         self._model_hash: Optional[str] = None
     
-    def _compute_model_hash(self, model_name: str, vocab_size: int) -> str:
-        """Compute hash for cache invalidation."""
+    def _compute_model_hash(
+        self,
+        model_name: str,
+        vocab_size: int,
+        embedding_space: EmbeddingSpace = "input_embeddings",
+    ) -> str:
+        """Compute hash for cache invalidation.
+
+        The hash encodes the model identity, vocabulary size, embedding space, and
+        all UMAP layout parameters.  Changing any of these produces a different hash
+        so the cache is automatically invalidated.
+        """
         # Include all layout-affecting parameters so cache is invalidated whenever
         # the UMAP configuration changes (e.g., random_state/seed experiments).
         key = (
-            f"{model_name}:{vocab_size}:"
+            f"{model_name}:{vocab_size}:{embedding_space}:"
             f"{self.n_components}:{self.n_neighbors}:{self.min_dist}:"
             f"{self.metric}:{self.random_state}"
         )
@@ -109,9 +145,14 @@ class VocabularyUMAPService:
             self.cache_dir / f"vocab_positions_{model_hash}.npz",
         )
     
-    def is_fitted(self, model_name: str, vocab_size: int) -> bool:
-        """Check if UMAP is fitted for this model."""
-        model_hash = self._compute_model_hash(model_name, vocab_size)
+    def is_fitted(
+        self,
+        model_name: str,
+        vocab_size: int,
+        embedding_space: EmbeddingSpace = "input_embeddings",
+    ) -> bool:
+        """Check if UMAP is fitted for this model and embedding space."""
+        model_hash = self._compute_model_hash(model_name, vocab_size, embedding_space)
         
         # Check in-memory cache
         if self._model_hash == model_hash and self._cache is not None:
@@ -125,22 +166,30 @@ class VocabularyUMAPService:
         self,
         vocab_embeddings: Dict[str, List[float]],
         model_name: str,
+        embedding_space: EmbeddingSpace = "input_embeddings",
     ) -> VocabularyCache:
         """Fit UMAP on full vocabulary embeddings.
         
         Args:
-            vocab_embeddings: Dict mapping token text to embedding vector
-            model_name: Model identifier for cache key
+            vocab_embeddings: Dict mapping token text to embedding vector.
+                Supply the output of :meth:`ModelProvider.get_vocab_embeddings` for
+                ``embedding_space="input_embeddings"`` (default), or
+                :meth:`HuggingFaceProvider.get_vocab_hidden_states` for
+                ``embedding_space="last_hidden_states"``.
+            model_name: Model identifier for cache key.
+            embedding_space: Which embedding space the supplied vectors belong to.
+                Stored in the cache and included in the hash so the two variants
+                do not overwrite each other.
             
         Returns:
-            VocabularyCache with positions for all tokens
+            VocabularyCache with positions for all tokens.
         """
         vocab_size = len(vocab_embeddings)
-        model_hash = self._compute_model_hash(model_name, vocab_size)
+        model_hash = self._compute_model_hash(model_name, vocab_size, embedding_space)
         
         logger.info(
-            "Fitting vocabulary UMAP for %s (%d tokens, hash=%s)...",
-            model_name, vocab_size, model_hash
+            "Fitting vocabulary UMAP for %s (%d tokens, space=%s, hash=%s)...",
+            model_name, vocab_size, embedding_space, model_hash
         )
         
         # Convert to arrays with explicit float32 to save memory
@@ -187,6 +236,7 @@ class VocabularyUMAPService:
             token_ids=token_ids,
             token_texts=token_texts,
             positions_3d=positions_3d,
+            embedding_space=embedding_space,
         )
         self._model_hash = model_hash
         
@@ -208,6 +258,7 @@ class VocabularyUMAPService:
                 token_ids=np.array(self._cache.token_ids),
                 token_texts=np.array(self._cache.token_texts, dtype=object),
                 model_name=np.array([model_name]),  # Store model name
+                embedding_space=np.array([self._cache.embedding_space]),  # Store embedding space
             )
         except (PermissionError, OSError) as e:
             logger.error("Failed to save vocabulary UMAP cache: %s", e)
@@ -215,19 +266,27 @@ class VocabularyUMAPService:
         
         logger.info("Vocabulary UMAP cache saved to %s", self.cache_dir)
     
-    def load(self, model_name: str, vocab_size: int) -> Optional[VocabularyCache]:
+    def load(
+        self,
+        model_name: str,
+        vocab_size: int,
+        embedding_space: EmbeddingSpace = "input_embeddings",
+    ) -> Optional[VocabularyCache]:
         """Load cached UMAP model and positions.
         
         Args:
-            model_name: Model identifier
-            vocab_size: Expected vocabulary size
+            model_name: Model identifier.
+            vocab_size: Expected vocabulary size.
+            embedding_space: Embedding space the cache was fitted on.
+                Must match the space used when :meth:`fit` was called, otherwise
+                a different (non-existent) hash is computed and ``None`` is returned.
             
         Returns:
-            VocabularyCache if found, None otherwise
+            VocabularyCache if found, None otherwise.
         """
-        model_hash = self._compute_model_hash(model_name, vocab_size)
+        model_hash = self._compute_model_hash(model_name, vocab_size, embedding_space)
         
-        # Check in-memory cache first
+        # Check in-memory cache
         if self._model_hash == model_hash and self._cache is not None:
             return self._cache
         
@@ -247,16 +306,27 @@ class VocabularyUMAPService:
             data = np.load(positions_path, allow_pickle=True)
             # Get model_name from cache if available, otherwise use the hash
             cached_model_name = data["model_name"][0] if "model_name" in data else model_name
+            # Get embedding_space from cache if available, fall back to supplied value
+            cached_embedding_space: EmbeddingSpace = (
+                str(data["embedding_space"][0])  # type: ignore[assignment]
+                if "embedding_space" in data
+                else embedding_space
+            )
             self._cache = VocabularyCache(
                 model_hash=model_hash,
                 model_name=cached_model_name,
                 token_ids=data["token_ids"].tolist(),
                 token_texts=data["token_texts"].tolist(),
                 positions_3d=data["positions_3d"],
+                embedding_space=cached_embedding_space,
             )
             self._model_hash = model_hash
             
-            logger.info("Loaded vocabulary UMAP cache (%d tokens)", len(self._cache.token_ids))
+            logger.info(
+                "Loaded vocabulary UMAP cache (%d tokens, space=%s)",
+                len(self._cache.token_ids),
+                self._cache.embedding_space,
+            )
             return self._cache
             
         except Exception as e:
@@ -325,4 +395,4 @@ def get_vocabulary_umap_service() -> VocabularyUMAPService:
     return _vocabulary_umap_service
 
 
-__all__ = ["VocabularyUMAPService", "VocabularyCache", "get_vocabulary_umap_service"]
+__all__ = ["VocabularyUMAPService", "VocabularyCache", "get_vocabulary_umap_service", "EmbeddingSpace"]

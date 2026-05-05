@@ -1,10 +1,31 @@
 """
 Model Provider Abstract Interface
 Defines the contract for all LLM backends (llama.cpp, Hugging Face, etc.)
+
+Embedding spaces used in this project:
+- ``input_embeddings``: The token embedding lookup table (``get_input_embeddings().weight``).
+  Context-independent — every occurrence of a token maps to the same vector regardless of
+  surrounding tokens.  Used by :meth:`get_vocab_embeddings` to build the vocabulary UMAP.
+- ``last_hidden_states``: The output of the full transformer stack for a given input.
+  Context-dependent for multi-token inputs; context-independent only for single-token inputs.
+  Used by :meth:`embed` (mean-pooled over sequence length) and optionally by
+  :meth:`get_vocab_hidden_states` (single-token forward pass per vocabulary item).
+
+The vocabulary UMAP is historically fitted on ``input_embeddings``.  Trajectory token
+positions produced by :meth:`generate` were *also* sourced from the input embedding matrix,
+so vocabulary and trajectory lived in the same space — but that space is pre-transformer
+and does not capture what the model actually computes.
+
+Switching the vocabulary UMAP (and trajectory embeddings) to ``last_hidden_states`` makes
+the visualisation semantically consistent with :meth:`embed` and more representative of
+the model's internal computation.  See :meth:`get_vocab_hidden_states` for the prototype.
 """
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import List, Dict, Any, Optional, Callable
+from typing import List, Dict, Any, Optional, Callable, Literal
+
+# Embedding space identifier shared across providers and the vocabulary UMAP service.
+EmbeddingSpace = Literal["input_embeddings", "last_hidden_states"]
 
 
 def get_default_device() -> str:
@@ -103,7 +124,13 @@ class ModelProvider(ABC):
 
     @abstractmethod
     def embed(self, text: str) -> List[float]:
-        """Generate embedding for input text."""
+        """Generate embedding for input text.
+
+        Returns the **last hidden state** of the model, mean-pooled over the
+        sequence length.  This is a context-dependent representation that lives
+        in the *post-transformer* (``last_hidden_states``) embedding space — not
+        the pre-transformer input embedding space used by :meth:`get_vocab_embeddings`.
+        """
         pass
 
     @abstractmethod
@@ -111,12 +138,51 @@ class ModelProvider(ABC):
         self,
         progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> Dict[str, List[float]]:
-        """Get embeddings for all tokens in the vocabulary.
-        
+        """Get **input embeddings** for all tokens in the vocabulary.
+
+        Returns the raw token embedding lookup table (``get_input_embeddings().weight``),
+        i.e. the vectors *before* any transformer layer.  These embeddings are
+        context-independent: the same token always maps to the same vector.
+
+        The vocabulary UMAP is fitted on these vectors by default.  To fit on the
+        post-transformer representation instead, use :meth:`get_vocab_hidden_states`.
+
         Args:
             progress_callback: Optional callback(processed, total) for progress reporting.
         """
         pass
+
+    def get_vocab_hidden_states(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> Dict[str, List[float]]:
+        """Get **last hidden states** for vocabulary tokens via single-token forward passes.
+
+        Computes the last hidden state for each vocabulary token by running it
+        through the full model as a single-token input (no surrounding context).
+        Unlike :meth:`get_vocab_embeddings`, which returns the pre-transformer
+        input embedding, this method captures the post-transformer representation
+        — what the model actually *uses* internally.
+
+        Single-token inputs mean there is no cross-token attention, so the result
+        is still context-independent; however, positional encoding (position 0) and
+        all feed-forward / normalisation layers are applied, making the space
+        semantically richer than the raw input embedding.
+
+        Not all providers can implement this.  Providers that cannot raise
+        :class:`NotImplementedError`.
+
+        Args:
+            progress_callback: Optional callback(processed, total) for progress reporting.
+
+        Raises:
+            NotImplementedError: If the provider does not support hidden-state extraction.
+            RuntimeError: If the model is not loaded.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not support get_vocab_hidden_states(). "
+            "Only providers that expose the full transformer forward pass implement this method."
+        )
 
     @abstractmethod
     def generate(
@@ -152,4 +218,4 @@ class ModelProvider(ABC):
 
 
 # Export for convenience
-__all__ = ["ModelProvider", "ModelMeta", "TokenInfo", "GenerationStep"]
+__all__ = ["ModelProvider", "ModelMeta", "TokenInfo", "GenerationStep", "EmbeddingSpace"]
