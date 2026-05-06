@@ -165,7 +165,7 @@ function EmbeddingSpaceMismatchWarning({
     vocabularyPositions.embeddingSpace === 'input_embeddings' &&
     modelProvider === 'huggingface'
 
-  if (!mismatch) return null
+  if (!mismatch || vocabularyLoading) return null
 
   return (
     <div className="embedding-space-warning">
