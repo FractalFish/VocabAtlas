@@ -196,6 +196,9 @@ class HuggingFaceProvider(ModelProvider):
         """Load the Hugging Face model and tokenizer."""
         torch = _import_torch()
         AutoModelForCausalLM, AutoTokenizer = _import_transformers()
+
+        # Keep model identifier in sync with the loaded model.
+        self.model_path = model_path
         
         self.dtype = getattr(torch, self.dtype_name)
         
