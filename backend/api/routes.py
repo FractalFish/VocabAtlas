@@ -559,18 +559,25 @@ async def get_vocabulary_positions(
             loop = asyncio.get_event_loop()
 
             if embedding_space == "last_hidden_states":
-                # Use single-token forward passes to get post-transformer representations.
-                # This is more expensive but produces a semantically richer UMAP that is
-                # consistent with the trajectory embeddings from generate().
+                # Single-token forward passes through the full transformer stack.
+                # More expensive but semantically consistent with generate() trajectories.
                 vocab_embeddings = await loop.run_in_executor(
                     None,
                     lambda: provider.get_vocab_hidden_states(
                         progress_callback=lambda p, t: status.set_extraction_progress(p, t)
                     )
                 )
+            elif hasattr(provider, 'get_vocab_embeddings_numpy'):
+                # Numpy-efficient path: avoids ~3 GB of intermediate list allocations
+                # for large vocabularies (100K+ tokens).
+                vocab_embeddings = await loop.run_in_executor(
+                    None,
+                    lambda: provider.get_vocab_embeddings_numpy(
+                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                    )
+                )
             else:
-                # Default: use the token embedding lookup table (input_embeddings).
-                # Fast (matrix lookup), but pre-transformer and context-independent.
+                # Fallback: legacy dict format for providers without numpy path.
                 vocab_embeddings = await loop.run_in_executor(
                     None,
                     lambda: provider.get_vocab_embeddings(
@@ -732,6 +739,8 @@ async def generate_trajectory_stream(
     temperature: float,
     top_k: int,
     top_p: float,
+    stop_sequences: Optional[list[str]] = None,
+    repetition_window: Optional[int] = None,
 ) -> AsyncGenerator[str, None]:
     """Stream generation trajectory as Server-Sent Events.
     
@@ -751,6 +760,8 @@ async def generate_trajectory_stream(
                 temperature=temperature,
                 top_k=top_k,
                 top_p=top_p,
+                stop_sequences=stop_sequences,
+                repetition_window=repetition_window,
             )
         )
         
@@ -832,6 +843,8 @@ async def generate_trajectory(request: GenerateRequest):
                 temperature=request.temperature,
                 top_k=request.top_k,
                 top_p=request.top_p,
+                stop_sequences=request.stop_sequences,
+                repetition_window=request.repetition_window,
             ),
             media_type="text/event-stream",
             headers={

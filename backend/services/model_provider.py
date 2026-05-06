@@ -192,10 +192,18 @@ class ModelProvider(ABC):
         temperature: float = 0.7,
         top_k: int = 20,
         top_p: float = 0.9,
+        stop_sequences: Optional[List[str]] = None,
+        repetition_window: Optional[int] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with top-k logits at each step.
 
         Uses a Top-p/k hybrid sampling approach for nucleus-aware generation.
+        
+        Args:
+            stop_sequences: If the generated text ends with any of these strings,
+                stop generation early.
+            repetition_window: If set, stop when the last N tokens form a
+                repeating pattern (e.g. "the the the").
         """
         pass
 

@@ -8,6 +8,7 @@ Install with: pip install transformers torch
 from functools import lru_cache
 from typing import List, Dict, Optional, Callable, TYPE_CHECKING
 import os
+import numpy as np
 
 # Lazy imports - only import when actually needed
 if TYPE_CHECKING:
@@ -321,6 +322,27 @@ class HuggingFaceProvider(ModelProvider):
         computed by the transformer.  To fit the UMAP on post-transformer
         representations instead, use :meth:`get_vocab_hidden_states`.
 
+        For memory efficiency with large vocabularies (100K+ tokens), this method
+        delegates to :meth:`get_vocab_embeddings_numpy` and converts the result to
+        the legacy dict format.
+
+        Args:
+            progress_callback: Optional callback(processed, total) for progress reporting.
+        """
+        token_texts, token_ids, embeddings_np = self.get_vocab_embeddings_numpy(progress_callback)
+        # Convert to legacy dict format for backward compatibility
+        return {text: embeddings_np[i].tolist() for i, text in enumerate(token_texts)}
+
+    def get_vocab_embeddings_numpy(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> tuple:
+        """Get **input embeddings** for all vocabulary tokens as numpy arrays (memory-efficient).
+
+        Returns:
+            Tuple of (token_texts: list[str], token_ids: list[int], embeddings: np.ndarray)
+            where embeddings has shape (vocab_size, embedding_dim) in float32.
+
         Args:
             progress_callback: Optional callback(processed, total) for progress reporting.
         """
@@ -331,38 +353,48 @@ class HuggingFaceProvider(ModelProvider):
         
         vocab = self._tokenizer.get_vocab()
         total = len(vocab)
-        embeddings = {}
         
         # Report initial progress
         if progress_callback:
             progress_callback(0, total)
 
+        token_texts = []
+        token_ids = []
+        
         with torch.no_grad():
-            # Process in batches - single GPU->CPU transfer per batch (not per token)
-            batch_size = 1000
-            items = list(vocab.items())
-            
-            for batch_start in range(0, total, batch_size):
-                batch_end = min(batch_start + batch_size, total)
-                batch = items[batch_start:batch_end]
+            if self._embedding_matrix is not None:
+                # Collect all token texts and IDs
+                for token_str, token_id in vocab.items():
+                    token_texts.append(token_str)
+                    token_ids.append(token_id)
                 
-                if self._embedding_matrix is not None:
-                    # Extract all token IDs for this batch
-                    batch_ids = [token_id for _, token_id in batch]
-                    # Single bulk GPU->CPU transfer for entire batch
-                    batch_embeddings = self._embedding_matrix[batch_ids].cpu().numpy()
-                    # Assign to dictionary
-                    for i, (token_str, _) in enumerate(batch):
-                        embeddings[token_str] = batch_embeddings[i].tolist()
-                else:
-                    for token_str, _ in batch:
-                        embeddings[token_str] = []
+                # Pre-allocate numpy array to avoid massive intermediate GPU tensors
+                embedding_dim = self._embedding_matrix.shape[1]
+                embeddings_np = np.zeros((total, embedding_dim), dtype=np.float32)
                 
-                # Report progress after each batch
+                # Process in batches to balance GPU memory and throughput
+                batch_size = 10000
+                for i in range(0, total, batch_size):
+                    batch_end = min(i + batch_size, total)
+                    batch_ids = token_ids[i:batch_end]
+                    
+                    # Create tensor on same device as embedding_matrix
+                    tensor_ids = torch.tensor(batch_ids, dtype=torch.long, device=self._embedding_matrix.device)
+                    batch_embeddings = self._embedding_matrix[tensor_ids].cpu().numpy().astype(np.float32)
+                    embeddings_np[i:batch_end] = batch_embeddings
+                    
+                    if progress_callback:
+                        progress_callback(batch_end, total)
+            else:
+                # No embedding matrix available — return empty embeddings
+                embeddings_np = np.zeros((total, 0), dtype=np.float32)
+                for token_str, token_id in vocab.items():
+                    token_texts.append(token_str)
+                    token_ids.append(token_id)
                 if progress_callback:
-                    progress_callback(batch_end, total)
+                    progress_callback(total, total)
 
-        return embeddings
+        return token_texts, token_ids, embeddings_np
 
     def get_vocab_hidden_states(
         self,
@@ -448,32 +480,55 @@ class HuggingFaceProvider(ModelProvider):
         temperature: float = 0.7,
         top_k: int = 20,
         top_p: float = 0.9,
+        stop_sequences: Optional[List[str]] = None,
+        repetition_window: Optional[int] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with top-p/top-k logits at each step.
-        
-        Probability flow (scientifically correct):
-        1. Get raw logits from model
-        2. Apply temperature scaling
-        3. Compute softmax on FULL logits → full probability distribution
-        4. Calculate entropy on full distribution (true model uncertainty)
-        5. Apply top-p filter (nucleus sampling)
-        6. Apply top-k cap
-        7. Store ORIGINAL probabilities (from step 3) for display
+
+        Sampling pipeline
+        -----------------
+        1. Raw logits  – model output at the last token position
+        2. Temperature – logits = logits / temperature
+                         (when temperature=1.0 this is a no-op)
+        3. Full softmax – full_probs = softmax(logits)  [vocabulary-wide]
+        4. Entropy     – H = -Σ p·log(p) over full_probs  (true model uncertainty)
+        5. Top-p filter – keep the smallest prefix of tokens sorted by probability
+                          whose cumulative probability ≥ top_p  (nucleus sampling)
+        6. Top-k cap   – selection_size = min(top_k, nucleus_size)
+        7. Token selection – GREEDY: always pick selected_indices[0, 0], the highest-
+                             probability token in the filtered set.  This is
+                             deterministic, NOT stochastic sampling.
+        8. Report values  – TokenInfo.logit      = temperature-scaled logit (step 2)
+                            TokenInfo.probability = full_probs value (step 3),
+                            NOT re-normalised after filtering
+                            TrajectoryStep.entropy  = Shannon entropy (step 4)
+                            top_k_tokens          = min(top_k, nucleus_size) entries
+                            ordered by probability (highest first)
+
+        Stop conditions (checked in order):
+        - EOS token from the model's tokenizer
+        - Any user-defined stop_sequences found at the end of generated text
+        - Repetition detected over the last repetition_window tokens
 
         Trajectory embedding space
         --------------------------
         The ``embedding`` field of each :class:`GenerationStep` is the **last hidden
-        state** of the generated token in its full context (i.e. the hidden state at
-        the last sequence position, after all transformer layers).  This is the same
+        state** of the generated token in its full context (the hidden state at the
+        last sequence position, after all transformer layers).  This is the same
         embedding space as :meth:`embed` (``last_hidden_states``), and is consistent
-        with a vocabulary UMAP fitted by :meth:`get_vocab_hidden_states`.
+        with a vocabulary UMAP fitted via :meth:`get_vocab_hidden_states`.
 
-        If the vocabulary UMAP was fitted on **input embeddings** (via
-        :meth:`get_vocab_embeddings`), projecting these trajectory embeddings through
-        that UMAP is semantically inconsistent: the trajectory lives in a different
-        space from the vocabulary cloud.  In that case, consider re-fitting the
-        vocabulary UMAP with ``embedding_space="last_hidden_states"`` or interpret
-        trajectory positions as approximate only.
+        If the vocabulary UMAP was fitted on **input embeddings** (default, via
+        :meth:`get_vocab_embeddings`), projecting trajectory embeddings through it is
+        semantically inconsistent — the two spaces differ despite having the same
+        dimensionality.  Re-fit with ``embedding_space="last_hidden_states"`` for a
+        consistent visualisation, or treat trajectory positions as approximate.
+
+        Provider notes
+        --------------
+        * 'huggingface' provider: full pipeline above, real logits.
+        * 'llama-cpp'   provider: placeholder logit/probability values (see ADR-009).
+        * 'mock'        provider: random values, for testing only.
         """
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("Model not loaded")
@@ -484,17 +539,30 @@ class HuggingFaceProvider(ModelProvider):
         input_ids = self._tokenizer.encode(prompt, return_tensors="pt").to(self.device)
         
         steps = []
+        generated_text = ""  # Accumulate generated text for stop sequence matching
+        generated_token_ids: list[int] = []  # Track token IDs for repetition detection
+        
+        past_key_values = None
+        current_input_ids = input_ids
         
         with torch.no_grad():
             # Generate token by token to capture trajectory
             for step in range(max_tokens):
-                # Request hidden states so we can record the trajectory in the
-                # last_hidden_states space (consistent with embed() and with a
-                # vocabulary UMAP fitted via get_vocab_hidden_states()).
-                outputs = self._model(input_ids, output_hidden_states=True)
+                # Step 1: Get logits for next token using KV cache (O(1) per step).
+                # output_hidden_states=True is cheap here: with KV cache the input is
+                # a single token, so each hidden state tensor is (1, 1, hidden_size).
+                outputs = self._model(
+                    current_input_ids,
+                    past_key_values=past_key_values,
+                    use_cache=True,
+                    output_hidden_states=True,
+                )
+                past_key_values = outputs.past_key_values
                 logits = outputs.logits[:, -1, :]  # Only last position
 
-                # Apply temperature
+                # Step 2: Apply temperature scaling
+                # After this point 'logits' are temperature-scaled; that is
+                # what TokenInfo.logit stores (not the raw pre-scaling value).
                 if temperature != 1.0:
                     logits = logits / temperature
 
@@ -524,7 +592,14 @@ class HuggingFaceProvider(ModelProvider):
                 selection_size = min(max(1, top_k), nucleus_size)
                 selected_indices = sorted_indices[:, :selection_size]
 
-                # Step 7: Build token info using ORIGINAL probabilities (from full_probs)
+                # Step 7: Greedy selection — always pick the highest-probability
+                # token in the filtered set (index 0 after descending sort).
+                # This is deterministic; the generation is NOT stochastic.
+                next_token_id = selected_indices[0, 0].item()
+                next_token_text = self._tokenizer.decode(next_token_id)
+
+                # Step 8: Build token info using ORIGINAL probabilities (from full_probs)
+                # These are NOT re-normalised — they are slices of the full distribution.
                 top_k_tokens = []
                 for i in range(selection_size):
                     idx = selected_indices[0, i].item()
@@ -538,15 +613,11 @@ class HuggingFaceProvider(ModelProvider):
                         probability=original_prob,  # Original probability, not re-normalized
                     ))
 
-                # Sample next token (greedy from top of filtered set)
-                next_token_id = selected_indices[0, 0].item()
-                next_token_text = self._tokenizer.decode(next_token_id)
-
-                # Capture the last hidden state of the most recently generated token
-                # (the last sequence position).  This places the trajectory in the
-                # last_hidden_states space — consistent with embed() and with a
-                # vocabulary UMAP fitted via get_vocab_hidden_states().
-                # Shape: (1, seq_len, hidden_size) → squeeze to (hidden_size,)
+                # Capture the last hidden state of the newly generated token.
+                # With KV cache the model only processed this single token, so
+                # hidden_states[-1] has shape (1, 1, hidden_size) — position -1 is it.
+                # This places trajectory embeddings in the last_hidden_states space,
+                # consistent with embed() and get_vocab_hidden_states().
                 last_hidden = outputs.hidden_states[-1][:, -1, :]
                 embedding = last_hidden.squeeze(0).cpu().numpy().tolist()
 
@@ -565,15 +636,61 @@ class HuggingFaceProvider(ModelProvider):
                 )
                 steps.append(generation_step)
 
-                # Append to input for next iteration
+                # Track generated content for stop conditions
+                generated_text += next_token_text
+                generated_token_ids.append(next_token_id)
+
+                # Prepare input for next iteration (only the new token, thanks to KV cache)
                 next_token_tensor = torch.tensor([[next_token_id]], device=self.device)
-                input_ids = torch.cat([input_ids, next_token_tensor], dim=1)
+                current_input_ids = next_token_tensor
 
                 # Stop if EOS token
-                if next_token_id == self._tokenizer.eos_token_id:
-                    break
+                eos_id = self._tokenizer.eos_token_id
+                if eos_id is not None:
+                    if isinstance(eos_id, list) and next_token_id in eos_id:
+                        break
+                    elif next_token_id == eos_id:
+                        break
+
+                # Stop if any custom stop sequence is found
+                if stop_sequences:
+                    if any(generated_text.endswith(seq) for seq in stop_sequences):
+                        break
+
+                # Stop on repetition: check if last N tokens form a repeating pattern
+                if repetition_window and len(generated_token_ids) >= 3:
+                    if self._detect_repetition(generated_token_ids, repetition_window):
+                        break
 
         return steps
+
+    @staticmethod
+    def _detect_repetition(token_ids: list[int], max_cycle_len: int) -> bool:
+        """Detect if the end of the sequence contains a repeating pattern.
+        
+        A repeating pattern is defined as any sequence of tokens (up to max_cycle_len)
+        that repeats consecutively at least 3 times at the very end of the sequence.
+        
+        For example, if max_cycle_len=24, it will catch a 5-token cycle 
+        that repeats 3 times (15 tokens total).
+        """
+        # We need at least 3 tokens to have a cycle of 1 repeat 3 times
+        if len(token_ids) < 3:
+            return False
+            
+        # Check all possible cycle lengths from 1 up to max_cycle_len
+        # (or up to len(token_ids)//3, whichever is smaller)
+        max_possible_cycle = min(max_cycle_len, len(token_ids) // 3)
+        
+        for cycle_len in range(1, max_possible_cycle + 1):
+            # Extract the presumed repeating pattern from the very end
+            pattern = token_ids[-cycle_len:]
+            
+            # Check if this exact pattern appears 3 times in a row at the end
+            if token_ids[-(cycle_len * 3):] == pattern * 3:
+                return True
+                
+        return False
 
 
 __all__ = ["HuggingFaceProvider"]
