@@ -205,6 +205,8 @@ class LlamaCppProvider(ModelProvider):
         temperature: float = 0.7,
         top_k: int = 20,
         top_p: float = 0.9,
+        stop_sequences: Optional[list[str]] = None,
+        repetition_window: Optional[int] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with Top-p/k hybrid candidates.
 

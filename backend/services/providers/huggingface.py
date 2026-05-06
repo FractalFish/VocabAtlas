@@ -8,6 +8,7 @@ Install with: pip install transformers torch
 from functools import lru_cache
 from typing import List, Dict, Optional, Callable, TYPE_CHECKING
 import os
+import numpy as np
 
 # Lazy imports - only import when actually needed
 if TYPE_CHECKING:
@@ -299,6 +300,27 @@ class HuggingFaceProvider(ModelProvider):
     ) -> Dict[str, List[float]]:
         """Get embeddings for all tokens in the vocabulary.
         
+        For memory efficiency with large vocabularies (100K+ tokens), this method
+        returns data in a compact format. Callers that need numpy arrays should
+        use get_vocab_embeddings_numpy() instead.
+        
+        Args:
+            progress_callback: Optional callback(processed, total) for progress reporting.
+        """
+        token_texts, token_ids, embeddings_np = self.get_vocab_embeddings_numpy(progress_callback)
+        # Convert to legacy dict format for backward compatibility
+        return {text: embeddings_np[i].tolist() for i, text in enumerate(token_texts)}
+
+    def get_vocab_embeddings_numpy(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+    ) -> tuple:
+        """Get vocabulary embeddings as numpy arrays (memory-efficient).
+        
+        Returns:
+            Tuple of (token_texts: list[str], token_ids: list[int], embeddings: np.ndarray)
+            where embeddings has shape (vocab_size, embedding_dim) in float32.
+            
         Args:
             progress_callback: Optional callback(processed, total) for progress reporting.
         """
@@ -309,38 +331,48 @@ class HuggingFaceProvider(ModelProvider):
         
         vocab = self._tokenizer.get_vocab()
         total = len(vocab)
-        embeddings = {}
         
         # Report initial progress
         if progress_callback:
             progress_callback(0, total)
 
+        token_texts = []
+        token_ids = []
+        
         with torch.no_grad():
-            # Process in batches - single GPU->CPU transfer per batch (not per token)
-            batch_size = 1000
-            items = list(vocab.items())
-            
-            for batch_start in range(0, total, batch_size):
-                batch_end = min(batch_start + batch_size, total)
-                batch = items[batch_start:batch_end]
+            if self._embedding_matrix is not None:
+                # Collect all token texts and IDs
+                for token_str, token_id in vocab.items():
+                    token_texts.append(token_str)
+                    token_ids.append(token_id)
                 
-                if self._embedding_matrix is not None:
-                    # Extract all token IDs for this batch
-                    batch_ids = [token_id for _, token_id in batch]
-                    # Single bulk GPU->CPU transfer for entire batch
-                    batch_embeddings = self._embedding_matrix[batch_ids].cpu().numpy()
-                    # Assign to dictionary
-                    for i, (token_str, _) in enumerate(batch):
-                        embeddings[token_str] = batch_embeddings[i].tolist()
-                else:
-                    for token_str, _ in batch:
-                        embeddings[token_str] = []
+                # Pre-allocate numpy array to avoid massive intermediate GPU tensors
+                embedding_dim = self._embedding_matrix.shape[1]
+                embeddings_np = np.zeros((total, embedding_dim), dtype=np.float32)
                 
-                # Report progress after each batch
+                # Process in batches to balance GPU memory and throughput
+                batch_size = 10000
+                for i in range(0, total, batch_size):
+                    batch_end = min(i + batch_size, total)
+                    batch_ids = token_ids[i:batch_end]
+                    
+                    # Create tensor on same device as embedding_matrix
+                    tensor_ids = torch.tensor(batch_ids, dtype=torch.long, device=self._embedding_matrix.device)
+                    batch_embeddings = self._embedding_matrix[tensor_ids].cpu().numpy().astype(np.float32)
+                    embeddings_np[i:batch_end] = batch_embeddings
+                    
+                    if progress_callback:
+                        progress_callback(batch_end, total)
+            else:
+                # No embedding matrix available — return empty embeddings
+                embeddings_np = np.zeros((total, 0), dtype=np.float32)
+                for token_str, token_id in vocab.items():
+                    token_texts.append(token_str)
+                    token_ids.append(token_id)
                 if progress_callback:
-                    progress_callback(batch_end, total)
+                    progress_callback(total, total)
 
-        return embeddings
+        return token_texts, token_ids, embeddings_np
 
     def generate(
         self,
@@ -349,6 +381,8 @@ class HuggingFaceProvider(ModelProvider):
         temperature: float = 0.7,
         top_k: int = 20,
         top_p: float = 0.9,
+        stop_sequences: Optional[List[str]] = None,
+        repetition_window: Optional[int] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with top-p/top-k logits at each step.
 
@@ -372,6 +406,11 @@ class HuggingFaceProvider(ModelProvider):
                             top_k_tokens          = min(top_k, nucleus_size) entries
                             ordered by probability (highest first)
 
+        Stop conditions (checked in order):
+        - EOS token from the model's tokenizer
+        - Any user-defined stop_sequences found at the end of generated text
+        - Repetition detected over the last repetition_window tokens
+
         Provider notes
         --------------
         * 'huggingface' provider: full pipeline above, real logits.
@@ -387,12 +426,22 @@ class HuggingFaceProvider(ModelProvider):
         input_ids = self._tokenizer.encode(prompt, return_tensors="pt").to(self.device)
         
         steps = []
+        generated_text = ""  # Accumulate generated text for stop sequence matching
+        generated_token_ids: list[int] = []  # Track token IDs for repetition detection
+        
+        past_key_values = None
+        current_input_ids = input_ids
         
         with torch.no_grad():
             # Generate token by token to capture trajectory
             for step in range(max_tokens):
-                # Step 1: Get logits for next token (raw, pre-temperature)
-                outputs = self._model(input_ids)
+                # Step 1: Get logits for next token (raw, pre-temperature) using KV cache
+                outputs = self._model(
+                    current_input_ids,
+                    past_key_values=past_key_values,
+                    use_cache=True
+                )
+                past_key_values = outputs.past_key_values
                 logits = outputs.logits[:, -1, :]  # Only last position
 
                 # Step 2: Apply temperature scaling
@@ -468,15 +517,61 @@ class HuggingFaceProvider(ModelProvider):
                 )
                 steps.append(generation_step)
 
-                # Append to input for next iteration
+                # Track generated content for stop conditions
+                generated_text += next_token_text
+                generated_token_ids.append(next_token_id)
+
+                # Prepare input for next iteration (only the new token, thanks to KV cache)
                 next_token_tensor = torch.tensor([[next_token_id]], device=self.device)
-                input_ids = torch.cat([input_ids, next_token_tensor], dim=1)
+                current_input_ids = next_token_tensor
 
                 # Stop if EOS token
-                if next_token_id == self._tokenizer.eos_token_id:
-                    break
+                eos_id = self._tokenizer.eos_token_id
+                if eos_id is not None:
+                    if isinstance(eos_id, list) and next_token_id in eos_id:
+                        break
+                    elif next_token_id == eos_id:
+                        break
+
+                # Stop if any custom stop sequence is found
+                if stop_sequences:
+                    if any(generated_text.endswith(seq) for seq in stop_sequences):
+                        break
+
+                # Stop on repetition: check if last N tokens form a repeating pattern
+                if repetition_window and len(generated_token_ids) >= 3:
+                    if self._detect_repetition(generated_token_ids, repetition_window):
+                        break
 
         return steps
+
+    @staticmethod
+    def _detect_repetition(token_ids: list[int], max_cycle_len: int) -> bool:
+        """Detect if the end of the sequence contains a repeating pattern.
+        
+        A repeating pattern is defined as any sequence of tokens (up to max_cycle_len)
+        that repeats consecutively at least 3 times at the very end of the sequence.
+        
+        For example, if max_cycle_len=24, it will catch a 5-token cycle 
+        that repeats 3 times (15 tokens total).
+        """
+        # We need at least 3 tokens to have a cycle of 1 repeat 3 times
+        if len(token_ids) < 3:
+            return False
+            
+        # Check all possible cycle lengths from 1 up to max_cycle_len
+        # (or up to len(token_ids)//3, whichever is smaller)
+        max_possible_cycle = min(max_cycle_len, len(token_ids) // 3)
+        
+        for cycle_len in range(1, max_possible_cycle + 1):
+            # Extract the presumed repeating pattern from the very end
+            pattern = token_ids[-cycle_len:]
+            
+            # Check if this exact pattern appears 3 times in a row at the end
+            if token_ids[-(cycle_len * 3):] == pattern * 3:
+                return True
+                
+        return False
 
 
 __all__ = ["HuggingFaceProvider"]

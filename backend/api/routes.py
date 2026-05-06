@@ -534,14 +534,24 @@ async def get_vocabulary_positions(
             logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", cache_model_name, vocab_size)
             
             # Get all vocabulary embeddings from provider
+            # Use numpy-efficient path if available (saves ~3GB for 150K+ token models)
             status.set_extracting_embeddings(vocab_size)
             loop = asyncio.get_event_loop()
-            vocab_embeddings = await loop.run_in_executor(
-                None,
-                lambda: provider.get_vocab_embeddings(
-                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+            
+            if hasattr(provider, 'get_vocab_embeddings_numpy'):
+                vocab_embeddings = await loop.run_in_executor(
+                    None,
+                    lambda: provider.get_vocab_embeddings_numpy(
+                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                    )
                 )
-            )
+            else:
+                vocab_embeddings = await loop.run_in_executor(
+                    None,
+                    lambda: provider.get_vocab_embeddings(
+                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                    )
+                )
             
             # Fit UMAP (this can take a while)
             status.set_fitting_umap(vocab_size)
@@ -662,6 +672,8 @@ async def generate_trajectory_stream(
     temperature: float,
     top_k: int,
     top_p: float,
+    stop_sequences: Optional[list[str]] = None,
+    repetition_window: Optional[int] = None,
 ) -> AsyncGenerator[str, None]:
     """Stream generation trajectory as Server-Sent Events.
     
@@ -681,6 +693,8 @@ async def generate_trajectory_stream(
                 temperature=temperature,
                 top_k=top_k,
                 top_p=top_p,
+                stop_sequences=stop_sequences,
+                repetition_window=repetition_window,
             )
         )
         
@@ -762,6 +776,8 @@ async def generate_trajectory(request: GenerateRequest):
                 temperature=request.temperature,
                 top_k=request.top_k,
                 top_p=request.top_p,
+                stop_sequences=request.stop_sequences,
+                repetition_window=request.repetition_window,
             ),
             media_type="text/event-stream",
             headers={

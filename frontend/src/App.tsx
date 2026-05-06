@@ -10,7 +10,6 @@ import { useResizable } from './hooks/useResizable'
 import { api, streamGenerate } from './services/api'
 import './App.css'
 
-const TRAJECTORY_MAX_TOKENS = 30
 
 function App() {
   const {
@@ -34,6 +33,7 @@ function App() {
     loadingStatus,
     setLoadingStatus,
     selectedEmbedding,
+    generationParams,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
@@ -177,7 +177,20 @@ function App() {
     toast.loading('Generating trajectory...', { id: 'trajectory' })
     
     abortControllerRef.current = streamGenerate(
-      { prompt, model_provider: modelProvider, max_tokens: TRAJECTORY_MAX_TOKENS, top_k: 10 },
+      {
+        prompt,
+        model_provider: modelProvider,
+        max_tokens: generationParams.useCustomTokenLimit
+          ? generationParams.trajectoryMaxTokens
+          : generationParams.dynamicMaxCap,
+        top_k: 10,
+        stop_sequences: generationParams.stopSequences.length > 0
+          ? generationParams.stopSequences
+          : undefined,
+        repetition_window: generationParams.enableRepetitionDetection
+          ? generationParams.repetitionWindow
+          : undefined,
+      },
       (step) => {
         addTrajectoryStep(step)
       },
