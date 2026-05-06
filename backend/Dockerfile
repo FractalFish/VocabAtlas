@@ -17,10 +17,14 @@ RUN apt-get update && apt-get install -y \
 # Install uv for fast Python package management
 RUN pip install --no-cache-dir uv
 
-# Install PyTorch with correct compute backend before the rest of the deps.
+# Install PyTorch with the matching compute backend before the rest of the deps.
 # sentence-transformers and transformers will then reuse the already-installed torch.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    if [ "${CUDA}" != "cpu" ]; then \
+    if [ "${CUDA}" = "cpu" ]; then \
+        uv pip install --link-mode=copy --system \
+            --index-url https://download.pytorch.org/whl/cpu \
+            "torch>=2.0.0"; \
+    else \
         uv pip install --link-mode=copy --system \
             --extra-index-url https://download.pytorch.org/whl/${CUDA} \
             "torch>=2.0.0"; \
