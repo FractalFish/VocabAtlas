@@ -90,24 +90,73 @@ class LODConfig(BaseModel):
 # ==================== Generation Trajectory Models ====================
 
 class TokenInfoModel(BaseModel):
-    """Information about a single token in the generation trajectory."""
+    """Information about a single token in the generation trajectory.
+
+    Field definitions follow the sampling pipeline in HuggingFaceProvider.generate():
+      raw logits → temperature scaling → full softmax → entropy →
+      top-p nucleus filter → top-k cap → greedy selection
+    """
     id: int = Field(..., description="Token ID in vocabulary")
     text: str = Field(..., description="Token text representation")
-    logit: float = Field(..., description="Raw logit score before softmax")
-    probability: float = Field(..., description="Probability after softmax")
+    logit: float = Field(
+        ...,
+        description=(
+            "Temperature-scaled logit for this token "
+            "(raw_logit / temperature, applied before softmax). "
+            "When temperature=1.0 this equals the raw model logit."
+        ),
+    )
+    probability: float = Field(
+        ...,
+        description=(
+            "Token probability from the full-vocabulary softmax computed on "
+            "temperature-scaled logits. This is the *original* probability "
+            "from the complete distribution — it is NOT re-normalised after "
+            "top-p / top-k filtering."
+        ),
+    )
 
 
 class TrajectoryStep(BaseModel):
     """Single step in the generation trajectory.
-    
+
     Each step represents one token generation with its top-k alternatives.
+
+    Sampling pipeline (HuggingFace provider):
+      1. Raw logits from the model's last token position
+      2. Temperature scaling: logits / temperature
+      3. Full-vocabulary softmax → full probability distribution
+      4. Shannon entropy computed on the full distribution (step 3)
+      5. Top-p nucleus filter: keep the smallest set of tokens whose
+         cumulative probability >= top_p (sorted descending)
+      6. Top-k cap: take at most top_k tokens from the nucleus
+      7. Greedy selection: the highest-probability token in the filtered
+         set is always chosen (deterministic, not stochastic)
+      8. All reported probabilities and logits use the values from steps
+         2–3, not re-normalised post-filtering values
     """
     step: int = Field(..., description="Step index in generation (0-indexed)")
-    token: TokenInfoModel = Field(..., description="The token selected at this step")
-    top_k_tokens: list[TokenInfoModel] = Field(..., description="Top-k token alternatives at this step")
+    token: TokenInfoModel = Field(..., description="The token selected at this step (greedy: highest probability in filtered set)")
+    top_k_tokens: list[TokenInfoModel] = Field(
+        ...,
+        description=(
+            "Candidate tokens at this step, ordered by probability (highest first). "
+            "Contains min(top_k, nucleus_size) entries, where nucleus_size is the "
+            "number of tokens required to reach the top_p cumulative probability "
+            "threshold. Each token's probability and logit are from the full "
+            "distribution (step 3 of the pipeline), not re-normalised."
+        ),
+    )
     embedding: Optional[list[float]] = Field(default=None, description="Token embedding vector if available")
-    position_3d: Optional[list[float]] = Field(default=None, description="3D position after UMAP reduction")
-    entropy: Optional[float] = Field(default=None, description="Shannon entropy of full probability distribution (lower = more confident)")
+    position_3d: Optional[list[float]] = Field(default=None, description="3D position in vocabulary UMAP space (stable across sessions; null if UMAP not fitted)")
+    entropy: Optional[float] = Field(
+        default=None,
+        description=(
+            "Shannon entropy H = -Σ p·log(p) computed on the *full* vocabulary "
+            "distribution (before top-p/k filtering). Lower values indicate a "
+            "more confident (peaked) distribution."
+        ),
+    )
 
 
 class GenerateRequest(BaseModel):

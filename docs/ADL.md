@@ -260,3 +260,69 @@ Implement a hybrid Top-p/k sampling approach that:
 1. **Top-k only:** Simpler but shows low-probability candidates when distribution is peaked
 2. **Top-p only:** Adaptive but can show too many candidates in flat distributions
 3. **Temperature scaling:** Affects distribution shape but doesn't solve candidate selection
+
+---
+
+## ADR-011: Generation Trajectory Response Format and Sampling Methodology
+
+**Date:** 2026-05-05
+**Status:** Accepted
+
+### Context
+
+The `/api/generate` endpoint streams `TrajectoryStep` events that each contain a
+selected token, its top-k alternatives, a 3D position, and an entropy value.
+Multiple questions arose about the exact meaning of each field:
+
+- Which logit value is reported — raw (pre-temperature) or scaled?
+- Are reported probabilities from the full distribution or re-normalised after filtering?
+- How is entropy computed — on the filtered set or the full vocabulary?
+- Is token selection random (stochastic sampling) or greedy?
+- What exactly does `top_k_tokens` contain?
+
+### Decision
+
+The **HuggingFace provider** follows this fixed pipeline for every generation step:
+
+```
+Step 1 – Raw logits      model output at last token position
+Step 2 – Temperature     logits = logits / temperature
+Step 3 – Full softmax    full_probs = softmax(logits)   [vocabulary-wide]
+Step 4 – Entropy         H = -Σ p·log(p)  on full_probs
+Step 5 – Top-p nucleus   keep smallest prefix with cumulative prob ≥ top_p
+Step 6 – Top-k cap       selection_size = min(top_k, nucleus_size)
+Step 7 – Greedy select   next_token = selected_indices[0, 0]  (always deterministic)
+```
+
+**Field definitions (TrajectoryStep / TokenInfoModel):**
+
+| Field | Source step | Meaning |
+|-------|-------------|---------|
+| `token.logit` | Step 2 | Temperature-scaled logit; equals raw logit only when `temperature=1.0` |
+| `token.probability` | Step 3 | Full-vocabulary softmax probability; NOT re-normalised after filtering |
+| `top_k_tokens` | Steps 5–6 | `min(top_k, nucleus_size)` candidates, ordered by probability (descending); same logit/probability convention as `token` |
+| `entropy` | Step 4 | Shannon entropy on the *full* vocabulary distribution (before any filtering) |
+| `position_3d` | Post-gen | UMAP `transform()` on the token embedding; stable across sessions (ADR-008) |
+
+**Token selection is greedy (deterministic).** The model always picks the
+highest-probability token surviving the top-p/k filter.  `top_k` and `top_p`
+only affect which *alternatives* are displayed, not which token is selected.
+
+**Provider behaviour summary:**
+
+| Provider | Logits | Probabilities | Entropy | Notes |
+|----------|--------|---------------|---------|-------|
+| `huggingface` | Real (step 2) | Real (step 3) | Real (step 4) | Full pipeline |
+| `llama-cpp` | Placeholder `0.0` | Placeholder `1/k` | `None` | See ADR-009 |
+| `mock` | Random | Random | Random | Testing only |
+
+### Consequences
+
+- **Positive:** Field semantics are unambiguous and documented in one place
+- **Positive:** Consistent with nucleus-sampling literature (Holtzman et al. 2020)
+- **Positive:** Greedy selection avoids randomness, making trajectories reproducible
+- **Negative:** Reported probabilities do not sum to 1.0 over `top_k_tokens` (they
+  are slices of the full distribution); callers must not treat them as a proper
+  conditional distribution over the displayed candidates
+- **Negative:** `logit` is temperature-scaled, not raw; callers who want pre-temperature
+  logits must divide by `temperature` themselves

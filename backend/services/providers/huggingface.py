@@ -385,20 +385,37 @@ class HuggingFaceProvider(ModelProvider):
         repetition_window: Optional[int] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with top-p/top-k logits at each step.
-        
-        Probability flow (scientifically correct):
-        1. Get raw logits from model
-        2. Apply temperature scaling
-        3. Compute softmax on FULL logits → full probability distribution
-        4. Calculate entropy on full distribution (true model uncertainty)
-        5. Apply top-p filter (nucleus sampling)
-        6. Apply top-k cap
-        7. Store ORIGINAL probabilities (from step 3) for display
-        
+
+        Sampling pipeline
+        -----------------
+        1. Raw logits  – model output at the last token position
+        2. Temperature – logits = logits / temperature
+                         (when temperature=1.0 this is a no-op)
+        3. Full softmax – full_probs = softmax(logits)  [vocabulary-wide]
+        4. Entropy     – H = -Σ p·log(p) over full_probs  (true model uncertainty)
+        5. Top-p filter – keep the smallest prefix of tokens sorted by probability
+                          whose cumulative probability ≥ top_p  (nucleus sampling)
+        6. Top-k cap   – selection_size = min(top_k, nucleus_size)
+        7. Token selection – GREEDY: always pick selected_indices[0, 0], the highest-
+                             probability token in the filtered set.  This is
+                             deterministic, NOT stochastic sampling.
+        8. Report values  – TokenInfo.logit      = temperature-scaled logit (step 2)
+                            TokenInfo.probability = full_probs value (step 3),
+                            NOT re-normalised after filtering
+                            TrajectoryStep.entropy  = Shannon entropy (step 4)
+                            top_k_tokens          = min(top_k, nucleus_size) entries
+                            ordered by probability (highest first)
+
         Stop conditions (checked in order):
         - EOS token from the model's tokenizer
         - Any user-defined stop_sequences found at the end of generated text
         - Repetition detected over the last repetition_window tokens
+
+        Provider notes
+        --------------
+        * 'huggingface' provider: full pipeline above, real logits.
+        * 'llama-cpp'   provider: placeholder logit/probability values (see ADR-009).
+        * 'mock'        provider: random values, for testing only.
         """
         if self._model is None or self._tokenizer is None:
             raise RuntimeError("Model not loaded")
@@ -418,7 +435,7 @@ class HuggingFaceProvider(ModelProvider):
         with torch.no_grad():
             # Generate token by token to capture trajectory
             for step in range(max_tokens):
-                # Get logits for next token using KV cache for O(1) step time
+                # Step 1: Get logits for next token (raw, pre-temperature) using KV cache
                 outputs = self._model(
                     current_input_ids,
                     past_key_values=past_key_values,
@@ -427,7 +444,9 @@ class HuggingFaceProvider(ModelProvider):
                 past_key_values = outputs.past_key_values
                 logits = outputs.logits[:, -1, :]  # Only last position
 
-                # Apply temperature
+                # Step 2: Apply temperature scaling
+                # After this point 'logits' are temperature-scaled; that is
+                # what TokenInfo.logit stores (not the raw pre-scaling value).
                 if temperature != 1.0:
                     logits = logits / temperature
 
@@ -457,7 +476,14 @@ class HuggingFaceProvider(ModelProvider):
                 selection_size = min(max(1, top_k), nucleus_size)
                 selected_indices = sorted_indices[:, :selection_size]
 
-                # Step 7: Build token info using ORIGINAL probabilities (from full_probs)
+                # Step 7: Greedy selection — always pick the highest-probability
+                # token in the filtered set (index 0 after descending sort).
+                # This is deterministic; the generation is NOT stochastic.
+                next_token_id = selected_indices[0, 0].item()
+                next_token_text = self._tokenizer.decode(next_token_id)
+
+                # Step 8: Build token info using ORIGINAL probabilities (from full_probs)
+                # These are NOT re-normalised — they are slices of the full distribution.
                 top_k_tokens = []
                 for i in range(selection_size):
                     idx = selected_indices[0, i].item()
@@ -470,10 +496,6 @@ class HuggingFaceProvider(ModelProvider):
                         logit=original_logit,
                         probability=original_prob,  # Original probability, not re-normalized
                     ))
-
-                # Sample next token (greedy from top of filtered set)
-                next_token_id = selected_indices[0, 0].item()
-                next_token_text = self._tokenizer.decode(next_token_id)
 
                 # Get embedding for this token if available
                 embedding = None
