@@ -476,67 +476,70 @@ async def get_vocabulary_positions(
     provider_name: Optional[str] = None,
     model_name: Optional[str] = None,
     force_refit: bool = False,
-    embedding_space: EmbeddingSpace = "input_embeddings",
 ):
     """Get 3D positions for all vocabulary tokens.
-    
+
     Returns pre-computed UMAP positions for the full vocabulary.
     If not cached, will fit UMAP on demand (can take 1-5 minutes for 50K tokens).
-    
+
     The vocabulary positions create a consistent coordinate space where:
     - Similar tokens cluster together
     - Positions are stable across generations
     - Trajectory tokens map to their vocabulary positions
 
-    Embedding space
-    ---------------
-    ``embedding_space="input_embeddings"`` (default, fast):
-        Fits UMAP on the token embedding lookup table — context-independent vectors
-        before any transformer layer.  Cheap to compute (matrix lookup only).
+    Embedding space is chosen automatically based on provider capability:
+    - Providers that implement ``get_vocab_hidden_states()`` (e.g. HuggingFace) use
+      ``"last_hidden_states"`` — post-transformer representations, semantically
+      consistent with trajectory embeddings from ``/api/generate``.
+    - All other providers fall back to ``"input_embeddings"`` (token lookup table,
+      pre-transformer, fast).
 
-    ``embedding_space="last_hidden_states"`` (recommended for semantic accuracy):
-        Fits UMAP on last hidden states computed via single-token forward passes.
-        Captures what the model actually computes internally.  Consistent with
-        trajectory embeddings from ``/api/generate`` (HuggingFace provider only).
-        More expensive: requires one batched forward pass per 256 vocabulary tokens.
-        Only available for providers that implement ``get_vocab_hidden_states()``.
-    
+    The chosen space is returned in the response and cached independently, so
+    switching providers will correctly refit the UMAP in the appropriate space.
+
     Args:
         provider_name: Model provider to use (default: from env or sentence-transformers)
         model_name: Specific model to load (overrides provider's default)
         force_refit: Force re-fitting even if cached (for debugging)
-        embedding_space: Which embedding space to use for fitting ("input_embeddings"
-            or "last_hidden_states").  Different spaces are cached independently.
-    
+
     Returns:
         VocabularyPositionsResponse with all token positions
     """
     try:
         # Get the model provider
         prov_name = provider_name or DEFAULT_PROVIDER
-        
+
         # Initialize status tracker
         status = get_status_tracker()
-        
+
         # Create provider with specific model if provided
         provider = get_model(prov_name)
-        
+
         # Load the specific model - must be provided
         if not model_name:
             raise HTTPException(
                 status_code=400,
                 detail="model_name is required. Use /api/models to browse available models."
             )
-        
+
         status.set_loading_model(model_name)
         provider.load_model(model_name)
-        
+
+        # Auto-select embedding space: use last_hidden_states if the provider
+        # overrides get_vocab_hidden_states(), otherwise fall back to input_embeddings.
+        # This keeps vocabulary and trajectory embeddings in the same space automatically.
+        embedding_space: EmbeddingSpace = (
+            "last_hidden_states"
+            if type(provider).get_vocab_hidden_states is not ModelProvider.get_vocab_hidden_states
+            else "input_embeddings"
+        )
+
         # Use model_name for cache key
         cache_model_name = model_name
         vocab_size = provider.vocab_size
-        
+
         service = get_vocabulary_umap_service()
-        
+
         # Try to load from cache first
         is_cached = False
         if not force_refit:

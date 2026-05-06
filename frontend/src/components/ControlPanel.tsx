@@ -10,7 +10,7 @@ interface ControlPanelProps {
   onCluster: () => void
   onReduce: () => void
   onClearEmbeddings: () => void
-  onLoadVocabulary: () => void
+  onLoadVocabulary: (forceRefit?: boolean) => void
   embeddingCount: number
   loading: boolean
   isGeneratingTrajectory: boolean
@@ -135,6 +135,53 @@ function TrajectoryTokenControls() {
           <p className="hint">Comma-separated. Use \n for newline.</p>
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Warns when the vocabulary UMAP was fitted in a different embedding space than
+ * the space used by trajectory generation. Offers a one-click refit action.
+ *
+ * Mismatch scenario: vocabulary loaded with input_embeddings (e.g. old cache or
+ * sentence-transformers), then user switches to HuggingFace and generates a
+ * trajectory whose embeddings are in last_hidden_states. The trajectory floats
+ * in the wrong coordinate frame.
+ */
+function EmbeddingSpaceMismatchWarning({
+  onRefit,
+  vocabularyLoading,
+}: {
+  onRefit: () => void
+  vocabularyLoading: boolean
+}) {
+  const vocabularyPositions = useStore(state => state.vocabularyPositions)
+  const modelProvider = useStore(state => state.modelProvider)
+
+  // HuggingFace generates trajectories in last_hidden_states space.
+  // If the vocabulary was fitted in input_embeddings, the spaces don't match.
+  const mismatch =
+    vocabularyPositions !== null &&
+    vocabularyPositions.embeddingSpace === 'input_embeddings' &&
+    modelProvider === 'huggingface'
+
+  if (!mismatch) return null
+
+  return (
+    <div className="embedding-space-warning">
+      <span className="embedding-space-warning-icon">⚠</span>
+      <span className="embedding-space-warning-text">
+        Vocabulary was fitted on input embeddings — trajectory positions will not
+        align with the vocabulary cloud.
+      </span>
+      <button
+        type="button"
+        className="embedding-space-warning-refit"
+        onClick={onRefit}
+        disabled={vocabularyLoading}
+      >
+        Refit
+      </button>
     </div>
   )
 }
@@ -436,13 +483,17 @@ export default function ControlPanel({
         <hr className="section-divider" />
         <button
           type="button"
-          onClick={onLoadVocabulary}
+          onClick={() => onLoadVocabulary()}
           disabled={vocabularyLoading || loading || !modelName}
           className={vocabularyLoading ? 'loading' : ''}
         >
           {vocabularyLoading ? 'Loading...' : 'Load Vocabulary'}
         </button>
         <p className="hint">Load model and compute UMAP for 3D visualization</p>
+        <EmbeddingSpaceMismatchWarning
+          onRefit={() => onLoadVocabulary(true)}
+          vocabularyLoading={vocabularyLoading}
+        />
       </section>
 
       <section className="control-section">

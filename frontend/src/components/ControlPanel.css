@@ -482,3 +482,50 @@
 .stop-seq-text-input::placeholder {
   color: #555;
 }
+
+/* Embedding space mismatch warning */
+
+.embedding-space-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  background: rgba(234, 179, 8, 0.08);
+  border: 1px solid rgba(234, 179, 8, 0.3);
+  border-radius: 4px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.embedding-space-warning-icon {
+  color: #eab308;
+  flex-shrink: 0;
+  margin-top: 0.05rem;
+}
+
+.embedding-space-warning-text {
+  color: #bbb;
+  flex: 1;
+}
+
+.embedding-space-warning-refit {
+  flex-shrink: 0;
+  padding: 0.2rem 0.5rem;
+  background: transparent;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  border-radius: 3px;
+  color: #eab308;
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.embedding-space-warning-refit:hover:not(:disabled) {
+  background: rgba(234, 179, 8, 0.12);
+}
+
+.embedding-space-warning-refit:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

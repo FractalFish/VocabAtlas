@@ -263,13 +263,11 @@ export const api = {
     provider?: string,
     forceRefit?: boolean,
     modelName?: string,
-    embeddingSpace?: 'input_embeddings' | 'last_hidden_states',
   ): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
     if (forceRefit) params.force_refit = 'true'
     if (modelName) params.model_name = modelName
-    if (embeddingSpace) params.embedding_space = embeddingSpace
     
     // This can take a while for first fit, increase timeout
     const { data } = await client.get('/vocabulary/positions', { 
