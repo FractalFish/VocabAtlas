@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyValidationResult, ClusterInfo, ClusterValidationMetrics } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
@@ -255,10 +255,50 @@ export const api = {
       modelName: data.model_name,
       vocabSize: data.vocab_size,
       cachePath: data.cache_path,
+      embeddingSpace: data.embedding_space ?? null,
     }
   },
 
-  getVocabularyPositions: async (provider?: string, forceRefit?: boolean, modelName?: string): Promise<VocabularyPositions> => {
+  validateVocabulary: async (minClusterSize: number = 30): Promise<VocabularyValidationResult> => {
+    const { data } = await client.get('/vocabulary/validate', {
+      params: { min_cluster_size: minClusterSize },
+      timeout: 120000, // clustering + WordNet lookup can take ~30s on large vocabs
+    })
+    const metrics: ClusterValidationMetrics = {
+      nmi: data.metrics.nmi,
+      ari: data.metrics.ari,
+      silhouette: data.metrics.silhouette,
+      calinskiHarabasz: data.metrics.calinski_harabasz,
+      nClusters: data.metrics.n_clusters,
+      noiseFraction: data.metrics.noise_fraction,
+      wnLabelledTokens: data.metrics.wn_labelled_tokens,
+      wnEvaluatedTokens: data.metrics.wn_evaluated_tokens,
+    }
+    const clusters: ClusterInfo[] = data.clusters.map((c: {
+      id: number; size: number; top_tokens: string[];
+      dominant_supersense: string | null; dominant_supersense_pct: number;
+    }) => ({
+      id: c.id,
+      size: c.size,
+      topTokens: c.top_tokens,
+      dominantSupersense: c.dominant_supersense,
+      dominantSupersensePct: c.dominant_supersense_pct,
+    }))
+    return {
+      metrics,
+      clusters,
+      tokenClusterIds: data.token_cluster_ids,
+      totalTokens: data.total_tokens,
+      minClusterSize: data.min_cluster_size,
+      embeddingSpace: data.embedding_space,
+    }
+  },
+
+  getVocabularyPositions: async (
+    provider?: string,
+    forceRefit?: boolean,
+    modelName?: string,
+  ): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
     if (forceRefit) params.force_refit = 'true'
@@ -279,6 +319,7 @@ export const api = {
         position: t.position as [number, number, number],
       })),
       isCached: data.is_cached,
+      embeddingSpace: data.embedding_space ?? 'input_embeddings',
     }
   },
 }

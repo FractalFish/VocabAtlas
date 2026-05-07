@@ -11,78 +11,141 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { computeHDBSCANClusters } from '../utils/hdbscanClustering'
 import { VocabularyClusterData } from '../utils/vocabularyClustering'
 
+// Distinct color palette for semantic clusters (used consistently across point colors and LOD labels)
+const CLUSTER_PALETTE = [
+  '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
+  '#1abc9c', '#e67e22', '#16a085', '#8e44ad', '#c0392b',
+  '#27ae60', '#2980b9', '#d35400', '#636e72', '#f1c40f',
+  '#6c5ce7', '#fd79a8', '#00b894', '#e17055', '#0984e3',
+]
+
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
 function VocabularyCloud() {
-  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams } = useStore()
-  
+  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, validationResult, highlightedClusterId } = useStore()
+
+  // Pre-compute cluster color map and token groupings from validation result (one pass)
+  const validationClusterInfo = useMemo(() => {
+    if (!validationResult || !vocabularyPositions) return null
+    const sorted = [...validationResult.clusters].sort((a, b) => b.size - a.size)
+    const colorMap = new Map<number, THREE.Color>()
+    sorted.forEach((cluster, i) => {
+      colorMap.set(cluster.id, new THREE.Color(CLUSTER_PALETTE[i % CLUSTER_PALETTE.length]))
+    })
+    const tokensByCluster = new Map<number, number[]>()
+    validationResult.tokenClusterIds.forEach((cid, idx) => {
+      if (cid === -1) return
+      if (!tokensByCluster.has(cid)) tokensByCluster.set(cid, [])
+      tokensByCluster.get(cid)!.push(idx)
+    })
+    return { sorted, top: sorted.slice(0, 20), colorMap, tokensByCluster }
+  }, [validationResult, vocabularyPositions])
+
   const { positions, colors } = useMemo(() => {
     if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
       return { positions: new Float32Array(0), colors: new Float32Array(0) }
     }
-    
     const tokens = vocabularyPositions.tokens
     const pos = new Float32Array(tokens.length * 3)
     const col = new Float32Array(tokens.length * 3)
-    
-    // Use a subtle blue-gray color for vocabulary background
     const baseColor = new THREE.Color('#4a5568')
-    
+
     tokens.forEach((token, idx) => {
       pos[idx * 3] = token.position[0]
       pos[idx * 3 + 1] = token.position[1]
       pos[idx * 3 + 2] = token.position[2]
-      
-      // Slight color variation based on position for visual interest
-      const variation = (Math.sin(token.id * 0.01) + 1) * 0.1
-      col[idx * 3] = baseColor.r + variation
-      col[idx * 3 + 1] = baseColor.g + variation * 0.5
-      col[idx * 3 + 2] = baseColor.b + variation * 0.2
-    })
-    
-    return { positions: pos, colors: col }
-  }, [vocabularyPositions])
-  
-  // Compute cluster data for semantic LOD
-  const [clusterData, setClusterData] = useState<VocabularyClusterData | null>(null)
 
+      if (validationClusterInfo) {
+        const { colorMap } = validationClusterInfo
+        const clusterId = validationResult!.tokenClusterIds[idx] ?? -1
+        if (clusterId === -1) {
+          // Noise points: dim gray
+          col[idx * 3] = 0.15; col[idx * 3 + 1] = 0.15; col[idx * 3 + 2] = 0.2
+        } else {
+          const c = colorMap.get(clusterId) ?? baseColor
+          if (highlightedClusterId !== null) {
+            if (clusterId === highlightedClusterId) {
+              col[idx * 3] = Math.min(c.r * 1.8 + 0.1, 1)
+              col[idx * 3 + 1] = Math.min(c.g * 1.8 + 0.1, 1)
+              col[idx * 3 + 2] = Math.min(c.b * 1.8 + 0.1, 1)
+            } else {
+              col[idx * 3] = c.r * 0.2; col[idx * 3 + 1] = c.g * 0.2; col[idx * 3 + 2] = c.b * 0.2
+            }
+          } else {
+            col[idx * 3] = c.r * 0.75; col[idx * 3 + 1] = c.g * 0.75; col[idx * 3 + 2] = c.b * 0.75
+          }
+        }
+      } else {
+        const variation = (Math.sin(token.id * 0.01) + 1) * 0.1
+        col[idx * 3] = baseColor.r + variation
+        col[idx * 3 + 1] = baseColor.g + variation * 0.5
+        col[idx * 3 + 2] = baseColor.b + variation * 0.2
+      }
+    })
+
+    return { positions: pos, colors: col }
+  }, [vocabularyPositions, validationClusterInfo, validationResult, highlightedClusterId])
+
+  // Build cluster LOD data from validation result: supersense labels, top 20 clusters by size
+  const validationClusterData = useMemo((): VocabularyClusterData | null => {
+    if (!validationClusterInfo || !vocabularyPositions) return null
+    const { top, colorMap, tokensByCluster } = validationClusterInfo
+    const tokens = vocabularyPositions.tokens
+    const centroids = new Float32Array(top.length * 3)
+    const labels: string[] = []
+    const colorsArr = new Float32Array(top.length * 3)
+    const clusterTokenIndices: number[][] = []
+
+    top.forEach((cluster, i) => {
+      const indices = tokensByCluster.get(cluster.id) ?? []
+      let cx = 0, cy = 0, cz = 0
+      indices.forEach(tidx => {
+        const t = tokens[tidx]
+        if (t) { cx += t.position[0]; cy += t.position[1]; cz += t.position[2] }
+      })
+      if (indices.length > 0) { cx /= indices.length; cy /= indices.length; cz /= indices.length }
+      centroids[i * 3] = cx; centroids[i * 3 + 1] = cy; centroids[i * 3 + 2] = cz
+      labels.push(cluster.dominantSupersense ?? cluster.topTokens.slice(0, 3).join(' · '))
+      const c = colorMap.get(cluster.id) ?? new THREE.Color(0.5, 0.5, 0.5)
+      colorsArr[i * 3] = c.r; colorsArr[i * 3 + 1] = c.g; colorsArr[i * 3 + 2] = c.b
+      clusterTokenIndices.push(indices)
+    })
+
+    return { centroids, labels, colors: colorsArr, clusterTokenIndices }
+  }, [validationClusterInfo, vocabularyPositions])
+
+  // Async HDBSCAN fallback — only used when no validation result is available
+  const [hdbscanClusterData, setHdbscanClusterData] = useState<VocabularyClusterData | null>(null)
   useEffect(() => {
-    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
-      setClusterData(null)
+    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0 || validationResult) {
+      setHdbscanClusterData(null)
       return
     }
-    
     let isMounted = true
-    // Fetch density-based clusters from the backend
     computeHDBSCANClusters(vocabularyPositions).then(data => {
-      if (isMounted) setClusterData(data)
+      if (isMounted) setHdbscanClusterData(data)
     }).catch(err => console.error("HDBSCAN fetch error:", err))
-
     return () => { isMounted = false }
-  }, [vocabularyPositions])
-  
+  }, [vocabularyPositions, validationResult])
+
+  const clusterData = validationClusterData ?? hdbscanClusterData ?? undefined
+
   // Don't show loading message here - StatusOverlay handles it to avoid overlap
-  if (vocabularyLoading) {
-    return null
-  }
-  
-  if (!vocabularyPositions || positions.length === 0) {
-    return null
-  }
-  
+  if (vocabularyLoading) return null
+  if (!vocabularyPositions || positions.length === 0) return null
+
   return (
     <ChunkedLODPointCloud
       positions={positions}
       colors={colors}
       count={vocabularyPositions.tokens.length}
-      chunkSize={500}  // ~100 chunks for 50K tokens
+      chunkSize={500}
       lodDistances={visualizationParams.lodDistances}
-      clusterThreshold={80}  // Show clusters when camera distance > 80
-      clusterData={clusterData ?? undefined}
+      clusterThreshold={15}
+      clusterData={clusterData}
       onPointClick={(index) => {
         const token = vocabularyPositions.tokens[index]
         if (token) {
-          // Toggle selection: if same token clicked again, deselect
           setSelectedEmbedding(selectedEmbedding === token.id ? null : token.id)
         }
       }}

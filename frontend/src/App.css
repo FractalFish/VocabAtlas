@@ -145,6 +145,12 @@
   pointer-events: none;
 }
 
+.sidebar-divider {
+  border: none;
+  border-top: 1px solid #2a3340;
+  margin: 4px 0;
+}
+
 .sidebar-toggle {
   display: flex;
   justify-content: flex-end;

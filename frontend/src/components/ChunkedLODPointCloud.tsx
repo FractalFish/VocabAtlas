@@ -231,32 +231,38 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
 }
 
 // Cluster node with label for far LOD
-function ClusterNode({ 
-  position, 
-  label, 
-  color, 
-  radius = 0.5 
-}: { 
+function ClusterNode({
+  position,
+  label,
+  color,
+  radius = 0.5
+}: {
   position: THREE.Vector3
   label: string
   color: THREE.Color
   radius?: number
 }) {
+  const hexColor = `#${color.getHexString()}`
   return (
     <group position={position}>
       <mesh>
         <sphereGeometry args={[radius, 16, 16]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.3} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} transparent opacity={0.85} />
       </mesh>
-      <Html position={[0, radius + 0.2, 0]} center>
+      <Html position={[0, radius + 0.3, 0]} center>
         <div style={{
-          background: 'rgba(0,0,0,0.8)',
-          color: '#fff',
-          padding: '4px 8px',
-          borderRadius: '4px',
-          fontSize: '12px',
+          background: 'rgba(8,12,20,0.92)',
+          color: '#dff0ff',
+          padding: '3px 9px',
+          borderRadius: '5px',
+          fontSize: '13px',
+          fontWeight: 600,
+          fontFamily: '"ui-monospace", "Consolas", monospace',
           whiteSpace: 'nowrap',
           pointerEvents: 'none',
+          borderLeft: `3px solid ${hexColor}`,
+          boxShadow: '0 2px 6px rgba(0,0,0,0.7)',
+          letterSpacing: '0.02em',
         }}>
           {label}
         </div>

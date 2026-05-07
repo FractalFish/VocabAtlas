@@ -9,6 +9,7 @@ from api.models import (
     GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
     EvaluationRequest, EvaluationResponse,
     VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
+    VocabularyValidationResponse, ClusterValidationMetrics, ClusterInfo,
     LoadingStatusResponse,
     ModelMetaResponse,
 )
@@ -585,6 +586,138 @@ async def get_vocabulary_positions(
     except Exception as e:
         logger.exception("Failed to get vocabulary positions")
         raise HTTPException(status_code=500, detail=f"Failed to get vocabulary positions: {str(e)}")
+
+
+# ==================== Vocabulary Validation ====================
+
+def _get_wordnet_labels(token_texts: list[str]) -> tuple[list[int], list[str]]:
+    """Map token strings to WordNet supersenses. Returns (valid_indices, labels)."""
+    import nltk
+    for pkg in ("wordnet", "omw-1.4"):
+        try:
+            nltk.data.find(f"corpora/{pkg}")
+        except LookupError:
+            nltk.download(pkg, quiet=True)
+    from nltk.corpus import wordnet as wn
+
+    valid_indices: list[int] = []
+    labels: list[str] = []
+    for i, tok in enumerate(token_texts):
+        word = tok.lstrip("Ġ▁").lstrip("##").strip().lower()
+        if not word.isalpha() or len(word) < 2:
+            continue
+        synsets = wn.synsets(word)
+        if synsets:
+            valid_indices.append(i)
+            labels.append(synsets[0].lexname())
+    return valid_indices, labels
+
+
+@router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
+async def validate_vocabulary_clusters(min_cluster_size: int = 30):
+    """Run HDBSCAN + WordNet NMI/ARI validation on the current vocabulary UMAP.
+
+    Requires the vocabulary UMAP to already be fitted (via GET /vocabulary/positions).
+    Clusters the 3D positions with HDBSCAN, assigns WordNet supersense labels to
+    tokens where possible, and returns NMI/ARI against those labels plus a
+    per-cluster breakdown with representative tokens.
+
+    Args:
+        min_cluster_size: HDBSCAN minimum cluster size (default 30).
+    """
+    from sklearn.cluster import HDBSCAN
+    from sklearn.metrics import (
+        silhouette_score, calinski_harabasz_score,
+        normalized_mutual_info_score, adjusted_rand_score,
+    )
+    import numpy as np
+    from collections import Counter
+
+    vocab_service = get_vocabulary_umap_service()
+    cache = vocab_service.get_positions()
+    if cache is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Vocabulary UMAP not fitted. Call GET /vocabulary/positions first."
+        )
+
+    token_texts: list[str] = cache.token_texts
+    positions: np.ndarray = cache.positions_3d  # (vocab_size, 3)
+
+    loop = asyncio.get_event_loop()
+
+    # HDBSCAN clustering
+    hdb = HDBSCAN(min_cluster_size=min_cluster_size, store_centers="centroid")
+    cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
+
+    unique_clusters = sorted(c for c in set(cluster_labels.tolist()) if c != -1)
+    n_clusters = len(unique_clusters)
+    noise_fraction = float((cluster_labels == -1).mean())
+
+    # Internal metrics (silhouette, CH) on non-noise points
+    non_noise_mask = cluster_labels != -1
+    sil = ch = None
+    if n_clusters >= 2 and non_noise_mask.sum() >= 10:
+        pts = positions[non_noise_mask]
+        lbs = cluster_labels[non_noise_mask]
+        sample = min(5000, int(non_noise_mask.sum()))
+        sil = float(silhouette_score(pts, lbs, sample_size=sample, random_state=55))
+        ch = float(calinski_harabasz_score(pts, lbs))
+
+    # WordNet labels
+    valid_indices, wn_labels = await loop.run_in_executor(
+        None, lambda: _get_wordnet_labels(token_texts)
+    )
+    wn_pred = cluster_labels[valid_indices]
+    wn_mask = wn_pred != -1
+    wn_evaluated = int(wn_mask.sum())
+
+    nmi = ari = None
+    if wn_evaluated >= 10:
+        true_sub = [wn_labels[i] for i in range(len(wn_labels)) if wn_mask[i]]
+        pred_sub = wn_pred[wn_mask].tolist()
+        nmi = float(normalized_mutual_info_score(true_sub, pred_sub))
+        ari = float(adjusted_rand_score(true_sub, pred_sub))
+
+    metrics = ClusterValidationMetrics(
+        nmi=nmi, ari=ari, silhouette=sil, calinski_harabasz=ch,
+        n_clusters=n_clusters, noise_fraction=noise_fraction,
+        wn_labelled_tokens=len(valid_indices),
+        wn_evaluated_tokens=wn_evaluated,
+    )
+
+    wn_label_by_idx: dict[int, str] = {valid_indices[i]: wn_labels[i] for i in range(len(valid_indices))}
+
+    clusters_out: list[ClusterInfo] = []
+    for cid in unique_clusters:
+        member_indices = [i for i, l in enumerate(cluster_labels.tolist()) if l == cid]
+        top_tokens = [
+            token_texts[i].lstrip("Ġ▁").lstrip("##") or token_texts[i]
+            for i in member_indices[:15]
+        ]
+        supersenses = [wn_label_by_idx[i] for i in member_indices if i in wn_label_by_idx]
+        dominant = None
+        dominant_pct = 0.0
+        if supersenses:
+            most_common, count = Counter(supersenses).most_common(1)[0]
+            dominant = most_common
+            dominant_pct = count / len(supersenses)
+
+        clusters_out.append(ClusterInfo(
+            id=cid, size=len(member_indices), top_tokens=top_tokens,
+            dominant_supersense=dominant, dominant_supersense_pct=dominant_pct,
+        ))
+
+    clusters_out.sort(key=lambda c: c.size, reverse=True)
+
+    return VocabularyValidationResponse(
+        metrics=metrics,
+        clusters=clusters_out,
+        token_cluster_ids=cluster_labels.tolist(),
+        total_tokens=len(token_texts),
+        min_cluster_size=min_cluster_size,
+        embedding_space=getattr(cache, 'embedding_space', None),
+    )
 
 
 # ==================== Generation Trajectory ====================

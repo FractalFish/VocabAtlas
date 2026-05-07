@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions } from '../types'
+import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions, VocabularyValidationResult } from '../types'
 
 interface VisualizationParams {
   nodeSize: number
@@ -52,6 +52,10 @@ interface AppState {
   vocabularyPositions: VocabularyPositions | null
   vocabularyLoading: boolean
   vocabularyError: string | null
+  validationResult: VocabularyValidationResult | null
+  validationLoading: boolean
+  validationError: string | null
+  highlightedClusterId: number | null
   visualizationParams: VisualizationParams
   sceneParams: SceneParams
   generationParams: GenerationParams
@@ -78,6 +82,12 @@ interface AppState {
   setVocabularyPositions: (positions: VocabularyPositions | null) => void
   setVocabularyLoading: (loading: boolean) => void
   setVocabularyError: (error: string | null) => void
+
+  // Validation actions
+  setValidationResult: (result: VocabularyValidationResult | null) => void
+  setValidationLoading: (loading: boolean) => void
+  setValidationError: (error: string | null) => void
+  setHighlightedClusterId: (id: number | null) => void
 
   // Visualization parameters actions
   setVisualizationParams: (params: Partial<VisualizationParams>) => void
@@ -171,6 +181,10 @@ export const useStore = create<AppState>((set) => ({
   vocabularyPositions: null,
   vocabularyLoading: false,
   vocabularyError: null,
+  validationResult: null,
+  validationLoading: false,
+  validationError: null,
+  highlightedClusterId: null,
   visualizationParams: { ...DEFAULT_VIS_PARAMS },
   sceneParams: { ...DEFAULT_SCENE_PARAMS },
   generationParams: { ...DEFAULT_GENERATION_PARAMS },
@@ -250,6 +264,12 @@ export const useStore = create<AppState>((set) => ({
   setVocabularyPositions: (vocabularyPositions) => set({ vocabularyPositions }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
+
+  // Validation actions
+  setValidationResult: (validationResult) => set({ validationResult }),
+  setValidationLoading: (validationLoading) => set({ validationLoading }),
+  setValidationError: (validationError) => set({ validationError }),
+  setHighlightedClusterId: (highlightedClusterId) => set({ highlightedClusterId }),
 
   // Visualization parameters actions
   setVisualizationParams: (params) => set((state) => ({

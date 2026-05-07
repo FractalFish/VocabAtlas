@@ -5,6 +5,7 @@ import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
 import TrajectorySidebar from './components/TrajectorySidebar'
 import EmbeddingSidebar from './components/EmbeddingSidebar'
+import { ValidationPanel } from './components/ValidationPanel'
 import { useStore } from './hooks/useStore'
 import { useResizable } from './hooks/useResizable'
 import { api, streamGenerate } from './services/api'
@@ -40,16 +41,16 @@ function App() {
   const abortControllerRef = useRef<AbortController | null>(null)
 
   // Handle Load Vocabulary button click
-  const handleLoadVocabulary = async () => {
+  const handleLoadVocabulary = async (forceRefit?: boolean) => {
     if (!modelName) {
       toast.error('Please select a model first')
       return
     }
-    
+
     setVocabularyLoading(true)
     setVocabularyError(null)
     try {
-      const positions = await api.getVocabularyPositions(modelProvider, false, modelName)
+      const positions = await api.getVocabularyPositions(modelProvider, forceRefit ?? false, modelName)
       setVocabularyPositions(positions)
 
       // Warn if a trajectory from a different model is already in the scene
@@ -338,6 +339,8 @@ function App() {
               onProviderChange={setModelProvider}
               onModelChange={setModelName}
             />
+            <div className="sidebar-divider" />
+            <ValidationPanel />
           </div>
           {leftSidebarOpen && (
             <div className="resize-handle resize-handle--right" onMouseDown={leftResizeDown} />
