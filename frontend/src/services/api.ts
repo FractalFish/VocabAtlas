@@ -255,7 +255,6 @@ export const api = {
       modelName: data.model_name,
       vocabSize: data.vocab_size,
       cachePath: data.cache_path,
-      embeddingSpace: data.embedding_space ?? null,
     }
   },
 
@@ -296,20 +295,18 @@ export const api = {
 
   getVocabularyPositions: async (
     provider?: string,
-    forceRefit?: boolean,
     modelName?: string,
   ): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
-    if (forceRefit) params.force_refit = 'true'
     if (modelName) params.model_name = modelName
-    
+
     // This can take a while for first fit, increase timeout
-    const { data } = await client.get('/vocabulary/positions', { 
+    const { data } = await client.get('/vocabulary/positions', {
       params,
       timeout: 0, // No timeout for UMAP fitting
     })
-    
+
     return {
       modelName: data.model_name,
       vocabSize: data.vocab_size,
@@ -319,7 +316,6 @@ export const api = {
         position: t.position as [number, number, number],
       })),
       isCached: data.is_cached,
-      embeddingSpace: data.embedding_space ?? 'input_embeddings',
     }
   },
 }

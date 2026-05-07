@@ -76,24 +76,11 @@ export interface VocabularyToken {
   position: [number, number, number]
 }
 
-/**
- * Which embedding space was used to fit the vocabulary UMAP.
- *
- * - `"input_embeddings"`: Token lookup table (pre-transformer). Context-independent,
- *   fast to compute, but does not capture the model's internal computation.
- * - `"last_hidden_states"`: Post-transformer single-token forward pass. Richer
- *   semantics, consistent with `HuggingFaceProvider.generate()` trajectory embeddings
- *   and with the `/api/embed` endpoint.
- */
-export type EmbeddingSpace = 'input_embeddings' | 'last_hidden_states'
-
 export interface VocabularyPositions {
   modelName: string
   vocabSize: number
   tokens: VocabularyToken[]
   isCached: boolean
-  /** Which embedding space was used to fit the UMAP (default: "input_embeddings"). */
-  embeddingSpace: EmbeddingSpace
 }
 
 export interface VocabularyStatus {
@@ -101,8 +88,6 @@ export interface VocabularyStatus {
   modelName: string | null
   vocabSize: number | null
   cachePath: string | null
-  /** Which embedding space was used to fit the UMAP, or null if not yet fitted. */
-  embeddingSpace: EmbeddingSpace | null
 }
 
 // ==================== Vocabulary Validation Types ====================
@@ -132,6 +117,6 @@ export interface VocabularyValidationResult {
   tokenClusterIds: number[]
   totalTokens: number
   minClusterSize: number
-  embeddingSpace: EmbeddingSpace | null
+  embeddingSpace: string | null
 }
 
