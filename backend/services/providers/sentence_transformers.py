@@ -24,7 +24,14 @@ def _fetch_st_meta(model_id: str) -> Optional[ModelMeta]:
     """Fetch sentence-transformer model metadata via HF Hub config.json."""
     import json
     try:
-        from huggingface_hub import hf_hub_download
+        from huggingface_hub import HfApi, hf_hub_download
+        used_storage = None
+        try:
+            info = HfApi().model_info(model_id, expand=["usedStorage"])
+            used_storage = getattr(info, "used_storage", None)
+        except Exception:
+            pass
+
         config_path = hf_hub_download(repo_id=model_id, filename="config.json")
         with open(config_path) as f:
             config = json.load(f)
@@ -34,6 +41,7 @@ def _fetch_st_meta(model_id: str) -> Optional[ModelMeta]:
             vocab_size=config.get("vocab_size"),
             architecture=(config.get("architectures") or [None])[0],
             hidden_size=config.get("hidden_size"),
+            used_storage=used_storage,
             max_position_embeddings=config.get("max_position_embeddings"),
             gated=False,
             compatible=True,
@@ -94,6 +102,7 @@ class SentenceTransformerProvider(ModelProvider):
                 description=description,
                 downloads=model.downloads or None,
                 likes=model.likes or None,
+                used_storage=getattr(model, "used_storage", None),
             ))
 
         return filtered[offset:offset + limit]

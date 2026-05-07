@@ -55,11 +55,12 @@ def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
     try:
         from huggingface_hub import hf_hub_download, HfApi
 
-        # Check gated status first — model_info() returns public metadata without auth
+        used_storage = None
         gated = False
         try:
-            info = HfApi().model_info(model_id)
+            info = HfApi().model_info(model_id, expand=["usedStorage"])
             gated = bool(getattr(info, "gated", False))
+            used_storage = getattr(info, "used_storage", None)
         except Exception:
             pass
 
@@ -101,6 +102,7 @@ def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
             architecture=architecture,
             hidden_size=config.get("hidden_size"),
             num_parameters=None,
+            used_storage=used_storage,
             max_position_embeddings=config.get("max_position_embeddings"),
             gated=gated,
             compatible=compatible,
@@ -166,6 +168,7 @@ class HuggingFaceProvider(ModelProvider):
                 description=description,
                 downloads=model.downloads or None,
                 likes=model.likes or None,
+                used_storage=getattr(model, "used_storage", None),
             ))
         
         return filtered[offset:offset + limit]

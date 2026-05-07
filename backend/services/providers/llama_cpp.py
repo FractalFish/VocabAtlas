@@ -44,6 +44,7 @@ def _fetch_llama_meta(model_id: str) -> Optional[ModelMeta]:
         meta.hidden_size = _int("llama.embedding_length")
         meta.max_position_embeddings = _int("llama.context_length")
         meta.architecture = _str("general.architecture")
+        meta.used_storage = os.path.getsize(model_id)
     except Exception:
         pass
 
@@ -68,7 +69,12 @@ class LlamaCppProvider(ModelProvider):
         all_models = []
         if os.path.isdir(model_dir):
             all_models = [
-                ModelInfo(value=os.path.join(model_dir, f), label=f, description=f)
+                ModelInfo(
+                    value=os.path.join(model_dir, f),
+                    label=f,
+                    description=f,
+                    used_storage=os.path.getsize(os.path.join(model_dir, f)),
+                )
                 for f in os.listdir(model_dir)
                 if f.endswith(".gguf")
             ]

@@ -27,6 +27,7 @@ interface ModelOption {
   description?: string
   downloads: number | null
   likes: number | null
+  used_storage: number | null
 }
 
 interface ProviderOption {
@@ -34,13 +35,28 @@ interface ProviderOption {
   label: string
 }
 
-type SortKey = 'name' | 'downloads' | 'vocab_size'
+type SortKey = 'name' | 'downloads' | 'storage' | 'vocab_size'
 type SortDir = 'asc' | 'desc'
 interface SortEntry { key: SortKey; dir: SortDir }
 
 // Fetch this many models from the server at once so sorting spans the full set
 const FETCH_LIMIT = 100
 const PAGE_SIZE = 15
+
+function formatStorageSize(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unitIndex = 0
+
+  while (value >= 1000 && unitIndex < units.length - 1) {
+    value /= 1000
+    unitIndex += 1
+  }
+
+  const precision = value >= 100 ? 0 : 1
+  const formatted = value.toFixed(precision).replace(/\.0$/, '')
+  return `${formatted} ${units[unitIndex]}`
+}
 
 /**
  * Sub-component for trajectory generation token limit controls.
@@ -188,7 +204,7 @@ export default function ControlPanel({
     if (!provider) return
     setIsLoadingModels(true)
     api.listModels(provider, 0, FETCH_LIMIT, newSearch || undefined).then((modelList) => {
-      setAllModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description, downloads: m.downloads, likes: m.likes })))
+      setAllModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description, downloads: m.downloads, likes: m.likes, used_storage: m.used_storage })))
       setPage(0)
       setSearch(newSearch)
     }).catch(console.error).finally(() => setIsLoadingModels(false))
@@ -201,26 +217,6 @@ export default function ControlPanel({
     setSearchInput('')
     fetchModels('')
   }, [provider]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Progressively fetch metadata for all loaded models
-  useEffect(() => {
-    if (!provider || allModels.length === 0) return
-    const toFetch = allModels.filter(m => {
-      if (!m.value) return false
-      const key = `${provider}:${m.value}`
-      if (fetchedKeysRef.current.has(key)) return false
-      fetchedKeysRef.current.add(key)
-      return true
-    })
-    if (toFetch.length === 0) return
-    Promise.allSettled(
-      toFetch.map(m =>
-        api.getModelInfo(provider, m.value).then(meta => {
-          setModelMetas(prev => new Map(prev).set(m.value, meta))
-        })
-      )
-    )
-  }, [allModels, provider])
 
   // Keep selected model's meta in sync
   useEffect(() => {
@@ -267,6 +263,8 @@ export default function ControlPanel({
           cmp = a.label.localeCompare(b.label)
         } else if (key === 'downloads') {
           cmp = (a.downloads ?? -1) - (b.downloads ?? -1)
+        } else if (key === 'storage') {
+          cmp = (a.used_storage ?? modelMetas.get(a.value)?.used_storage ?? -1) - (b.used_storage ?? modelMetas.get(b.value)?.used_storage ?? -1)
         } else if (key === 'vocab_size') {
           const va = modelMetas.get(a.value)?.vocab_size ?? -1
           const vb = modelMetas.get(b.value)?.vocab_size ?? -1
@@ -284,8 +282,32 @@ export default function ControlPanel({
     [sortedFiltered, page]
   )
 
+  // Progressively fetch metadata for the visible page of models.
+  useEffect(() => {
+    if (!provider || displayModels.length === 0) return
+    const toFetch = displayModels.filter(m => {
+      if (!m.value) return false
+      const key = `${provider}:${m.value}`
+      if (fetchedKeysRef.current.has(key)) return false
+      fetchedKeysRef.current.add(key)
+      return true
+    })
+    if (toFetch.length === 0) return
+    Promise.allSettled(
+      toFetch.map(m =>
+        api.getModelInfo(provider, m.value).then(meta => {
+          setModelMetas(prev => new Map(prev).set(m.value, meta))
+        })
+      )
+    )
+  }, [displayModels, provider])
+
   const isBatchMode = prompt.includes('\n')
   const selectedModelLabel = allModels.find(m => m.value === modelName)?.label ?? modelName
+  const selectedModelOption = allModels.find(m => m.value === modelName)
+  const selectedStorageBytes = selectedMeta?.used_storage ?? selectedModelOption?.used_storage ?? null
+  const selectedStorageLabel = selectedStorageBytes != null ? formatStorageSize(selectedStorageBytes) : null
+  const selectedVocabLabel = selectedMeta?.vocab_size != null ? selectedMeta.vocab_size.toLocaleString() : null
 
   const handleProviderChange = (newProvider: string) => {
     onProviderChange(newProvider)
@@ -313,8 +335,15 @@ export default function ControlPanel({
         <div className="selected-display selected-display--spaced">
           <span className="selected-label">Selected:</span>
           <span className="selected-model">{selectedModelLabel || 'None'}</span>
-          {selectedMeta?.vocab_size != null && (
-            <span className="vocab-badge">{selectedMeta.vocab_size.toLocaleString()} tokens</span>
+          {(selectedStorageLabel != null || selectedVocabLabel != null) && (
+            <span className="selected-metrics">
+              {selectedStorageLabel != null && (
+                <span className="meta-badge">{selectedStorageLabel}</span>
+              )}
+              {selectedVocabLabel != null && (
+                <span className="meta-badge">{selectedVocabLabel} tokens</span>
+              )}
+            </span>
           )}
         </div>
         {selectedMeta && !selectedMeta.compatible && selectedMeta.compat_warnings.length > 0 && (
@@ -363,6 +392,11 @@ export default function ControlPanel({
                   </button>
                 </th>
                 <th>
+                  <button type="button" className="sort-btn" onClick={() => toggleSort('storage')}>
+                    Storage <span className="sort-indicator">{getSortIndicator('storage')}</span>
+                  </button>
+                </th>
+                <th>
                   <button type="button" className="sort-btn" onClick={() => toggleSort('vocab_size')}>
                     Vocab <span className="sort-indicator">{getSortIndicator('vocab_size')}</span>
                   </button>
@@ -372,13 +406,14 @@ export default function ControlPanel({
             <tbody>
               {displayModels.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="loading">
+                  <td colSpan={4} className="loading">
                     {!provider ? 'Select a provider first' : isLoadingModels ? 'Loading...' : 'No results'}
                   </td>
                 </tr>
               ) : (
                 displayModels.map(m => {
                   const meta = modelMetas.get(m.value)
+                  const storageBytes = m.used_storage ?? meta?.used_storage ?? null
                   return (
                     <tr
                       key={m.value}
@@ -395,6 +430,13 @@ export default function ControlPanel({
                       </td>
                       <td className="model-desc">
                         {m.downloads != null ? m.downloads.toLocaleString() : '—'}
+                      </td>
+                      <td className="model-storage">
+                        {storageBytes != null
+                          ? formatStorageSize(storageBytes)
+                          : meta === undefined
+                            ? '…'
+                            : '—'}
                       </td>
                       <td className="model-vocab">
                         {meta === undefined ? '…' : meta === null ? '—' : meta.vocab_size != null ? meta.vocab_size.toLocaleString() : '—'}
