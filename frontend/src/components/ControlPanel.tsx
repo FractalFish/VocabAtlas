@@ -282,10 +282,16 @@ export default function ControlPanel({
     [sortedFiltered, page]
   )
 
-  // Progressively fetch metadata for the visible page of models.
+  const shouldHydrateAllMetadata = hideIncompatible || sortStack.some(({ key }) => key === 'storage' || key === 'vocab_size')
+  const metadataModels = useMemo(
+    () => (shouldHydrateAllMetadata ? allModels : displayModels),
+    [shouldHydrateAllMetadata, allModels, displayModels]
+  )
+
+  // Hydrate only the visible page by default, but fetch all rows when the current UI state depends on metadata.
   useEffect(() => {
-    if (!provider || displayModels.length === 0) return
-    const toFetch = displayModels.filter(m => {
+    if (!provider || metadataModels.length === 0) return
+    const toFetch = metadataModels.filter(m => {
       if (!m.value) return false
       const key = `${provider}:${m.value}`
       if (fetchedKeysRef.current.has(key)) return false
@@ -300,7 +306,7 @@ export default function ControlPanel({
         })
       )
     )
-  }, [displayModels, provider])
+  }, [metadataModels, provider])
 
   const isBatchMode = prompt.includes('\n')
   const selectedModelLabel = allModels.find(m => m.value === modelName)?.label ?? modelName
