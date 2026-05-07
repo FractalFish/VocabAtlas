@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyValidationResult, ClusterInfo, ClusterValidationMetrics } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyClusterResult, VocabularyValidationResult, ClusterAnnotation, ClusterValidationMetrics } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
@@ -258,10 +258,30 @@ export const api = {
     }
   },
 
-  validateVocabulary: async (minClusterSize: number = 30): Promise<VocabularyValidationResult> => {
+  clusterVocabulary: async (minClusterSize: number = 30, minSamples: number = 5): Promise<VocabularyClusterResult> => {
+    const { data } = await client.get('/vocabulary/cluster', {
+      params: { min_cluster_size: minClusterSize, min_samples: minSamples },
+      timeout: 120000,
+    })
+    return {
+      nClusters: data.n_clusters,
+      noiseFraction: data.noise_fraction,
+      clusters: data.clusters.map((c: { id: number; size: number; top_tokens: string[] }) => ({
+        id: c.id,
+        size: c.size,
+        topTokens: c.top_tokens,
+      })),
+      tokenClusterIds: data.token_cluster_ids,
+      totalTokens: data.total_tokens,
+      minClusterSize: data.min_cluster_size,
+      minSamples: data.min_samples,
+      embeddingSpace: data.embedding_space,
+    }
+  },
+
+  validateVocabulary: async (): Promise<VocabularyValidationResult> => {
     const { data } = await client.get('/vocabulary/validate', {
-      params: { min_cluster_size: minClusterSize },
-      timeout: 120000, // clustering + WordNet lookup can take ~30s on large vocabs
+      timeout: 120000, // WordNet lookup can take ~30s on large vocabs
     })
     const metrics: ClusterValidationMetrics = {
       nmi: data.metrics.nmi,
@@ -273,33 +293,27 @@ export const api = {
       wnLabelledTokens: data.metrics.wn_labelled_tokens,
       wnEvaluatedTokens: data.metrics.wn_evaluated_tokens,
     }
-    const clusters: ClusterInfo[] = data.clusters.map((c: {
-      id: number; size: number; top_tokens: string[];
-      dominant_supersense: string | null; dominant_supersense_pct: number;
+    const clusterAnnotations: ClusterAnnotation[] = data.cluster_annotations.map((a: {
+      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number;
     }) => ({
-      id: c.id,
-      size: c.size,
-      topTokens: c.top_tokens,
-      dominantSupersense: c.dominant_supersense,
-      dominantSupersensePct: c.dominant_supersense_pct,
+      clusterId: a.cluster_id,
+      dominantSupersense: a.dominant_supersense,
+      dominantSupersensePct: a.dominant_supersense_pct,
     }))
-    return {
-      metrics,
-      clusters,
-      tokenClusterIds: data.token_cluster_ids,
-      totalTokens: data.total_tokens,
-      minClusterSize: data.min_cluster_size,
-      embeddingSpace: data.embedding_space,
-    }
+    return { metrics, clusterAnnotations }
   },
 
   getVocabularyPositions: async (
     provider?: string,
     modelName?: string,
+    nNeighbors?: number,
+    minDist?: number,
   ): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
     if (modelName) params.model_name = modelName
+    if (nNeighbors !== undefined) params.n_neighbors = String(nNeighbors)
+    if (minDist !== undefined) params.min_dist = String(minDist)
 
     // This can take a while for first fit, increase timeout
     const { data } = await client.get('/vocabulary/positions', {

@@ -90,6 +90,25 @@ export interface VocabularyStatus {
   cachePath: string | null
 }
 
+// ==================== Vocabulary Cluster Types ====================
+
+export interface VocabularyCluster {
+  id: number
+  size: number
+  topTokens: string[]
+}
+
+export interface VocabularyClusterResult {
+  nClusters: number
+  noiseFraction: number
+  clusters: VocabularyCluster[]
+  tokenClusterIds: number[]
+  totalTokens: number
+  minClusterSize: number
+  minSamples: number
+  embeddingSpace: string | null
+}
+
 // ==================== Vocabulary Validation Types ====================
 
 export interface ClusterValidationMetrics {
@@ -103,20 +122,14 @@ export interface ClusterValidationMetrics {
   wnEvaluatedTokens: number
 }
 
-export interface ClusterInfo {
-  id: number
-  size: number
-  topTokens: string[]
+export interface ClusterAnnotation {
+  clusterId: number
   dominantSupersense: string | null
   dominantSupersensePct: number
 }
 
 export interface VocabularyValidationResult {
   metrics: ClusterValidationMetrics
-  clusters: ClusterInfo[]
-  tokenClusterIds: number[]
-  totalTokens: number
-  minClusterSize: number
-  embeddingSpace: string | null
+  clusterAnnotations: ClusterAnnotation[]
 }
 

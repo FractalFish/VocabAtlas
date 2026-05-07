@@ -269,22 +269,28 @@ class VocabularyPositionsStatus(BaseModel):
     )
 
 
-# ==================== Vocabulary Validation Models ====================
+# ==================== Vocabulary Cluster Models ====================
 
-class ClusterInfo(BaseModel):
-    """Metadata for a single HDBSCAN cluster from vocabulary validation."""
+class VocabularyClusterInfo(BaseModel):
+    """Single HDBSCAN cluster — geometry only, no WordNet labels."""
     id: int = Field(..., description="Cluster ID (matches HDBSCAN label)")
     size: int = Field(..., description="Number of tokens in this cluster")
     top_tokens: list[str] = Field(..., description="Up to 15 representative token strings (BPE prefixes stripped)")
-    dominant_supersense: Optional[str] = Field(
-        default=None,
-        description="Most common WordNet supersense among labelled tokens in this cluster (e.g. 'noun.animal')"
-    )
-    dominant_supersense_pct: float = Field(
-        default=0.0,
-        description="Fraction of WordNet-labelled tokens in this cluster that share the dominant supersense"
-    )
 
+
+class VocabularyClusterResponse(BaseModel):
+    """Response from GET /vocabulary/cluster."""
+    n_clusters: int
+    noise_fraction: float
+    clusters: list[VocabularyClusterInfo] = Field(..., description="Per-cluster breakdown, sorted by size descending")
+    token_cluster_ids: list[int] = Field(..., description="Cluster assignment per vocabulary token. -1 = noise.")
+    total_tokens: int
+    min_cluster_size: int
+    min_samples: int
+    embedding_space: Optional[str] = None
+
+
+# ==================== Vocabulary Validation Models ====================
 
 class ClusterValidationMetrics(BaseModel):
     """Quantitative metrics from vocabulary cluster validation."""
@@ -298,17 +304,17 @@ class ClusterValidationMetrics(BaseModel):
     wn_evaluated_tokens: int = Field(..., description="Labelled tokens assigned to a cluster (used for NMI/ARI)")
 
 
+class ClusterAnnotation(BaseModel):
+    """WordNet supersense annotation for a single cluster."""
+    cluster_id: int
+    dominant_supersense: Optional[str] = None
+    dominant_supersense_pct: float = 0.0
+
+
 class VocabularyValidationResponse(BaseModel):
-    """Full response from vocabulary cluster validation."""
+    """Response from GET /vocabulary/validate — metrics + per-cluster WordNet annotations."""
     metrics: ClusterValidationMetrics
-    clusters: list[ClusterInfo] = Field(..., description="Per-cluster breakdown, sorted by size descending")
-    token_cluster_ids: list[int] = Field(
-        ...,
-        description="Cluster assignment for each vocabulary token (parallel to vocabulary positions). -1 = noise."
-    )
-    total_tokens: int
-    min_cluster_size: int
-    embedding_space: Optional[str] = None
+    cluster_annotations: list[ClusterAnnotation]
 
 
 # ==================== Loading Status Models ====================

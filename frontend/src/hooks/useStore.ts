@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions, VocabularyValidationResult } from '../types'
+import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions, VocabularyClusterResult, VocabularyValidationResult } from '../types'
 
 interface VisualizationParams {
   nodeSize: number
@@ -29,6 +29,11 @@ interface SceneParams {
   fov: number
 }
 
+interface UmapParams {
+  nNeighbors: number
+  minDist: number
+}
+
 export interface LoadingStatus {
   stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
   message: string
@@ -52,6 +57,9 @@ interface AppState {
   vocabularyPositions: VocabularyPositions | null
   vocabularyLoading: boolean
   vocabularyError: string | null
+  clusterResult: VocabularyClusterResult | null
+  clusterLoading: boolean
+  clusterError: string | null
   validationResult: VocabularyValidationResult | null
   validationLoading: boolean
   validationError: string | null
@@ -59,6 +67,7 @@ interface AppState {
   visualizationParams: VisualizationParams
   sceneParams: SceneParams
   generationParams: GenerationParams
+  umapParams: UmapParams
   loadingStatus: LoadingStatus
 
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
@@ -83,6 +92,11 @@ interface AppState {
   setVocabularyLoading: (loading: boolean) => void
   setVocabularyError: (error: string | null) => void
 
+  // Cluster actions
+  setClusterResult: (result: VocabularyClusterResult | null) => void
+  setClusterLoading: (loading: boolean) => void
+  setClusterError: (error: string | null) => void
+
   // Validation actions
   setValidationResult: (result: VocabularyValidationResult | null) => void
   setValidationLoading: (loading: boolean) => void
@@ -102,6 +116,9 @@ interface AppState {
   setGenerationParams: (params: Partial<GenerationParams>) => void
   setTrajectoryMaxTokens: (maxTokens: number) => void
   setUseCustomTokenLimit: (useCustom: boolean) => void
+
+  // UMAP parameters actions
+  setUmapParams: (params: Partial<UmapParams>) => void
 
   // Scene parameters actions
   setSceneParams: (params: Partial<SceneParams>) => void
@@ -153,6 +170,11 @@ export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
   repetitionWindow: 24,
 }
 
+export const DEFAULT_UMAP_PARAMS: UmapParams = {
+  nNeighbors: 15,
+  minDist: 0.1,
+}
+
 export const DEFAULT_SCENE_PARAMS = {
   autoRotate: false,
   autoRotateSpeed: 1.0,
@@ -181,6 +203,9 @@ export const useStore = create<AppState>((set) => ({
   vocabularyPositions: null,
   vocabularyLoading: false,
   vocabularyError: null,
+  clusterResult: null,
+  clusterLoading: false,
+  clusterError: null,
   validationResult: null,
   validationLoading: false,
   validationError: null,
@@ -188,6 +213,7 @@ export const useStore = create<AppState>((set) => ({
   visualizationParams: { ...DEFAULT_VIS_PARAMS },
   sceneParams: { ...DEFAULT_SCENE_PARAMS },
   generationParams: { ...DEFAULT_GENERATION_PARAMS },
+  umapParams: { ...DEFAULT_UMAP_PARAMS },
   loadingStatus: {
     stage: 'idle',
     message: 'Initializing...',
@@ -260,10 +286,24 @@ export const useStore = create<AppState>((set) => ({
     trajectory: { ...state.trajectory, isGenerating }
   })),
 
-  // Vocabulary UMAP actions
-  setVocabularyPositions: (vocabularyPositions) => set({ vocabularyPositions }),
+  // Vocabulary UMAP actions — switching positions invalidates all downstream cluster state
+  setVocabularyPositions: (vocabularyPositions) => set({
+    vocabularyPositions,
+    clusterResult: null,
+    validationResult: null,
+    highlightedClusterId: null,
+  }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
+
+  // Cluster actions — re-clustering clears stale validation + highlight
+  setClusterResult: (clusterResult) => set({
+    clusterResult,
+    validationResult: null,
+    highlightedClusterId: null,
+  }),
+  setClusterLoading: (clusterLoading) => set({ clusterLoading }),
+  setClusterError: (clusterError) => set({ clusterError }),
 
   // Validation actions
   setValidationResult: (validationResult) => set({ validationResult }),
@@ -303,6 +343,11 @@ export const useStore = create<AppState>((set) => ({
   })),
   setUseCustomTokenLimit: (useCustomTokenLimit) => set((state) => ({
     generationParams: { ...state.generationParams, useCustomTokenLimit }
+  })),
+
+  // UMAP parameters actions
+  setUmapParams: (params) => set((state) => ({
+    umapParams: { ...state.umapParams, ...params }
   })),
 
   // Scene parameters actions

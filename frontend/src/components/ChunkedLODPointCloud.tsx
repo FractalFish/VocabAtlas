@@ -7,6 +7,7 @@ interface ClusterData {
   centroids: Float32Array  // flattened [x,y,z, x,y,z,...]
   labels: string[]  // cluster labels (e.g., "fruits", "animals")
   colors: Float32Array  // cluster colors (RGB per cluster)
+  sizes?: Float32Array  // token count per cluster — used for proportional sphere radius
   clusterTokenIndices?: number[][]  // indices of tokens in each cluster (optional)
 }
 
@@ -298,13 +299,24 @@ export function ChunkedLODPointCloud({
     return new THREE.Vector3(sumX / count, sumY / count, sumZ / count)
   }, [positions, count])
   
-  // Parse cluster data
+  // Parse cluster data — compute proportional radii from sizes
   const clusterNodes = useMemo(() => {
     if (!clusterData) return []
-    const { centroids, labels, colors: clusterColors } = clusterData
-    const nodes: { position: THREE.Vector3; label: string; color: THREE.Color }[] = []
+    const { centroids, labels, colors: clusterColors, sizes } = clusterData
     const numClusters = labels.length
+
+    // Compute median cluster size for normalisation
+    let median = 1
+    if (sizes && sizes.length > 0) {
+      const sorted = Array.from(sizes).sort((a, b) => a - b)
+      median = sorted[Math.floor(sorted.length / 2)] || 1
+    }
+
+    const BASE_RADIUS = 1.0
+    const nodes: { position: THREE.Vector3; label: string; color: THREE.Color; radius: number }[] = []
     for (let i = 0; i < numClusters; i++) {
+      const rawSize = sizes ? sizes[i] : median
+      const radius = Math.max(0.4, Math.min(2.5, BASE_RADIUS * Math.sqrt(rawSize / median)))
       nodes.push({
         position: new THREE.Vector3(
           centroids[i * 3],
@@ -317,6 +329,7 @@ export function ChunkedLODPointCloud({
           clusterColors[i * 3 + 1],
           clusterColors[i * 3 + 2]
         ),
+        radius,
       })
     }
     return nodes
@@ -357,7 +370,7 @@ export function ChunkedLODPointCloud({
             position={node.position}
             label={node.label}
             color={node.color}
-            radius={1.0}
+            radius={node.radius}
           />
         ))}
       </group>

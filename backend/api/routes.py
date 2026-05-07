@@ -9,9 +9,13 @@ from api.models import (
     GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
     EvaluationRequest, EvaluationResponse,
     VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
-    VocabularyValidationResponse, ClusterValidationMetrics, ClusterInfo,
+    VocabularyClusterInfo, VocabularyClusterResponse,
+    VocabularyValidationResponse, ClusterValidationMetrics, ClusterAnnotation,
     LoadingStatusResponse,
     ModelMetaResponse,
+)
+from services.vocabulary_clustering import (
+    VocabularyClusterState, get_cluster_state, set_cluster_state, clear_cluster_state,
 )
 from services.model_provider import ModelProvider, ModelInfo
 from services.providers.registry import get_provider, ModelRegistry
@@ -475,22 +479,26 @@ async def get_vocabulary_positions(
     provider_name: Optional[str] = None,
     model_name: Optional[str] = None,
     force_refit: bool = False,
+    n_neighbors: int = 15,
+    min_dist: float = 0.1,
 ):
     """Get 3D positions for all vocabulary tokens.
-    
+
     Returns pre-computed UMAP positions for the full vocabulary.
     If not cached, will fit UMAP on demand (can take 1-5 minutes for 50K tokens).
-    
+
     The vocabulary positions create a consistent coordinate space where:
     - Similar tokens cluster together
     - Positions are stable across generations
     - Trajectory tokens map to their vocabulary positions
-    
+
     Args:
         provider_name: Model provider to use (default: from env or sentence-transformers)
         model_name: Specific model to load (overrides provider's default)
-        force_refit: Force re-fitting even if cached (for debugging)
-    
+        force_refit: Force re-fitting even if cached
+        n_neighbors: UMAP n_neighbors — controls local vs global structure (default 15)
+        min_dist: UMAP min_dist — controls cluster compactness (default 0.1)
+
     Returns:
         VocabularyPositionsResponse with all token positions
     """
@@ -519,7 +527,13 @@ async def get_vocabulary_positions(
         vocab_size = provider.vocab_size
         
         service = get_vocabulary_umap_service()
-        
+
+        # Apply user-specified UMAP parameters — changing any param changes the
+        # model hash, so service.load() will return None (different cache file)
+        # and a refit is triggered automatically.
+        service.n_neighbors = n_neighbors
+        service.min_dist = min_dist
+
         # Try to load from cache first
         is_cached = False
         if not force_refit:
@@ -561,6 +575,8 @@ async def get_vocabulary_positions(
                 lambda: service.fit(vocab_embeddings, model_name)
             )
             is_cached = False  # Just fitted, not from cache
+            # Cluster labels from a previous UMAP are no longer valid
+            clear_cluster_state()
             status.set_ready()
         
         # Build response
@@ -588,7 +604,7 @@ async def get_vocabulary_positions(
         raise HTTPException(status_code=500, detail=f"Failed to get vocabulary positions: {str(e)}")
 
 
-# ==================== Vocabulary Validation ====================
+# ==================== Vocabulary Cluster + Validation ====================
 
 def _get_wordnet_labels(token_texts: list[str]) -> tuple[list[int], list[str]]:
     """Map token strings to WordNet supersenses. Returns (valid_indices, labels)."""
@@ -613,25 +629,25 @@ def _get_wordnet_labels(token_texts: list[str]) -> tuple[list[int], list[str]]:
     return valid_indices, labels
 
 
-@router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
-async def validate_vocabulary_clusters(min_cluster_size: int = 30):
-    """Run HDBSCAN + WordNet NMI/ARI validation on the current vocabulary UMAP.
+@router.get("/vocabulary/cluster", response_model=VocabularyClusterResponse)
+async def cluster_vocabulary(
+    min_cluster_size: int = 30,
+    min_samples: int = 5,
+):
+    """Run HDBSCAN on the current vocabulary UMAP positions.
 
-    Requires the vocabulary UMAP to already be fitted (via GET /vocabulary/positions).
-    Clusters the 3D positions with HDBSCAN, assigns WordNet supersense labels to
-    tokens where possible, and returns NMI/ARI against those labels plus a
-    per-cluster breakdown with representative tokens.
+    Requires the vocabulary UMAP to be fitted (via GET /vocabulary/positions).
+    Stores cluster labels server-side so that GET /vocabulary/validate can read
+    them without re-running HDBSCAN.
 
     Args:
-        min_cluster_size: HDBSCAN minimum cluster size (default 30).
+        min_cluster_size: Smallest retained cluster; larger values merge small
+            clusters into noise (default 30).
+        min_samples: Density threshold; higher values label more points as
+            noise (default 5).
     """
     from sklearn.cluster import HDBSCAN
-    from sklearn.metrics import (
-        silhouette_score, calinski_harabasz_score,
-        normalized_mutual_info_score, adjusted_rand_score,
-    )
     import numpy as np
-    from collections import Counter
 
     vocab_service = get_vocabulary_umap_service()
     cache = vocab_service.get_positions()
@@ -642,20 +658,95 @@ async def validate_vocabulary_clusters(min_cluster_size: int = 30):
         )
 
     token_texts: list[str] = cache.token_texts
-    positions: np.ndarray = cache.positions_3d  # (vocab_size, 3)
+    positions: np.ndarray = cache.positions_3d
 
     loop = asyncio.get_event_loop()
-
-    # HDBSCAN clustering
-    hdb = HDBSCAN(min_cluster_size=min_cluster_size, store_centers="centroid")
+    hdb = HDBSCAN(min_cluster_size=min_cluster_size, min_samples=min_samples, store_centers="centroid")
     cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
 
     unique_clusters = sorted(c for c in set(cluster_labels.tolist()) if c != -1)
     n_clusters = len(unique_clusters)
     noise_fraction = float((cluster_labels == -1).mean())
 
-    # Internal metrics (silhouette, CH) on non-noise points
+    clusters_out: list[VocabularyClusterInfo] = []
+    for cid in unique_clusters:
+        member_indices = [i for i, l in enumerate(cluster_labels.tolist()) if l == cid]
+        top_tokens = [
+            token_texts[i].lstrip("Ġ▁").lstrip("##") or token_texts[i]
+            for i in member_indices[:15]
+        ]
+        clusters_out.append(VocabularyClusterInfo(
+            id=cid, size=len(member_indices), top_tokens=top_tokens,
+        ))
+    clusters_out.sort(key=lambda c: c.size, reverse=True)
+
+    # Store labels server-side for the subsequent validate call
+    embedding_space = getattr(cache, 'embedding_space', None)
+    set_cluster_state(VocabularyClusterState(
+        labels=cluster_labels,
+        model_hash=cache.model_hash,
+        n_clusters=n_clusters,
+        noise_fraction=noise_fraction,
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
+        embedding_space=embedding_space,
+    ))
+
+    return VocabularyClusterResponse(
+        n_clusters=n_clusters,
+        noise_fraction=noise_fraction,
+        clusters=clusters_out,
+        token_cluster_ids=cluster_labels.tolist(),
+        total_tokens=len(token_texts),
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
+        embedding_space=embedding_space,
+    )
+
+
+@router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
+async def validate_vocabulary_clusters():
+    """Run WordNet NMI/ARI scoring on already-computed clusters.
+
+    Requires GET /vocabulary/cluster to have been called first.
+    Returns external metrics (NMI, ARI vs WordNet supersenses) plus internal
+    metrics (Silhouette, Calinski-Harabasz) and per-cluster supersense annotations.
+
+    Raises HTTP 400 if:
+    - No clusters have been computed yet.
+    - The UMAP was refitted since the last cluster run (model hash mismatch).
+    """
+    from sklearn.metrics import (
+        silhouette_score, calinski_harabasz_score,
+        normalized_mutual_info_score, adjusted_rand_score,
+    )
+    import numpy as np
+    from collections import Counter
+
+    cluster_state = get_cluster_state()
+    if cluster_state is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No clusters computed. Call GET /vocabulary/cluster first."
+        )
+
+    vocab_service = get_vocabulary_umap_service()
+    cache = vocab_service.get_positions()
+    if cache is None or cluster_state.model_hash != cache.model_hash:
+        raise HTTPException(
+            status_code=400,
+            detail="Cluster state is stale (UMAP has been refitted). Re-run clustering first."
+        )
+
+    token_texts: list[str] = cache.token_texts
+    positions: np.ndarray = cache.positions_3d
+    cluster_labels: np.ndarray = cluster_state.labels
+
+    loop = asyncio.get_event_loop()
+
+    # Internal metrics on non-noise points
     non_noise_mask = cluster_labels != -1
+    n_clusters = cluster_state.n_clusters
     sil = ch = None
     if n_clusters >= 2 and non_noise_mask.sum() >= 10:
         pts = positions[non_noise_mask]
@@ -664,7 +755,7 @@ async def validate_vocabulary_clusters(min_cluster_size: int = 30):
         sil = float(silhouette_score(pts, lbs, sample_size=sample, random_state=55))
         ch = float(calinski_harabasz_score(pts, lbs))
 
-    # WordNet labels
+    # WordNet supersense labels
     valid_indices, wn_labels = await loop.run_in_executor(
         None, lambda: _get_wordnet_labels(token_texts)
     )
@@ -681,20 +772,17 @@ async def validate_vocabulary_clusters(min_cluster_size: int = 30):
 
     metrics = ClusterValidationMetrics(
         nmi=nmi, ari=ari, silhouette=sil, calinski_harabasz=ch,
-        n_clusters=n_clusters, noise_fraction=noise_fraction,
+        n_clusters=n_clusters, noise_fraction=cluster_state.noise_fraction,
         wn_labelled_tokens=len(valid_indices),
         wn_evaluated_tokens=wn_evaluated,
     )
 
     wn_label_by_idx: dict[int, str] = {valid_indices[i]: wn_labels[i] for i in range(len(valid_indices))}
 
-    clusters_out: list[ClusterInfo] = []
+    unique_clusters = sorted(c for c in set(cluster_labels.tolist()) if c != -1)
+    annotations: list[ClusterAnnotation] = []
     for cid in unique_clusters:
         member_indices = [i for i, l in enumerate(cluster_labels.tolist()) if l == cid]
-        top_tokens = [
-            token_texts[i].lstrip("Ġ▁").lstrip("##") or token_texts[i]
-            for i in member_indices[:15]
-        ]
         supersenses = [wn_label_by_idx[i] for i in member_indices if i in wn_label_by_idx]
         dominant = None
         dominant_pct = 0.0
@@ -702,21 +790,15 @@ async def validate_vocabulary_clusters(min_cluster_size: int = 30):
             most_common, count = Counter(supersenses).most_common(1)[0]
             dominant = most_common
             dominant_pct = count / len(supersenses)
-
-        clusters_out.append(ClusterInfo(
-            id=cid, size=len(member_indices), top_tokens=top_tokens,
-            dominant_supersense=dominant, dominant_supersense_pct=dominant_pct,
+        annotations.append(ClusterAnnotation(
+            cluster_id=cid,
+            dominant_supersense=dominant,
+            dominant_supersense_pct=dominant_pct,
         ))
-
-    clusters_out.sort(key=lambda c: c.size, reverse=True)
 
     return VocabularyValidationResponse(
         metrics=metrics,
-        clusters=clusters_out,
-        token_cluster_ids=cluster_labels.tolist(),
-        total_tokens=len(token_texts),
-        min_cluster_size=min_cluster_size,
-        embedding_space=getattr(cache, 'embedding_space', None),
+        cluster_annotations=annotations,
     )
 
 

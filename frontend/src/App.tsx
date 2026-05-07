@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
@@ -35,6 +35,7 @@ function App() {
     setLoadingStatus,
     selectedEmbedding,
     generationParams,
+    umapParams,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
@@ -50,7 +51,12 @@ function App() {
     setVocabularyLoading(true)
     setVocabularyError(null)
     try {
-      const positions = await api.getVocabularyPositions(modelProvider, modelName)
+      const positions = await api.getVocabularyPositions(
+        modelProvider,
+        modelName,
+        umapParams.nNeighbors,
+        umapParams.minDist,
+      )
       setVocabularyPositions(positions)
 
       // Warn if a trajectory from a different model is already in the scene
@@ -347,7 +353,10 @@ function App() {
           )}
         </aside>
 
-        <div className="viewer-container">
+        <div
+          className="viewer-container"
+          style={{ '--sidebar-width': `${leftSidebarOpen ? leftWidth : 40}px` } as React.CSSProperties}
+        >
           <LatentSpaceViewer />
           <VisualizationControls />
         </div>

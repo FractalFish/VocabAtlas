@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect, useRef, useState } from 'react'
+import React, { useMemo, useEffect, useRef } from 'react'
 import { Canvas, useThree, useFrame } from '@react-three/fiber'
 import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei'
 import { useStore } from '../hooks/useStore'
@@ -8,7 +8,6 @@ import { ChunkedLODPointCloud } from './ChunkedLODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { computeHDBSCANClusters } from '../utils/hdbscanClustering'
 import { VocabularyClusterData } from '../utils/vocabularyClustering'
 
 // Distinct color palette for semantic clusters (used consistently across point colors and LOD labels)
@@ -22,24 +21,31 @@ const CLUSTER_PALETTE = [
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
 function VocabularyCloud() {
-  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, validationResult, highlightedClusterId } = useStore()
+  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, validationResult, highlightedClusterId } = useStore()
 
-  // Pre-compute cluster color map and token groupings from validation result (one pass)
+  // Annotation lookup: cluster id → supersense (from validation, if run)
+  const annotationMap = useMemo(() => {
+    const m = new Map<number, string | null>()
+    validationResult?.clusterAnnotations.forEach(a => m.set(a.clusterId, a.dominantSupersense))
+    return m
+  }, [validationResult])
+
+  // Pre-compute cluster color map and token groupings from cluster result (one pass)
   const validationClusterInfo = useMemo(() => {
-    if (!validationResult || !vocabularyPositions) return null
-    const sorted = [...validationResult.clusters].sort((a, b) => b.size - a.size)
+    if (!clusterResult || !vocabularyPositions) return null
+    const sorted = [...clusterResult.clusters].sort((a, b) => b.size - a.size)
     const colorMap = new Map<number, THREE.Color>()
     sorted.forEach((cluster, i) => {
       colorMap.set(cluster.id, new THREE.Color(CLUSTER_PALETTE[i % CLUSTER_PALETTE.length]))
     })
     const tokensByCluster = new Map<number, number[]>()
-    validationResult.tokenClusterIds.forEach((cid, idx) => {
+    clusterResult.tokenClusterIds.forEach((cid, idx) => {
       if (cid === -1) return
       if (!tokensByCluster.has(cid)) tokensByCluster.set(cid, [])
       tokensByCluster.get(cid)!.push(idx)
     })
     return { sorted, top: sorted.slice(0, 20), colorMap, tokensByCluster }
-  }, [validationResult, vocabularyPositions])
+  }, [clusterResult, vocabularyPositions])
 
   const { positions, colors } = useMemo(() => {
     if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
@@ -57,7 +63,7 @@ function VocabularyCloud() {
 
       if (validationClusterInfo) {
         const { colorMap } = validationClusterInfo
-        const clusterId = validationResult!.tokenClusterIds[idx] ?? -1
+        const clusterId = clusterResult!.tokenClusterIds[idx] ?? -1
         if (clusterId === -1) {
           // Noise points: dim gray
           col[idx * 3] = 0.15; col[idx * 3 + 1] = 0.15; col[idx * 3 + 2] = 0.2
@@ -84,9 +90,9 @@ function VocabularyCloud() {
     })
 
     return { positions: pos, colors: col }
-  }, [vocabularyPositions, validationClusterInfo, validationResult, highlightedClusterId])
+  }, [vocabularyPositions, validationClusterInfo, clusterResult, highlightedClusterId])
 
-  // Build cluster LOD data from validation result: supersense labels, top 20 clusters by size
+  // Build cluster LOD data: centroids, labels, colors, and sizes for proportional macro-nodes
   const validationClusterData = useMemo((): VocabularyClusterData | null => {
     if (!validationClusterInfo || !vocabularyPositions) return null
     const { top, colorMap, tokensByCluster } = validationClusterInfo
@@ -94,6 +100,7 @@ function VocabularyCloud() {
     const centroids = new Float32Array(top.length * 3)
     const labels: string[] = []
     const colorsArr = new Float32Array(top.length * 3)
+    const sizesArr = new Float32Array(top.length)
     const clusterTokenIndices: number[][] = []
 
     top.forEach((cluster, i) => {
@@ -105,30 +112,17 @@ function VocabularyCloud() {
       })
       if (indices.length > 0) { cx /= indices.length; cy /= indices.length; cz /= indices.length }
       centroids[i * 3] = cx; centroids[i * 3 + 1] = cy; centroids[i * 3 + 2] = cz
-      labels.push(cluster.dominantSupersense ?? cluster.topTokens.slice(0, 3).join(' · '))
+      sizesArr[i] = cluster.size
+      labels.push(annotationMap.get(cluster.id) ?? cluster.topTokens.slice(0, 3).join(' · '))
       const c = colorMap.get(cluster.id) ?? new THREE.Color(0.5, 0.5, 0.5)
       colorsArr[i * 3] = c.r; colorsArr[i * 3 + 1] = c.g; colorsArr[i * 3 + 2] = c.b
       clusterTokenIndices.push(indices)
     })
 
-    return { centroids, labels, colors: colorsArr, clusterTokenIndices }
-  }, [validationClusterInfo, vocabularyPositions])
+    return { centroids, labels, colors: colorsArr, sizes: sizesArr, clusterTokenIndices }
+  }, [validationClusterInfo, annotationMap, vocabularyPositions])
 
-  // Async HDBSCAN fallback — only used when no validation result is available
-  const [hdbscanClusterData, setHdbscanClusterData] = useState<VocabularyClusterData | null>(null)
-  useEffect(() => {
-    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0 || validationResult) {
-      setHdbscanClusterData(null)
-      return
-    }
-    let isMounted = true
-    computeHDBSCANClusters(vocabularyPositions).then(data => {
-      if (isMounted) setHdbscanClusterData(data)
-    }).catch(err => console.error("HDBSCAN fetch error:", err))
-    return () => { isMounted = false }
-  }, [vocabularyPositions, validationResult])
-
-  const clusterData = validationClusterData ?? hdbscanClusterData ?? undefined
+  const clusterData = validationClusterData ?? undefined
 
   // Don't show loading message here - StatusOverlay handles it to avoid overlap
   if (vocabularyLoading) return null
@@ -375,6 +369,22 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- trajectory object reference changes too frequently, only re-run on specific properties
   }, [focusTarget, camera, controlsRef, trajectory.steps.length, trajectory.isGenerating])
+
+  // Focus camera when vocabulary loads (and no trajectory is present)
+  const prevVocabRef = useRef<typeof vocabularyPositions>(null)
+  useEffect(() => {
+    const justLoaded = prevVocabRef.current === null && vocabularyPositions !== null
+    prevVocabRef.current = vocabularyPositions
+    if (!justLoaded || !focusTarget || !controlsRef.current) return
+    if (trajectory.steps.length > 0) return  // trajectory takes priority
+    const { centroid, radius } = focusTarget
+    const distance = radius * 2.5
+    startAnim(
+      new THREE.Vector3(centroid[0] + distance * 0.6, centroid[1] + distance * 0.6, centroid[2] + distance * 0.6),
+      new THREE.Vector3(centroid[0], centroid[1], centroid[2])
+    )
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vocabularyPositions])
 
   // Programmatic focus: animate camera to a specific node position from the sidebar
   useEffect(() => {
