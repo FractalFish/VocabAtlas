@@ -158,6 +158,7 @@ def test_model_info_mock():
     assert data["provider"] == "mock"
     assert data["vocab_size"] == 50257
     assert data["architecture"] == "MockCausalLM"
+    assert data["used_storage"] == 117_000_000 * 4
     assert data["compatible"] is True
     assert data["gated"] is False
     assert isinstance(data["compat_warnings"], list)
@@ -183,8 +184,16 @@ def test_model_info_response_shape():
     response = client.get("/api/model-info?provider=mock&model_id=mock")
     data = response.json()
     for field in ["model_id", "provider", "vocab_size", "architecture", "hidden_size",
-                  "num_parameters", "max_position_embeddings", "gated", "compatible", "compat_warnings"]:
+                  "num_parameters", "used_storage", "max_position_embeddings", "gated", "compatible", "compat_warnings"]:
         assert field in data, f"Missing field: {field}"
+
+
+def test_list_models_includes_used_storage():
+    """Model chooser list includes storage size metadata when available."""
+    response = client.get("/api/models?provider=mock")
+    assert response.status_code == 200
+    data = response.json()
+    assert data[0]["used_storage"] == 117_000_000 * 4
 
 
 if __name__ == "__main__":

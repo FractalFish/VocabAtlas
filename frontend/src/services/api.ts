@@ -13,6 +13,7 @@ export interface ModelMeta {
   architecture: string | null
   hidden_size: number | null
   num_parameters: number | null
+  used_storage: number | null
   max_position_embeddings: number | null
   gated: boolean
   compatible: boolean
@@ -152,7 +153,7 @@ export const api = {
     try {
       const { data } = await client.get<ModelMeta>('/model-info', {
         params: { provider, model_id: modelId },
-        timeout: 5000,
+        timeout: 15000,
       })
       return data
     } catch {
@@ -160,13 +161,13 @@ export const api = {
     }
   },
 
-  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null }>> => {
+  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null; used_storage: number | null }>> => {
     const params: Record<string, string> = { provider }
     if (offset !== undefined) params.offset = String(offset)
     if (limit !== undefined) params.limit = String(limit)
     if (search) params.search = search
     
-    const { data } = await client.get<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null }>>('/models', { params })
+    const { data } = await client.get<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null; used_storage: number | null }>>('/models', { params })
     return data
   },
 

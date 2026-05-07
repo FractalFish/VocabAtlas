@@ -238,6 +238,7 @@ class ModelMetaResponse(BaseModel):
     architecture: Optional[str] = None
     hidden_size: Optional[int] = None
     num_parameters: Optional[int] = None
+    used_storage: Optional[int] = None
     max_position_embeddings: Optional[int] = None
     gated: bool = False
     compatible: bool = True
