@@ -357,3 +357,24 @@
   font-style: italic;
   font-size: 0.85rem;
 }
+
+/* Cluster badge on trajectory step items */
+.trajectory-cluster-badge {
+  background: none;
+  border: 1px solid #333;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 0.62rem;
+  padding: 0.05rem 0.3rem;
+  margin-left: auto;
+  transition: all 0.15s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.trajectory-cluster-badge:hover {
+  background: #1a1a2a;
+  border-color: #555;
+}
+.trajectory-cluster-badge.active {
+  background: #1a1a2a;
+}

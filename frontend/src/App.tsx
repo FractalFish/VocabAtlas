@@ -6,6 +6,7 @@ import VisualizationControls from './components/VisualizationControls'
 import TrajectorySidebar from './components/TrajectorySidebar'
 import EmbeddingSidebar from './components/EmbeddingSidebar'
 import { ValidationPanel } from './components/ValidationPanel'
+import { ClusterSidebar } from './components/ClusterSidebar'
 import { useStore } from './hooks/useStore'
 import { useResizable } from './hooks/useResizable'
 import { api, streamGenerate } from './services/api'
@@ -34,6 +35,7 @@ function App() {
     loadingStatus,
     setLoadingStatus,
     selectedEmbedding,
+    clusterResult,
     generationParams,
     umapParams,
   } = useStore()
@@ -361,6 +363,7 @@ function App() {
           <VisualizationControls />
         </div>
         
+        {clusterResult !== null && <ClusterSidebar />}
         {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
         {selectedEmbedding !== null && <EmbeddingSidebar />}
       </main>

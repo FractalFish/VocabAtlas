@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
+import { clusterCSSColor, supersenseCSSColor } from '../utils/clusterColors'
 import './TrajectorySidebar.css'
 
 function formatProbability(prob: number): string {
@@ -26,6 +27,25 @@ const TrajectorySidebar: React.FC = () => {
   } = useStore()
 
   const { width: rightWidth, sidebarRef: rightSidebarRef, handleMouseDown: rightResizeDown } = useResizable('ll-right-sidebar', 0.18, 'right')
+
+  const clusterResult          = useStore(s => s.clusterResult)
+  const validationResult       = useStore(s => s.validationResult)
+  const vocabularyPositions    = useStore(s => s.vocabularyPositions)
+  const highlightedClusterId   = useStore(s => s.highlightedClusterId)
+  const setHighlightedClusterId = useStore(s => s.setHighlightedClusterId)
+
+  // token id → {clusterId, supersense}
+  const tokenClusterInfo = useMemo(() => {
+    const m = new Map<number, { clusterId: number; supersense: string | null }>()
+    if (!clusterResult || !vocabularyPositions) return m
+    const annMap = new Map<number, string | null>()
+    validationResult?.clusterAnnotations.forEach(a => annMap.set(a.clusterId, a.dominantSupersense))
+    vocabularyPositions.tokens.forEach((tok, i) => {
+      const cid = clusterResult.tokenClusterIds[i]
+      if (cid !== -1) m.set(tok.id, { clusterId: cid, supersense: annMap.get(cid) ?? null })
+    })
+    return m
+  }, [clusterResult, validationResult, vocabularyPositions])
 
   const [searchTerm, setSearchTerm] = useState('')
   const [isOpen, setIsOpen] = useState(true)
@@ -163,6 +183,28 @@ const TrajectorySidebar: React.FC = () => {
                   <div className="trajectory-item-header">
                     <span className="trajectory-step">Step {step.step + 1}</span>
                     <span className="trajectory-probability">{formatProbability(step.token.probability)}</span>
+                    {(() => {
+                      const info = tokenClusterInfo.get(step.token.id)
+                      if (!info) return null
+                      const isHl = highlightedClusterId === info.clusterId
+                      const label = info.supersense?.split('.')[1] ?? `C${info.clusterId}`
+                      return (
+                        <button
+                          className={`trajectory-cluster-badge ${isHl ? 'active' : ''}`}
+                          style={{
+                            color: supersenseCSSColor(info.supersense),
+                            borderColor: isHl ? clusterCSSColor(info.clusterId) : undefined,
+                          }}
+                          onClick={e => {
+                            e.stopPropagation()
+                            setHighlightedClusterId(isHl ? null : info.clusterId)
+                          }}
+                          title={info.supersense ?? `Cluster ${info.clusterId}`}
+                        >
+                          {label}
+                        </button>
+                      )
+                    })()}
                   </div>
                   <div>
                     <span className="trajectory-token">
