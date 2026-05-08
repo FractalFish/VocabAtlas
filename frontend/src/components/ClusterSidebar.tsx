@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
 import { clusterCSSColor, supersenseCSSColor } from '../utils/clusterColors'
+import { api } from '../services/api'
 import './ClusterSidebar.css'
 
 function pct(v: number) { return (v * 100).toFixed(1) + '%' }
@@ -17,9 +18,20 @@ export const ClusterSidebar: React.FC = () => {
   const highlightedClusterId    = useStore(s => s.highlightedClusterId)
   const setHighlightedClusterId = useStore(s => s.setHighlightedClusterId)
   const setCameraFocusTarget    = useStore(s => s.setCameraFocusTarget)
+  const validationLoading      = useStore(s => s.validationLoading)
+  const validationError        = useStore(s => s.validationError)
+  const setValidationResult    = useStore(s => s.setValidationResult)
+  const setValidationLoading   = useStore(s => s.setValidationLoading)
+  const setValidationError     = useStore(s => s.setValidationError)
+  const hoveredVocabTokenId     = useStore(s => s.hoveredVocabTokenId)
+  const setHoveredVocabTokenId  = useStore(s => s.setHoveredVocabTokenId)
 
   const [isOpen, setIsOpen] = useState(true)
   const [search, setSearch] = useState('')
+  const [expandedClusterIds, setExpandedClusterIds] = useState<Set<number>>(new Set())
+
+  const listRef  = useRef<HTMLDivElement>(null)
+  const itemRefs = useRef<Record<number, HTMLDivElement | null>>({})
 
   const { width, sidebarRef, handleMouseDown } = useResizable('ll-cluster-sidebar', 0.18, 'right')
 
@@ -28,7 +40,6 @@ export const ClusterSidebar: React.FC = () => {
   const { clusters, tokenClusterIds, nClusters, noiseFraction, totalTokens } = clusterResult
   const metrics = validationResult?.metrics ?? null
 
-  // annotation lookup: cluster id → supersense info
   const annotationMap = useMemo(() => {
     const m = new Map<number, { supersense: string | null; pct: number }>()
     validationResult?.clusterAnnotations.forEach(a => {
@@ -37,7 +48,6 @@ export const ClusterSidebar: React.FC = () => {
     return m
   }, [validationResult])
 
-  // token id → cluster id (for trajectory step badges)
   const tokenIdToCluster = useMemo(() => {
     const m = new Map<number, number>()
     if (!vocabularyPositions) return m
@@ -48,7 +58,15 @@ export const ClusterSidebar: React.FC = () => {
     return m
   }, [vocabularyPositions, tokenClusterIds])
 
-  // trajectory visits: ordered unique cluster ids that the trajectory passes through
+  // text → first matching vocab entry (for hover/click on token chips)
+  const tokenTextToVocab = useMemo(() => {
+    const m = new Map<string, { id: number; position: [number, number, number] }>()
+    vocabularyPositions?.tokens.forEach(tok => {
+      if (!m.has(tok.text)) m.set(tok.text, { id: tok.id, position: tok.position })
+    })
+    return m
+  }, [vocabularyPositions])
+
   const trajectoryVisits = useMemo(() => {
     const seen: number[] = []
     const set = new Set<number>()
@@ -59,40 +77,59 @@ export const ClusterSidebar: React.FC = () => {
     return seen
   }, [trajectory.steps, tokenIdToCluster])
 
-  // selected cluster data for detail layer
-  const selectedCluster = highlightedClusterId !== null
-    ? clusters.find(c => c.id === highlightedClusterId) ?? null
-    : null
-  const selectedAnnotation = highlightedClusterId !== null
-    ? annotationMap.get(highlightedClusterId) ?? null
-    : null
+  const toggleExpanded = (clusterId: number) => {
+    setExpandedClusterIds(prev => {
+      const next = new Set(prev)
+      if (next.has(clusterId)) next.delete(clusterId)
+      else next.add(clusterId)
+      return next
+    })
+  }
 
-  // indices of tokens in the highlighted cluster (for camera focus + count)
-  const selectedTokenIndices = useMemo(() => {
-    if (highlightedClusterId === null) return []
-    return tokenClusterIds
-      .map((cid, i) => (cid === highlightedClusterId ? i : -1))
+  const handleAnnotate = async () => {
+    setValidationLoading(true)
+    setValidationError(null)
+    try {
+      const result = await api.validateVocabulary()
+      setValidationResult(result)
+    } catch (err: unknown) {
+      setValidationError(err instanceof Error ? err.message : 'Annotation failed')
+    } finally {
+      setValidationLoading(false)
+    }
+  }
+
+  // When highlightedClusterId is set from outside (e.g. clicking a cluster sphere in the 3D view),
+  // expand its card and scroll to it.
+  useEffect(() => {
+    if (highlightedClusterId === null) return
+    setExpandedClusterIds(prev => new Set([...prev, highlightedClusterId]))
+    const el = itemRefs.current[highlightedClusterId]
+    if (el && listRef.current) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [highlightedClusterId])
+
+  const focusOnCluster = (clusterId: number) => {
+    if (!vocabularyPositions) return
+    const indices = tokenClusterIds
+      .map((cid, i) => (cid === clusterId ? i : -1))
       .filter(i => i !== -1)
-  }, [highlightedClusterId, tokenClusterIds])
-
-  const focusOnCluster = () => {
-    if (!vocabularyPositions || selectedTokenIndices.length === 0) return
+    if (indices.length === 0) return
     let sx = 0, sy = 0, sz = 0
-    selectedTokenIndices.forEach(i => {
+    indices.forEach(i => {
       const [x, y, z] = vocabularyPositions.tokens[i].position
       sx += x; sy += y; sz += z
     })
-    const n = selectedTokenIndices.length
-    // compute centroid then offset camera so the full cluster is in view
+    const n = indices.length
     const cx = sx / n, cy = sy / n, cz = sz / n
     let maxR = 0
-    selectedTokenIndices.forEach(i => {
+    indices.forEach(i => {
       const [x, y, z] = vocabularyPositions.tokens[i].position
       const d = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2)
       if (d > maxR) maxR = d
     })
     const offset = Math.max(maxR * 1.5, 3)
-    // place the camera target so CameraController's +2 ends up at centroid + offset
     setCameraFocusTarget([cx + offset * 0.55, cy + offset * 0.55, cz + offset * 0.55])
   }
 
@@ -102,9 +139,6 @@ export const ClusterSidebar: React.FC = () => {
     if (annotationMap.get(c.id)?.supersense?.toLowerCase().includes(term)) return true
     return c.topTokens.some(t => t.toLowerCase().includes(term))
   })
-  const maxSize = clusters.reduce((m, c) => Math.max(m, c.size), 0)
-
-  const isLayerDetail = highlightedClusterId !== null
 
   return (
     <aside
@@ -120,23 +154,42 @@ export const ClusterSidebar: React.FC = () => {
         </button>
       </div>
 
-      <div className="cluster-sidebar-content" style={{ display: isOpen ? 'flex' : 'none' }}>
+      <div className="sidebar-right-content" style={{ display: isOpen ? 'flex' : 'none' }}>
 
-        {/* ── Shared header ─────────────────────────────── */}
+        {/* ── Header ─────────────────────────────────────── */}
         <div className="cluster-sidebar-header">
           <div className="cluster-sidebar-title-row">
-            {isLayerDetail && (
-              <button className="cluster-back-btn" onClick={() => setHighlightedClusterId(null)}>
-                ← Back
-              </button>
-            )}
-            <h2>{isLayerDetail ? `Cluster ${highlightedClusterId}` : 'Clusters'}</h2>
-            {!isLayerDetail && (
-              <span className="cluster-count-badge">{nClusters}</span>
-            )}
+            <h2>Clusters</h2>
+            <span className="cluster-count-badge">{nClusters}</span>
           </div>
 
-          {/* Metrics strip — always shown if available */}
+          <div className="cluster-noise-row">
+            <span>Noise</span>
+            <div className="cluster-noise-bar">
+              <div style={{ width: pct(noiseFraction), background: '#555' }} />
+            </div>
+            <span>{pct(noiseFraction)}</span>
+          </div>
+
+          {/* WordNet annotation */}
+          <div className="cluster-annotation-row">
+            <button
+              className={`cluster-annotate-btn ${validationLoading ? 'loading' : ''}`}
+              onClick={handleAnnotate}
+              disabled={validationLoading}
+            >
+              {validationLoading ? 'Annotating…' : 'Annotate with WordNet'}
+            </button>
+            {validationResult && (
+              <span className="cluster-annotation-coverage">
+                {pct(validationResult.metrics.wnLabelledTokens / totalTokens)} labelled
+              </span>
+            )}
+          </div>
+          {validationError && (
+            <div className="cluster-annotation-error">{validationError}</div>
+          )}
+
           {metrics && (
             <div className="cluster-metrics-strip">
               <span title="Normalised Mutual Information vs WordNet">NMI {fmt(metrics.nmi, 2)}</span>
@@ -146,170 +199,137 @@ export const ClusterSidebar: React.FC = () => {
               )}
             </div>
           )}
-
-          {/* Noise row */}
-          {!isLayerDetail && (
-            <div className="cluster-noise-row">
-              <span>Noise</span>
-              <div className="cluster-noise-bar">
-                <div style={{ width: pct(noiseFraction), background: '#555' }} />
-              </div>
-              <span>{pct(noiseFraction)}</span>
-            </div>
-          )}
         </div>
 
-        {/* ── Layer 1: Cluster list ─────────────────────── */}
-        {!isLayerDetail && (
-          <div className="cluster-list-layer">
-            {/* Trajectory visit strip */}
-            {trajectoryVisits.length > 0 && (
-              <div className="cluster-trajectory-visits">
-                <span className="cluster-visits-label">Trajectory visits:</span>
-                {trajectoryVisits.map((cid, i) => {
-                  const ann = annotationMap.get(cid)
-                  return (
-                    <button
-                      key={i}
-                      className="cluster-visit-chip"
-                      style={{ borderColor: clusterCSSColor(cid) }}
-                      onClick={() => setHighlightedClusterId(cid)}
-                      title={ann?.supersense ?? `Cluster ${cid}`}
-                    >
-                      {ann?.supersense?.split('.')[1] ?? cid}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
-            <input
-              className="cluster-search-input"
-              placeholder="Filter by token or supersense…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-
-            <div className="cluster-list">
-              {filteredClusters.map(cluster => {
-                const ann = annotationMap.get(cluster.id)
-                const isHighlighted = highlightedClusterId === cluster.id
+        {/* ── Cluster list ─────────────────────────────── */}
+        <div className="cluster-list-layer">
+          {trajectoryVisits.length > 0 && (
+            <div className="cluster-trajectory-visits">
+              <span className="cluster-visits-label">Trajectory visits:</span>
+              {trajectoryVisits.map((cid, i) => {
+                const ann = annotationMap.get(cid)
                 return (
-                  <div
-                    key={cluster.id}
-                    className={`cluster-list-item ${isHighlighted ? 'highlighted' : ''}`}
-                    onClick={() => setHighlightedClusterId(isHighlighted ? null : cluster.id)}
+                  <button
+                    key={i}
+                    className="cluster-visit-chip"
+                    style={{ borderColor: clusterCSSColor(cid) }}
+                    onClick={() => {
+                      toggleExpanded(cid)
+                      setHighlightedClusterId(highlightedClusterId === cid ? null : cid)
+                    }}
+                    title={ann?.supersense ?? `Cluster ${cid}`}
                   >
-                    <div className="cluster-list-item-header">
-                      <div
-                        className="cluster-color-dot"
-                        style={{ background: clusterCSSColor(cluster.id) }}
-                      />
-                      {ann?.supersense ? (
-                        <span
-                          className="cluster-supersense-badge"
-                          style={{ color: supersenseCSSColor(ann.supersense) }}
-                        >
-                          {ann.supersense}
-                          <span className="cluster-supersense-pct">{pct(ann.pct)}</span>
-                        </span>
-                      ) : (
-                        <span className="cluster-no-supersense">Cluster {cluster.id}</span>
-                      )}
-                      <span className="cluster-size-label">{cluster.size.toLocaleString()}</span>
-                    </div>
-                    <div className="cluster-size-bar-row">
-                      <div
-                        className="cluster-size-bar-fill"
-                        style={{
-                          width: pct(cluster.size / maxSize),
-                          background: clusterCSSColor(cluster.id),
-                        }}
-                      />
-                    </div>
-                    <div className="cluster-top-tokens">
-                      {cluster.topTokens.slice(0, 6).join('  ·  ')}
-                    </div>
-                  </div>
+                    {ann?.supersense?.split('.')[1] ?? cid}
+                  </button>
                 )
               })}
-              {filteredClusters.length === 0 && (
-                <div className="cluster-empty">No clusters match.</div>
-              )}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* ── Layer 2: Cluster detail ───────────────────── */}
-        {isLayerDetail && selectedCluster && (
-          <div className="cluster-detail-layer">
-            {/* Identity */}
-            <div className="cluster-detail-identity">
-              <div
-                className="cluster-color-swatch"
-                style={{ background: clusterCSSColor(selectedCluster.id) }}
-              />
-              <div className="cluster-detail-meta">
-                {selectedAnnotation?.supersense ? (
-                  <div
-                    className="cluster-detail-supersense"
-                    style={{ color: supersenseCSSColor(selectedAnnotation.supersense) }}
-                  >
-                    {selectedAnnotation.supersense}
-                    <span className="cluster-detail-supersense-pct">
-                      {' '}{pct(selectedAnnotation.pct)}
+          <input
+            className="cluster-search"
+            placeholder="Filter by token or supersense…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
+
+          <div className="cluster-sidebar-list" ref={listRef}>
+            {filteredClusters.map(cluster => {
+              const ann = annotationMap.get(cluster.id)
+              const isHighlighted = highlightedClusterId === cluster.id
+              const isExpanded = expandedClusterIds.has(cluster.id)
+
+              return (
+                <div
+                  key={cluster.id}
+                  ref={(el) => { itemRefs.current[cluster.id] = el }}
+                  className={`cluster-item ${isHighlighted ? 'highlighted' : ''}`}
+                  onClick={() => {
+                    toggleExpanded(cluster.id)
+                    setHighlightedClusterId(isHighlighted && expandedClusterIds.has(cluster.id) ? null : cluster.id)
+                  }}
+                >
+                  <div className="cluster-row-top">
+                    <span
+                      className="cluster-supersense"
+                      style={ann?.supersense ? { color: supersenseCSSColor(ann.supersense) } : { color: '#555' }}
+                    >
+                      {ann?.supersense ?? `Cluster ${cluster.id}`}
+                      {ann?.supersense && (
+                        <span className="supersense-pct"> {pct(ann.pct)}</span>
+                      )}
                     </span>
+                    <span className="cluster-size">{cluster.size.toLocaleString()}</span>
                   </div>
-                ) : (
-                  <div className="cluster-detail-supersense">—</div>
-                )}
-                <div className="cluster-detail-stats">
-                  {selectedCluster.size.toLocaleString()} tokens
-                  {' '}({pct(selectedCluster.size / totalTokens)} of vocab)
-                </div>
-              </div>
-            </div>
 
-            {/* Camera focus */}
-            <button className="cluster-focus-btn" onClick={focusOnCluster}>
-              Focus in 3D
-            </button>
+                  {!isExpanded && (
+                    <div className="cluster-tokens">
+                      {cluster.topTokens.slice(0, 6).join(' · ')}
+                    </div>
+                  )}
 
-            {/* Trajectory steps in this cluster */}
-            {trajectoryVisits.includes(selectedCluster.id) && (
-              <div className="cluster-detail-trajectory">
-                <div className="cluster-detail-section-label">Trajectory steps in this cluster</div>
-                <div className="cluster-detail-steps">
-                  {trajectory.steps
-                    .filter(s => tokenIdToCluster.get(s.token.id) === selectedCluster.id)
-                    .map(s => (
-                      <span key={s.step} className="cluster-step-chip">
-                        {s.token.text.replace(/ /g, '▁')}
-                      </span>
-                    ))
-                  }
+                  {isExpanded && (
+                    <div className="cluster-item-detail">
+                      <div className="cluster-item-stats">
+                        {cluster.size.toLocaleString()} tokens · {pct(cluster.size / totalTokens)} of vocab
+                      </div>
+
+                      <button
+                        className="cluster-focus-btn"
+                        onClick={e => { e.stopPropagation(); focusOnCluster(cluster.id) }}
+                      >
+                        Focus in 3D
+                      </button>
+
+                      {trajectoryVisits.includes(cluster.id) && (
+                        <div>
+                          <div className="cluster-item-section-label">Trajectory steps</div>
+                          <div className="cluster-detail-steps">
+                            {trajectory.steps
+                              .filter(s => tokenIdToCluster.get(s.token.id) === cluster.id)
+                              .map(s => (
+                                <span key={s.step} className="cluster-step-chip">
+                                  {s.token.text.replace(/ /g, '▁')}
+                                </span>
+                              ))
+                            }
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <div className="cluster-item-section-label">Representative tokens</div>
+                        <div className="cluster-token-grid">
+                          {cluster.topTokens.map((tok, i) => {
+                            const vocabInfo = tokenTextToVocab.get(tok)
+                            const isHovered = vocabInfo ? hoveredVocabTokenId === vocabInfo.id : false
+                            return (
+                              <span
+                                key={i}
+                                className={`cluster-token-chip ${isHovered ? 'hovered' : ''}`}
+                                onMouseEnter={() => { if (vocabInfo) setHoveredVocabTokenId(vocabInfo.id) }}
+                                onMouseLeave={() => setHoveredVocabTokenId(null)}
+                                onClick={e => {
+                                  e.stopPropagation()
+                                  if (vocabInfo) setCameraFocusTarget(vocabInfo.position)
+                                }}
+                              >
+                                {tok}
+                              </span>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
+              )
+            })}
+            {filteredClusters.length === 0 && (
+              <div className="cluster-empty">No clusters match.</div>
             )}
-
-            {/* Top tokens */}
-            <div className="cluster-detail-tokens">
-              <div className="cluster-detail-section-label">
-                Representative tokens
-                {selectedTokenIndices.length > selectedCluster.topTokens.length && (
-                  <span className="cluster-detail-token-count">
-                    {' '}(top {selectedCluster.topTokens.length} of {selectedTokenIndices.length.toLocaleString()})
-                  </span>
-                )}
-              </div>
-              <div className="cluster-token-grid">
-                {selectedCluster.topTokens.map((tok, i) => (
-                  <span key={i} className="cluster-token-chip">{tok}</span>
-                ))}
-              </div>
-            </div>
           </div>
-        )}
+        </div>
       </div>
     </aside>
   )

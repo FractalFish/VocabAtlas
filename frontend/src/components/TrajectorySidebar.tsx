@@ -182,29 +182,31 @@ const TrajectorySidebar: React.FC = () => {
                 >
                   <div className="trajectory-item-header">
                     <span className="trajectory-step">Step {step.step + 1}</span>
-                    <span className="trajectory-probability">{formatProbability(step.token.probability)}</span>
-                    {(() => {
-                      const info = tokenClusterInfo.get(step.token.id)
-                      if (!info) return null
-                      const isHl = highlightedClusterId === info.clusterId
-                      const label = info.supersense?.split('.')[1] ?? `C${info.clusterId}`
-                      return (
-                        <button
-                          className={`trajectory-cluster-badge ${isHl ? 'active' : ''}`}
-                          style={{
-                            color: supersenseCSSColor(info.supersense),
-                            borderColor: isHl ? clusterCSSColor(info.clusterId) : undefined,
-                          }}
-                          onClick={e => {
-                            e.stopPropagation()
-                            setHighlightedClusterId(isHl ? null : info.clusterId)
-                          }}
-                          title={info.supersense ?? `Cluster ${info.clusterId}`}
-                        >
-                          {label}
-                        </button>
-                      )
-                    })()}
+                    <div className="trajectory-item-meta">
+                      <span className="trajectory-probability">{formatProbability(step.token.probability)}</span>
+                      {(() => {
+                        const info = tokenClusterInfo.get(step.token.id)
+                        if (!info) return null
+                        const isHl = highlightedClusterId === info.clusterId
+                        const label = info.supersense?.split('.')[1] ?? `C${info.clusterId}`
+                        return (
+                          <button
+                            className={`trajectory-cluster-badge ${isHl ? 'active' : ''}`}
+                            style={{
+                              color: supersenseCSSColor(info.supersense),
+                              borderColor: isHl ? clusterCSSColor(info.clusterId) : undefined,
+                            }}
+                            onClick={e => {
+                              e.stopPropagation()
+                              setHighlightedClusterId(isHl ? null : info.clusterId)
+                            }}
+                            title={info.supersense ?? `Cluster ${info.clusterId}`}
+                          >
+                            {label}
+                          </button>
+                        )
+                      })()}
+                    </div>
                   </div>
                   <div>
                     <span className="trajectory-token">

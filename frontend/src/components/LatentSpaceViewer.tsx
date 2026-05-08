@@ -8,7 +8,6 @@ import { ChunkedLODPointCloud } from './ChunkedLODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { VocabularyClusterData } from '../utils/vocabularyClustering'
 
 // Distinct color palette for semantic clusters (used consistently across point colors and LOD labels)
 const CLUSTER_PALETTE = [
@@ -21,14 +20,14 @@ const CLUSTER_PALETTE = [
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
 function VocabularyCloud() {
-  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, validationResult, highlightedClusterId } = useStore()
+  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, highlightedClusterId, hoveredVocabTokenId } = useStore()
 
-  // Annotation lookup: cluster id → supersense (from validation, if run)
-  const annotationMap = useMemo(() => {
-    const m = new Map<number, string | null>()
-    validationResult?.clusterAnnotations.forEach(a => m.set(a.clusterId, a.dominantSupersense))
+  // Token id → 3D position for hover highlighting (built once when vocabulary loads)
+  const tokenIdToPosition = useMemo(() => {
+    const m = new Map<number, [number, number, number]>()
+    vocabularyPositions?.tokens.forEach(t => m.set(t.id, t.position))
     return m
-  }, [validationResult])
+  }, [vocabularyPositions])
 
   // Pre-compute cluster color map and token groupings from cluster result (one pass)
   const validationClusterInfo = useMemo(() => {
@@ -92,58 +91,34 @@ function VocabularyCloud() {
     return { positions: pos, colors: col }
   }, [vocabularyPositions, validationClusterInfo, clusterResult, highlightedClusterId])
 
-  // Build cluster LOD data: centroids, labels, colors, and sizes for proportional macro-nodes
-  const validationClusterData = useMemo((): VocabularyClusterData | null => {
-    if (!validationClusterInfo || !vocabularyPositions) return null
-    const { top, colorMap, tokensByCluster } = validationClusterInfo
-    const tokens = vocabularyPositions.tokens
-    const centroids = new Float32Array(top.length * 3)
-    const labels: string[] = []
-    const colorsArr = new Float32Array(top.length * 3)
-    const sizesArr = new Float32Array(top.length)
-    const clusterTokenIndices: number[][] = []
-
-    top.forEach((cluster, i) => {
-      const indices = tokensByCluster.get(cluster.id) ?? []
-      let cx = 0, cy = 0, cz = 0
-      indices.forEach(tidx => {
-        const t = tokens[tidx]
-        if (t) { cx += t.position[0]; cy += t.position[1]; cz += t.position[2] }
-      })
-      if (indices.length > 0) { cx /= indices.length; cy /= indices.length; cz /= indices.length }
-      centroids[i * 3] = cx; centroids[i * 3 + 1] = cy; centroids[i * 3 + 2] = cz
-      sizesArr[i] = cluster.size
-      labels.push(annotationMap.get(cluster.id) ?? cluster.topTokens.slice(0, 3).join(' · '))
-      const c = colorMap.get(cluster.id) ?? new THREE.Color(0.5, 0.5, 0.5)
-      colorsArr[i * 3] = c.r; colorsArr[i * 3 + 1] = c.g; colorsArr[i * 3 + 2] = c.b
-      clusterTokenIndices.push(indices)
-    })
-
-    return { centroids, labels, colors: colorsArr, sizes: sizesArr, clusterTokenIndices }
-  }, [validationClusterInfo, annotationMap, vocabularyPositions])
-
-  const clusterData = validationClusterData ?? undefined
-
   // Don't show loading message here - StatusOverlay handles it to avoid overlap
   if (vocabularyLoading) return null
   if (!vocabularyPositions || positions.length === 0) return null
 
+  const hoveredPos = hoveredVocabTokenId !== null ? tokenIdToPosition.get(hoveredVocabTokenId) ?? null : null
+
   return (
-    <ChunkedLODPointCloud
-      positions={positions}
-      colors={colors}
-      count={vocabularyPositions.tokens.length}
-      chunkSize={500}
-      lodDistances={visualizationParams.lodDistances}
-      clusterThreshold={15}
-      clusterData={clusterData}
-      onPointClick={(index) => {
-        const token = vocabularyPositions.tokens[index]
-        if (token) {
-          setSelectedEmbedding(selectedEmbedding === token.id ? null : token.id)
-        }
-      }}
-    />
+    <>
+      <ChunkedLODPointCloud
+        positions={positions}
+        colors={colors}
+        count={vocabularyPositions.tokens.length}
+        chunkSize={500}
+        lodDistances={visualizationParams.lodDistances}
+        onPointClick={(index) => {
+          const token = vocabularyPositions.tokens[index]
+          if (token) {
+            setSelectedEmbedding(selectedEmbedding === token.id ? null : token.id)
+          }
+        }}
+      />
+      {hoveredPos && (
+        <mesh position={hoveredPos}>
+          <sphereGeometry args={[0.12, 10, 10]} />
+          <meshStandardMaterial color="#ffcc00" emissive="#ffcc00" emissiveIntensity={0.7} transparent opacity={0.9} />
+        </mesh>
+      )}
+    </>
   )
 }
 

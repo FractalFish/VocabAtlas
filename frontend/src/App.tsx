@@ -15,7 +15,6 @@ import './App.css'
 
 function App() {
   const {
-    addEmbedding,
     clearEmbeddings,
     embeddings,
     setEmbeddings,
@@ -123,58 +122,6 @@ function App() {
   // NOTE: Vocabulary is now loaded on-demand via "Load Vocabulary" button
   // This prevents auto-loading models at startup which was causing OOM errors
   // Users must explicitly select a provider and click "Load Vocabulary" to begin
-
-  const handleGenerate = async (prompt: string) => {
-    setLoading(true)
-    toast.loading('Generating embedding...', { id: 'generate' })
-    try {
-      const response = await api.embed(prompt, modelProvider)
-      const positioned = response.position3d != null
-      addEmbedding({
-        id: Date.now(),
-        position: response.position3d ?? null,
-        label: prompt.substring(0, 30),
-        text: prompt,
-        vector: response.embedding,
-        model: response.model,
-        provider: response.provider,
-      })
-      toast.success(
-        positioned ? 'Embedding generated!' : 'Embedding generated (no position — load vocabulary to place it in space)',
-        { id: 'generate' }
-      )
-    } catch (error) {
-      console.error('Failed to generate embedding:', error)
-      toast.error('Failed to generate embedding', { id: 'generate' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleGenerateBatch = async (prompts: string[]) => {
-    setLoading(true)
-    toast.loading(`Generating ${prompts.length} embeddings...`, { id: 'batch' })
-    try {
-      const response = await api.embedBatch(prompts, modelProvider)
-      response.forEach((res, idx) => {
-        addEmbedding({
-          id: Date.now() + idx,
-          position: res.position3d ?? null,
-          label: prompts[idx].substring(0, 30),
-          text: prompts[idx],
-          vector: res.embedding,
-          model: res.model,
-          provider: res.provider,
-        })
-      })
-      toast.success(`Generated ${response.length} embeddings!`, { id: 'batch' })
-    } catch (error) {
-      console.error('Failed to generate batch:', error)
-      toast.error('Batch generation failed', { id: 'batch' })
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const handleGenerateTrajectory = (prompt: string) => {
     // Cancel any existing generation
@@ -331,8 +278,6 @@ function App() {
           </div>
           <div className="sidebar-content" style={{ display: leftSidebarOpen ? 'flex' : 'none' }}>
             <ControlPanel
-              onGenerate={handleGenerate}
-              onGenerateBatch={handleGenerateBatch}
               onGenerateTrajectory={handleGenerateTrajectory}
               onCluster={handleCluster}
               onReduce={handleReduceDimensions}
@@ -363,9 +308,11 @@ function App() {
           <VisualizationControls />
         </div>
         
-        {clusterResult !== null && <ClusterSidebar />}
-        {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
-        {selectedEmbedding !== null && <EmbeddingSidebar />}
+        <div className="right-panel">
+          {clusterResult !== null && <ClusterSidebar />}
+          {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
+          {selectedEmbedding !== null && <EmbeddingSidebar />}
+        </div>
       </main>
     </div>
   )

@@ -144,6 +144,8 @@ interface AppState {
   setHoveredStepIndex: (index: number | null) => void
   hoveredAltToken: { stepIndex: number; tokenId: number } | null
   setHoveredAltToken: (pair: { stepIndex: number; tokenId: number } | null) => void
+  hoveredVocabTokenId: number | null
+  setHoveredVocabTokenId: (id: number | null) => void
   selectedStepIndices: number[]
   setSelectedStepIndices: (indices: number[]) => void
   toggleSelectedStepIndex: (index: number) => void
@@ -227,6 +229,7 @@ export const useStore = create<AppState>((set) => ({
   refocusRequestId: 0,
   hoveredStepIndex: null,
   hoveredAltToken: null,
+  hoveredVocabTokenId: null,
   selectedStepIndices: [],
   selectedAltTokenPairs: [],
 
@@ -386,6 +389,7 @@ export const useStore = create<AppState>((set) => ({
   // Hover / multi-select actions
   setHoveredStepIndex: (hoveredStepIndex) => set({ hoveredStepIndex }),
   setHoveredAltToken: (hoveredAltToken) => set({ hoveredAltToken }),
+  setHoveredVocabTokenId: (hoveredVocabTokenId) => set({ hoveredVocabTokenId }),
   setSelectedStepIndices: (selectedStepIndices) => set({ selectedStepIndices }),
   toggleSelectedStepIndex: (index) => set((s) => ({
     selectedStepIndices: s.selectedStepIndices.includes(index)

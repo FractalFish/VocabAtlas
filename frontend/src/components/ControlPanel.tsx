@@ -5,8 +5,6 @@ import { useStore } from '../hooks/useStore'
 import { DEFAULT_UMAP_PARAMS } from '../hooks/useStore'
 
 interface ControlPanelProps {
-  onGenerate: (prompt: string) => void
-  onGenerateBatch: (prompts: string[]) => void
   onGenerateTrajectory: (prompt: string) => void
   onCluster: () => void
   onReduce: () => void
@@ -141,8 +139,6 @@ function TrajectoryTokenControls() {
 }
 
 export default function ControlPanel({
-  onGenerate,
-  onGenerateBatch,
   onGenerateTrajectory,
   onCluster,
   onReduce,
@@ -160,7 +156,6 @@ export default function ControlPanel({
   const umapParams = useStore(state => state.umapParams)
   const setUmapParams = useStore(state => state.setUmapParams)
 
-  const [prompt, setPrompt] = useState('')
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
   const [providers, setProviders] = useState<ProviderOption[]>([])
   const [allModels, setAllModels] = useState<ModelOption[]>([])
@@ -288,7 +283,6 @@ export default function ControlPanel({
     [sortedFiltered, page]
   )
 
-  const isBatchMode = prompt.includes('\n')
   const selectedModelLabel = allModels.find(m => m.value === modelName)?.label ?? modelName
 
   const handleProviderChange = (newProvider: string) => {
@@ -556,35 +550,6 @@ export default function ControlPanel({
           </button>
         </form>
         <TrajectoryTokenControls />
-      </section>
-
-      <section className="control-section">
-        <h3>Generate Embedding</h3>
-        <form onSubmit={(e) => {
-          e.preventDefault()
-          if (isBatchMode) {
-            const lines = prompt.split('\n').filter(l => l.trim())
-            if (lines.length > 0) { onGenerateBatch(lines); setPrompt('') }
-          } else {
-            if (prompt.trim()) { onGenerate(prompt.trim()); setPrompt('') }
-          }
-        }} className="generate-form">
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder={isBatchMode
-              ? 'Multiple lines — one text per line'
-              : 'Enter text to embed…\n(Multiple lines = batch)'}
-            rows={isBatchMode ? 5 : 3}
-          />
-          <button type="submit" disabled={loading || !prompt.trim()}>
-            {loading
-              ? 'Processing…'
-              : isBatchMode
-                ? `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`
-                : 'Generate'}
-          </button>
-        </form>
       </section>
 
       <section className="control-section">

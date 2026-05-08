@@ -20,6 +20,7 @@ interface ChunkedLODPointCloudProps {
   clusterThreshold?: number  // Distance threshold for cluster LOD (default 80)
   clusterData?: ClusterData
   onPointClick?: (index: number) => void
+  onClusterClick?: (clusterIndex: number) => void
 }
 
 interface Chunk {
@@ -236,17 +237,23 @@ function ClusterNode({
   position,
   label,
   color,
-  radius = 0.5
+  radius = 0.5,
+  onClick,
 }: {
   position: THREE.Vector3
   label: string
   color: THREE.Color
   radius?: number
+  onClick?: () => void
 }) {
   const hexColor = `#${color.getHexString()}`
   return (
     <group position={position}>
-      <mesh>
+      <mesh
+        onClick={onClick ? (e) => { e.stopPropagation(); onClick() } : undefined}
+        onPointerOver={onClick ? () => { document.body.style.cursor = 'pointer' } : undefined}
+        onPointerOut={onClick ? () => { document.body.style.cursor = 'auto' } : undefined}
+      >
         <sphereGeometry args={[radius, 16, 16]} />
         <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} transparent opacity={0.85} />
       </mesh>
@@ -281,6 +288,7 @@ export function ChunkedLODPointCloud({
   clusterThreshold = 80,
   clusterData,
   onPointClick,
+  onClusterClick,
 }: ChunkedLODPointCloudProps) {
   const { camera } = useThree()
   const [cameraPosition, setCameraPosition] = useState(() => camera.position.clone())
@@ -371,6 +379,7 @@ export function ChunkedLODPointCloud({
             label={node.label}
             color={node.color}
             radius={node.radius}
+            onClick={onClusterClick ? () => onClusterClick(idx) : undefined}
           />
         ))}
       </group>

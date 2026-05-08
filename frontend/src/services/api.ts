@@ -261,7 +261,7 @@ export const api = {
   clusterVocabulary: async (minClusterSize: number = 30, minSamples: number = 5): Promise<VocabularyClusterResult> => {
     const { data } = await client.get('/vocabulary/cluster', {
       params: { min_cluster_size: minClusterSize, min_samples: minSamples },
-      timeout: 120000,
+      timeout: 0, // no timeout — HDBSCAN on large vocabs can take several minutes
     })
     return {
       nClusters: data.n_clusters,
