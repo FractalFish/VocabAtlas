@@ -81,9 +81,10 @@ function App() {
     }
   }
 
-  // SSE for real-time status updates (replaces polling)
+  // SSE for real-time status updates with polling fallback
   useEffect(() => {
     let cleanup: (() => void) | undefined
+    let eventSourceRef: EventSource | null = null
     let unmounted = false
 
     const clearStatusPoll = () => {
@@ -135,7 +136,7 @@ function App() {
     const startStatusStream = () => {
       clearStreamRetry()
       if (cleanup) cleanup()
-      cleanup = api.streamStatus(
+      const stream = api.streamStatus(
         (status) => {
           updateStatus(status)
         },
@@ -151,6 +152,7 @@ function App() {
         },
         () => {
           setStatusStreamConnected(true)
+          clearStatusPoll()
           api.getStatus()
             .then(updateStatus)
             .catch(() => setStatusStreamConnected(false))
@@ -159,14 +161,15 @@ function App() {
             .catch(() => setHealth(null))
         }
       )
+      cleanup = stream.cleanup
+      eventSourceRef = stream.eventSource
     }
 
     startStatusStream()
-    startStatusPoll()
     statusWatchdogRef.current = window.setInterval(() => {
       if (unmounted) return
       const elapsed = Date.now() - lastStatusAtRef.current
-      if (elapsed > 30000) {
+      if (elapsed > 30000 && eventSourceRef?.readyState !== EventSource.OPEN) {
         setStatusStreamConnected(false)
       }
     }, 5000)

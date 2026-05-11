@@ -189,7 +189,7 @@ export const api = {
     onStatus: (status: LoadingStatus) => void,
     onError?: (error: Event) => void,
     onOpen?: () => void,
-  ): () => void => {
+  ): { cleanup: () => void; eventSource: EventSource } => {
     const eventSource = new EventSource('/api/status/stream')
 
     if (onOpen) {
@@ -219,9 +219,11 @@ export const api = {
       eventSource.onerror = onError
     }
     
-    // Return cleanup function
-    return () => {
-      eventSource.close()
+    return {
+      cleanup: () => {
+        eventSource.close()
+      },
+      eventSource,
     }
   },
 
