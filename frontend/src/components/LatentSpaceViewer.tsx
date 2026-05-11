@@ -20,12 +20,18 @@ const CLUSTER_PALETTE = [
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
 function VocabularyCloud() {
-  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, selectedClusterIds, hoveredVocabTokenId } = useStore()
+  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, selectedClusterIds, hoveredVocabTokenId, selectedVocabTokenIds } = useStore()
 
-  // Token id → 3D position for hover highlighting (built once when vocabulary loads)
+  // Token id → 3D position / text for hover and selection highlighting
   const tokenIdToPosition = useMemo(() => {
     const m = new Map<number, [number, number, number]>()
     vocabularyPositions?.tokens.forEach(t => m.set(t.id, t.position))
+    return m
+  }, [vocabularyPositions])
+
+  const tokenIdToText = useMemo(() => {
+    const m = new Map<number, string>()
+    vocabularyPositions?.tokens.forEach(t => m.set(t.id, t.text))
     return m
   }, [vocabularyPositions])
 
@@ -113,11 +119,38 @@ function VocabularyCloud() {
           }
         }}
       />
-      {hoveredPos && (
-        <mesh position={hoveredPos}>
-          <sphereGeometry args={[0.12, 10, 10]} />
-          <meshStandardMaterial color="#ffcc00" emissive="#ffcc00" emissiveIntensity={0.7} transparent opacity={0.9} />
-        </mesh>
+      {/* Selected vocab tokens — persistent blue pins with labels */}
+      {selectedVocabTokenIds.map(id => {
+        const pos = tokenIdToPosition.get(id)
+        if (!pos) return null
+        const isHovered = id === hoveredVocabTokenId
+        return (
+          <group key={id} position={pos}>
+            <mesh>
+              <sphereGeometry args={[isHovered ? 0.14 : 0.11, 10, 10]} />
+              <meshStandardMaterial color="#646cff" emissive="#646cff" emissiveIntensity={isHovered ? 0.9 : 0.55} transparent opacity={0.92} />
+            </mesh>
+            <Html position={[0, 0.26, 0]} center>
+              <div style={{ background: 'rgba(8,12,28,0.92)', color: '#a0a8ff', padding: '2px 7px', borderRadius: '4px', fontSize: '11px', fontFamily: 'monospace', whiteSpace: 'nowrap', pointerEvents: 'none', borderLeft: '2px solid #646cff' }}>
+                {tokenIdToText.get(id) ?? ''}
+              </div>
+            </Html>
+          </group>
+        )
+      })}
+      {/* Hovered token not in selection — ephemeral blue highlight with label */}
+      {hoveredVocabTokenId !== null && !selectedVocabTokenIds.includes(hoveredVocabTokenId) && hoveredPos && (
+        <group position={hoveredPos}>
+          <mesh>
+            <sphereGeometry args={[0.12, 10, 10]} />
+            <meshStandardMaterial color="#646cff" emissive="#646cff" emissiveIntensity={0.7} transparent opacity={0.9} />
+          </mesh>
+          <Html position={[0, 0.26, 0]} center>
+            <div style={{ background: 'rgba(8,12,28,0.92)', color: '#a0a8ff', padding: '2px 7px', borderRadius: '4px', fontSize: '11px', fontFamily: 'monospace', whiteSpace: 'nowrap', pointerEvents: 'none', borderLeft: '2px solid #646cff' }}>
+              {tokenIdToText.get(hoveredVocabTokenId) ?? ''}
+            </div>
+          </Html>
+        </group>
       )}
     </>
   )

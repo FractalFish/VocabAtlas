@@ -18,6 +18,7 @@ describe('useStore', () => {
       result.current.setAnnotationResult(null)
       result.current.setValidationResult(null)
       result.current.setSelectedClusterIds([])
+      result.current.setSelectedVocabTokenIds([])
       result.current.setCameraFocusTarget(null)
       result.current.setCameraFocusBounds(null)
       result.current.setSelectedStepIndices([])
@@ -374,6 +375,43 @@ describe('useStore', () => {
 
     act(() => { result.current.setAnnotationResult(null) })
     expect(result.current.annotationResult).toBeNull()
+  })
+
+  // ── selectedVocabTokenIds ─────────────────────────────────────────────────
+
+  it('should have empty selectedVocabTokenIds initially', () => {
+    const { result } = renderHook(() => useStore())
+    expect(result.current.selectedVocabTokenIds).toEqual([])
+  })
+
+  it('setSelectedVocabTokenIds replaces selection', () => {
+    const { result } = renderHook(() => useStore())
+    act(() => { result.current.setSelectedVocabTokenIds([10, 20]) })
+    expect(result.current.selectedVocabTokenIds).toEqual([10, 20])
+
+    act(() => { result.current.setSelectedVocabTokenIds([30]) })
+    expect(result.current.selectedVocabTokenIds).toEqual([30])
+  })
+
+  it('toggleSelectedVocabTokenId adds and removes', () => {
+    const { result } = renderHook(() => useStore())
+    act(() => { result.current.toggleSelectedVocabTokenId(5) })
+    expect(result.current.selectedVocabTokenIds).toEqual([5])
+
+    act(() => { result.current.toggleSelectedVocabTokenId(7) })
+    expect(result.current.selectedVocabTokenIds).toEqual([5, 7])
+
+    act(() => { result.current.toggleSelectedVocabTokenId(5) })
+    expect(result.current.selectedVocabTokenIds).toEqual([7])
+  })
+
+  it('setVocabularyPositions clears selectedVocabTokenIds', () => {
+    const { result } = renderHook(() => useStore())
+    act(() => { result.current.setSelectedVocabTokenIds([1, 2, 3]) })
+    expect(result.current.selectedVocabTokenIds).toHaveLength(3)
+
+    act(() => { result.current.setVocabularyPositions(null) })
+    expect(result.current.selectedVocabTokenIds).toEqual([])
   })
 
   // ── cameraFocusBounds ─────────────────────────────────────────────────────

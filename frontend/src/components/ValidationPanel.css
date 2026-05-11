@@ -223,8 +223,12 @@
   border: 1px solid #2a3a4a;
   border-radius: 5px;
   padding: 7px 10px;
-  cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
+}
+
+.cluster-row-top {
+  cursor: pointer;
+  user-select: none;
 }
 
 .cluster-item:hover {

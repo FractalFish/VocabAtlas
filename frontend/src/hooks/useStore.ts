@@ -158,6 +158,9 @@ interface AppState {
   setHoveredAltToken: (pair: { stepIndex: number; tokenId: number } | null) => void
   hoveredVocabTokenId: number | null
   setHoveredVocabTokenId: (id: number | null) => void
+  selectedVocabTokenIds: number[]
+  setSelectedVocabTokenIds: (ids: number[]) => void
+  toggleSelectedVocabTokenId: (id: number) => void
   selectedStepIndices: number[]
   setSelectedStepIndices: (indices: number[]) => void
   toggleSelectedStepIndex: (index: number) => void
@@ -246,6 +249,7 @@ export const useStore = create<AppState>((set) => ({
   hoveredStepIndex: null,
   hoveredAltToken: null,
   hoveredVocabTokenId: null,
+  selectedVocabTokenIds: [],
   selectedStepIndices: [],
   selectedAltTokenPairs: [],
 
@@ -312,6 +316,7 @@ export const useStore = create<AppState>((set) => ({
     annotationResult: null,
     validationResult: null,
     selectedClusterIds: [],
+    selectedVocabTokenIds: [],
   }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
@@ -419,6 +424,12 @@ export const useStore = create<AppState>((set) => ({
   setHoveredStepIndex: (hoveredStepIndex) => set({ hoveredStepIndex }),
   setHoveredAltToken: (hoveredAltToken) => set({ hoveredAltToken }),
   setHoveredVocabTokenId: (hoveredVocabTokenId) => set({ hoveredVocabTokenId }),
+  setSelectedVocabTokenIds: (selectedVocabTokenIds) => set({ selectedVocabTokenIds }),
+  toggleSelectedVocabTokenId: (id) => set((s) => ({
+    selectedVocabTokenIds: s.selectedVocabTokenIds.includes(id)
+      ? s.selectedVocabTokenIds.filter((v) => v !== id)
+      : [...s.selectedVocabTokenIds, id],
+  })),
   setSelectedStepIndices: (selectedStepIndices) => set({ selectedStepIndices }),
   toggleSelectedStepIndex: (index) => set((s) => ({
     selectedStepIndices: s.selectedStepIndices.includes(index)

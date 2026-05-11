@@ -297,7 +297,12 @@
 }
 .cluster-token-chip:hover,
 .cluster-token-chip.hovered {
-  background: #2a2a18;
-  border-color: #ffcc00;
-  color: #ffcc00;
+  background: #1a1a35;
+  border-color: #646cff;
+  color: #a0a8ff;
+}
+.cluster-token-chip.selected {
+  background: #1a1a35;
+  border-color: #646cff;
+  color: #a0a8ff;
 }

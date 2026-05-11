@@ -24,9 +24,9 @@ export const ClusterSidebar: React.FC = () => {
   const setSelectedClusterIds   = useStore(s => s.setSelectedClusterIds)
   const toggleSelectedClusterId = useStore(s => s.toggleSelectedClusterId)
   const selectedStepIndices     = useStore(s => s.selectedStepIndices)
+  const setSelectedStepIndices  = useStore(s => s.setSelectedStepIndices)
   const toggleSelectedStepIndex = useStore(s => s.toggleSelectedStepIndex)
   const setCameraFocusBounds    = useStore(s => s.setCameraFocusBounds)
-  const setCameraFocusTarget    = useStore(s => s.setCameraFocusTarget)
   const annotationLoading       = useStore(s => s.annotationLoading)
   const annotationError         = useStore(s => s.annotationError)
   const validationLoading       = useStore(s => s.validationLoading)
@@ -37,8 +37,11 @@ export const ClusterSidebar: React.FC = () => {
   const setValidationResult     = useStore(s => s.setValidationResult)
   const setValidationLoading    = useStore(s => s.setValidationLoading)
   const setValidationError      = useStore(s => s.setValidationError)
-  const hoveredVocabTokenId     = useStore(s => s.hoveredVocabTokenId)
-  const setHoveredVocabTokenId  = useStore(s => s.setHoveredVocabTokenId)
+  const hoveredVocabTokenId        = useStore(s => s.hoveredVocabTokenId)
+  const setHoveredVocabTokenId     = useStore(s => s.setHoveredVocabTokenId)
+  const selectedVocabTokenIds      = useStore(s => s.selectedVocabTokenIds)
+  const setSelectedVocabTokenIds   = useStore(s => s.setSelectedVocabTokenIds)
+  const toggleSelectedVocabTokenId = useStore(s => s.toggleSelectedVocabTokenId)
 
   const [isOpen, setIsOpen] = useState(true)
   const [search, setSearch] = useState('')
@@ -308,27 +311,30 @@ export const ClusterSidebar: React.FC = () => {
                   key={cluster.id}
                   ref={(el) => { itemRefs.current[cluster.id] = el }}
                   className={`cluster-item ${isHighlighted ? 'highlighted' : ''}`}
-                  onClick={(e) => {
-                    const multi = e.ctrlKey || e.metaKey
-                    if (multi) {
-                      toggleSelectedClusterId(cluster.id)
-                      setExpandedClusterIds(prev => {
-                        const next = new Set(prev)
-                        next.add(cluster.id)
-                        return next
-                      })
-                    } else {
-                      setSelectedClusterIds([cluster.id])
-                      setExpandedClusterIds(prev => {
-                        const next = new Set(prev)
-                        if (next.has(cluster.id)) next.delete(cluster.id)
-                        else next.add(cluster.id)
-                        return next
-                      })
-                    }
-                  }}
                 >
-                  <div className="cluster-row-top">
+                  <div
+                    className="cluster-row-top"
+                    onClick={(e) => {
+                      const multi = e.ctrlKey || e.metaKey
+                      if (multi) {
+                        toggleSelectedClusterId(cluster.id)
+                        setExpandedClusterIds(prev => {
+                          const next = new Set(prev)
+                          next.add(cluster.id)
+                          return next
+                        })
+                      } else {
+                        setSelectedClusterIds([cluster.id])
+                        setExpandedClusterIds(prev => {
+                          const next = new Set(prev)
+                          if (next.has(cluster.id)) next.delete(cluster.id)
+                          else next.add(cluster.id)
+                          return next
+                        })
+                      }
+                    }}
+                    style={{ cursor: 'pointer' }}
+                  >
                     <span
                       className="cluster-supersense"
                       style={ann?.supersense ? { color: supersenseCSSColor(ann.supersense) } : { color: '#555' }}
@@ -375,7 +381,14 @@ export const ClusterSidebar: React.FC = () => {
                                     key={s.step}
                                     className={`cluster-step-chip ${isSelected ? 'selected' : ''}`}
                                     title={`Step ${s.step + 1}: ${s.token.text}`}
-                                    onClick={e => { e.stopPropagation(); toggleSelectedStepIndex(s.step) }}
+                                    onClick={e => {
+                                      e.stopPropagation()
+                                      if (e.ctrlKey || e.metaKey) {
+                                        toggleSelectedStepIndex(s.step)
+                                      } else {
+                                        setSelectedStepIndices([s.step])
+                                      }
+                                    }}
                                   >
                                     <span className="cluster-step-num">{s.step + 1}</span>
                                     <span className="cluster-step-token">{s.token.text.replace(/ /g, '▁')}</span>
@@ -400,15 +413,21 @@ export const ClusterSidebar: React.FC = () => {
                           {cluster.topTokens.map((tok, i) => {
                             const vocabInfo = tokenTextToVocab.get(tok)
                             const isHovered = vocabInfo ? hoveredVocabTokenId === vocabInfo.id : false
+                            const isSelected = vocabInfo ? selectedVocabTokenIds.includes(vocabInfo.id) : false
                             return (
                               <span
                                 key={i}
-                                className={`cluster-token-chip ${isHovered ? 'hovered' : ''}`}
+                                className={`cluster-token-chip ${isHovered ? 'hovered' : ''} ${isSelected ? 'selected' : ''}`}
                                 onMouseEnter={() => { if (vocabInfo) setHoveredVocabTokenId(vocabInfo.id) }}
                                 onMouseLeave={() => setHoveredVocabTokenId(null)}
                                 onClick={e => {
                                   e.stopPropagation()
-                                  if (vocabInfo) setCameraFocusTarget(vocabInfo.position)
+                                  if (!vocabInfo) return
+                                  if (e.ctrlKey || e.metaKey) {
+                                    toggleSelectedVocabTokenId(vocabInfo.id)
+                                  } else {
+                                    setSelectedVocabTokenIds([vocabInfo.id])
+                                  }
                                 }}
                               >
                                 {tok}
