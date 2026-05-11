@@ -228,28 +228,40 @@ export const ClusterSidebar: React.FC = () => {
 
           {metrics && (
             <div className="metrics-grid">
-              <div className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25)}`}>
+              <div
+                className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25)}`}
+                title="Normalised Mutual Information — how well cluster assignments align with WordNet supersense labels. Range [0–1]; higher is better."
+              >
                 <span className="metric-label">NMI</span>
                 <span className="metric-value">{fmt(metrics.nmi, 2)}</span>
-                <span className="metric-sub">vs WordNet</span>
+                <span className="metric-sub">vs WordNet [0–1]</span>
               </div>
-              <div className={`metric-card ${metricQuality(metrics.ari, 0.5, 0.25)}`}>
+              <div
+                className={`metric-card ${metricQuality(metrics.ari, 0.5, 0.25)}`}
+                title="Adjusted Rand Index — cluster/WordNet agreement corrected for chance. Range [−1–1]; higher is better (0 = random)."
+              >
                 <span className="metric-label">ARI</span>
                 <span className="metric-value">{fmt(metrics.ari, 2)}</span>
-                <span className="metric-sub">vs WordNet</span>
+                <span className="metric-sub">vs WordNet [−1–1]</span>
               </div>
               {metrics.silhouette !== null && (
-                <div className={`metric-card ${metricQuality(metrics.silhouette, 0.5, 0.25)}`}>
+                <div
+                  className={`metric-card ${metricQuality(metrics.silhouette, 0.5, 0.25)}`}
+                  title="Silhouette score — how well-separated clusters are in 3D UMAP space. Range [−1–1]; higher means tighter, better-separated clusters."
+                >
                   <span className="metric-label">Silhouette</span>
                   <span className="metric-value">{fmt(metrics.silhouette, 2)}</span>
-                  <span className="metric-sub">UMAP space</span>
+                  <span className="metric-sub">3D UMAP [−1–1]</span>
                 </div>
               )}
               {metrics.calinskiHarabasz !== null && (
-                <div className={`metric-card ${metricQuality(metrics.calinskiHarabasz, 500, 100)}`}>
-                  <span className="metric-label">CH</span>
+                <div
+                  className={`metric-card ${metricQuality(metrics.calinskiHarabasz, 500, 100)}`}
+                  title="Calinski-Harabász index — ratio of between-cluster to within-cluster variance in 3D UMAP space. Higher is better; no fixed upper bound."
+                >
+                  <span className="metric-label">CH index</span>
                   <span className="metric-value">{fmt(metrics.calinskiHarabasz, 0)}</span>
-                  <span className="metric-sub">Calinski-Harabász</span>
+                  <span className="metric-sub">3D UMAP, higher=better</span>
                 </div>
               )}
             </div>
@@ -327,19 +339,16 @@ export const ClusterSidebar: React.FC = () => {
                       )}
                     </span>
                     <span className="cluster-size">{cluster.size.toLocaleString()}</span>
-                  </div>
-
-                  {vocabularyPositions && (
-                    <div className="cluster-row-actions">
+                    {vocabularyPositions && (
                       <button
                         className="cluster-focus-btn"
                         title="Focus camera on this cluster"
                         onClick={e => { e.stopPropagation(); focusOnCluster(cluster.id) }}
                       >
-                        ⊙ Focus
+                        ⊙
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {!isExpanded && (
                     <div className="cluster-tokens">
@@ -379,7 +388,14 @@ export const ClusterSidebar: React.FC = () => {
                       )}
 
                       <div>
-                        <div className="cluster-item-section-label">Representative tokens</div>
+                        <div className="cluster-item-section-label">
+                          Tokens
+                          <span className="cluster-token-count">
+                            {cluster.topTokens.length < cluster.size
+                              ? ` (${cluster.topTokens.length} of ${cluster.size.toLocaleString()})`
+                              : ` (${cluster.size.toLocaleString()})`}
+                          </span>
+                        </div>
                         <div className="cluster-token-grid">
                           {cluster.topTokens.map((tok, i) => {
                             const vocabInfo = tokenTextToVocab.get(tok)

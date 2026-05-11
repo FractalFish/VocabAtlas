@@ -652,7 +652,7 @@ async def cluster_vocabulary(
         member_indices = [i for i, l in enumerate(cluster_labels.tolist()) if l == cid]
         top_tokens = [
             token_texts[i].lstrip("Ġ▁").lstrip("##") or token_texts[i]
-            for i in member_indices[:15]
+            for i in member_indices[:100]
         ]
         clusters_out.append(VocabularyClusterInfo(
             id=cid, size=len(member_indices), top_tokens=top_tokens,

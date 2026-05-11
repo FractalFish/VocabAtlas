@@ -196,14 +196,6 @@
 
 /* ── Inline expanded detail ──────────────────────────── */
 
-/* Focus button row — always visible in card header */
-.cluster-row-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-top: 0.3rem;
-}
-
 .cluster-item-detail {
   margin-top: 0.5rem;
   padding-top: 0.5rem;
@@ -230,13 +222,17 @@
 .cluster-focus-btn {
   background: #1e1e2e;
   border: 1px solid #383858;
-  border-radius: 5px;
-  color: #aaa;
+  border-radius: 4px;
+  color: #888;
   cursor: pointer;
   font-size: 0.75rem;
-  padding: 0.3rem 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem 0.4rem;
   transition: all 0.15s;
-  align-self: flex-start;
+  flex-shrink: 0;
+  margin-left: 0.4rem;
 }
 .cluster-focus-btn:hover { background: #252540; color: #fff; border-color: #646cff; }
 
@@ -270,11 +266,24 @@
 .cluster-step-chip.selected .cluster-step-num { color: #a0a8ff; }
 .cluster-step-token { color: inherit; }
 
+.cluster-token-count {
+  color: #444;
+  font-size: 0.65rem;
+  font-family: monospace;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .cluster-token-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
+  max-height: 120px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
+.cluster-token-grid::-webkit-scrollbar { width: 3px; }
+.cluster-token-grid::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
 .cluster-token-chip {
   background: #181818;
   border: 1px solid #2a2a2a;
