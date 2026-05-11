@@ -214,6 +214,15 @@ class VocabularyPositionsResponse(BaseModel):
     vocab_size: int = Field(..., description="Total vocabulary size")
     tokens: list[VocabularyToken] = Field(..., description="All tokens with 3D positions")
     is_cached: bool = Field(..., description="Whether positions were loaded from cache")
+    embedding_space: str = Field(
+        default="input_embeddings",
+        description=(
+            "Embedding space used to fit the vocabulary UMAP. "
+            "'input_embeddings': token lookup table (pre-transformer, context-independent). "
+            "'last_hidden_states': post-transformer single-token forward pass "
+            "(richer, consistent with generate() trajectory embeddings)."
+        ),
+    )
     
     model_config = ConfigDict(
         json_schema_extra={
@@ -225,6 +234,7 @@ class VocabularyPositionsResponse(BaseModel):
                     {"id": 1, "text": "\"", "position": [1.1, -0.4, 2.1]},
                 ],
                 "is_cached": True,
+                "embedding_space": "input_embeddings",
             }
         }
     )
@@ -251,6 +261,69 @@ class VocabularyPositionsStatus(BaseModel):
     model_name: Optional[str] = Field(default=None, description="Model name if fitted")
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if fitted")
     cache_path: Optional[str] = Field(default=None, description="Cache file path")
+    embedding_space: Optional[str] = Field(
+        default=None,
+        description=(
+            "Embedding space of the fitted UMAP, or null if not fitted. "
+            "'input_embeddings' or 'last_hidden_states'."
+        ),
+    )
+
+
+# ==================== Vocabulary Cluster Models ====================
+
+class VocabularyClusterInfo(BaseModel):
+    """Single HDBSCAN cluster — geometry only, no WordNet labels."""
+    id: int = Field(..., description="Cluster ID (matches HDBSCAN label)")
+    size: int = Field(..., description="Number of tokens in this cluster")
+    top_tokens: list[str] = Field(..., description="Up to 100 token strings from the cluster, BPE prefixes stripped")
+
+
+class VocabularyClusterResponse(BaseModel):
+    """Response from GET /vocabulary/cluster."""
+    n_clusters: int
+    noise_fraction: float
+    clusters: list[VocabularyClusterInfo] = Field(..., description="Per-cluster breakdown, sorted by size descending")
+    token_cluster_ids: list[int] = Field(..., description="Cluster assignment per vocabulary token. -1 = noise.")
+    total_tokens: int
+    min_cluster_size: int
+    min_samples: int
+    embedding_space: Optional[str] = None
+
+
+# ==================== Vocabulary Validation Models ====================
+
+class ClusterValidationMetrics(BaseModel):
+    """Quantitative metrics from vocabulary cluster validation."""
+    nmi: Optional[float] = Field(default=None, description="Normalized Mutual Information vs WordNet supersenses [0, 1]")
+    ari: Optional[float] = Field(default=None, description="Adjusted Rand Index vs WordNet supersenses [-1, 1]")
+    silhouette: Optional[float] = Field(default=None, description="Silhouette score on 3D UMAP positions [-1, 1]")
+    calinski_harabasz: Optional[float] = Field(default=None, description="Calinski-Harabasz index (higher = better separated)")
+    n_clusters: int = Field(..., description="Number of clusters found by HDBSCAN")
+    noise_fraction: float = Field(..., description="Fraction of tokens assigned to noise (cluster -1)")
+    wn_labelled_tokens: int = Field(..., description="Tokens that received a WordNet supersense label")
+    wn_evaluated_tokens: int = Field(..., description="Labelled tokens assigned to a cluster (used for NMI/ARI)")
+
+
+class ClusterAnnotation(BaseModel):
+    """WordNet supersense annotation for a single cluster."""
+    cluster_id: int
+    dominant_supersense: Optional[str] = None
+    dominant_supersense_pct: float = 0.0
+
+
+class VocabularyAnnotationResponse(BaseModel):
+    """Response from GET /vocabulary/annotate — per-cluster labels, no NMI/ARI metrics."""
+    annotator: str = Field(..., description="Annotator key used (e.g. 'wordnet')")
+    cluster_annotations: list[ClusterAnnotation]
+    wn_labelled_tokens: int = Field(..., description="Number of tokens that received a label")
+    total_tokens: int
+
+
+class VocabularyValidationResponse(BaseModel):
+    """Response from GET /vocabulary/validate — metrics + per-cluster WordNet annotations."""
+    metrics: ClusterValidationMetrics
+    cluster_annotations: list[ClusterAnnotation]
 
 
 # ==================== Loading Status Models ====================

@@ -5,6 +5,7 @@ export interface VocabularyClusterData {
   centroids: Float32Array  // flattened [x,y,z, x,y,z,...]
   labels: string[]  // cluster labels based on representative tokens
   colors: Float32Array  // cluster colors (RGB per cluster)
+  sizes: Float32Array  // token count per cluster — for proportional macro-node radius
   clusterTokenIndices: number[][]  // indices of tokens in each cluster
 }
 
@@ -105,12 +106,13 @@ export function computeVocabularyClusters(
   const centroids: number[] = []
   const clusterLabels: string[] = []
   const clusterColors: number[] = []
+  const clusterSizes: number[] = []
   const clusterTokenIndices: number[][] = []
-  
+
   let clusterId = 0
   for (const cell of clusterMap.values()) {
     if (cell.tokens.length === 0) continue
-    
+
     // Compute centroid
     let sumX = 0, sumY = 0, sumZ = 0
     for (const token of cell.tokens) {
@@ -121,23 +123,25 @@ export function computeVocabularyClusters(
     const n = cell.tokens.length
     const centroid: [number, number, number] = [sumX / n, sumY / n, sumZ / n]
     centroids.push(...centroid)
-    
+    clusterSizes.push(n)
+
     // Compute label from representative tokens
     const label = computeClusterLabel(cell.tokens, centroid, clusterId)
     clusterLabels.push(label)
-    
+
     // Compute color
     const color = clusterColor(clusterId)
     clusterColors.push(color.r, color.g, color.b)
-    
+
     clusterTokenIndices.push(cell.indices)
     clusterId++
   }
-  
+
   return {
     centroids: new Float32Array(centroids),
     labels: clusterLabels,
     colors: new Float32Array(clusterColors),
+    sizes: new Float32Array(clusterSizes),
     clusterTokenIndices,
   }
 }

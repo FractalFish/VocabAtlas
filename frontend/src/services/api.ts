@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyClusterResult, VocabularyAnnotationResult, VocabularyValidationResult, ClusterAnnotation, ClusterValidationMetrics } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
@@ -124,7 +124,7 @@ export interface HealthResponse {
 }
 
 export interface LoadingStatus {
-  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
+  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'annotating_vocabulary' | 'ready' | 'error'
   message: string
   progress: number | null
   detail: string | null
@@ -271,18 +271,89 @@ export const api = {
     }
   },
 
-  getVocabularyPositions: async (provider?: string, forceRefit?: boolean, modelName?: string): Promise<VocabularyPositions> => {
+  clusterVocabulary: async (minClusterSize: number = 30, minSamples: number = 5): Promise<VocabularyClusterResult> => {
+    const { data } = await client.get('/vocabulary/cluster', {
+      params: { min_cluster_size: minClusterSize, min_samples: minSamples },
+      timeout: 0, // no timeout — HDBSCAN on large vocabs can take several minutes
+    })
+    return {
+      nClusters: data.n_clusters,
+      noiseFraction: data.noise_fraction,
+      clusters: data.clusters.map((c: { id: number; size: number; top_tokens: string[] }) => ({
+        id: c.id,
+        size: c.size,
+        topTokens: c.top_tokens,
+      })),
+      tokenClusterIds: data.token_cluster_ids,
+      totalTokens: data.total_tokens,
+      minClusterSize: data.min_cluster_size,
+      minSamples: data.min_samples,
+      embeddingSpace: data.embedding_space,
+    }
+  },
+
+  annotateVocabulary: async (annotator: string = 'wordnet'): Promise<VocabularyAnnotationResult> => {
+    const { data } = await client.get('/vocabulary/annotate', {
+      params: { annotator },
+      timeout: 120000,
+    })
+    const clusterAnnotations: ClusterAnnotation[] = data.cluster_annotations.map((a: {
+      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number;
+    }) => ({
+      clusterId: a.cluster_id,
+      dominantSupersense: a.dominant_supersense,
+      dominantSupersensePct: a.dominant_supersense_pct,
+    }))
+    return {
+      annotator: data.annotator,
+      clusterAnnotations,
+      wnLabelledTokens: data.wn_labelled_tokens,
+      totalTokens: data.total_tokens,
+    }
+  },
+
+  validateVocabulary: async (): Promise<VocabularyValidationResult> => {
+    const { data } = await client.get('/vocabulary/validate', {
+      timeout: 120000, // WordNet lookup can take ~30s on large vocabs
+    })
+    const metrics: ClusterValidationMetrics = {
+      nmi: data.metrics.nmi,
+      ari: data.metrics.ari,
+      silhouette: data.metrics.silhouette,
+      calinskiHarabasz: data.metrics.calinski_harabasz,
+      nClusters: data.metrics.n_clusters,
+      noiseFraction: data.metrics.noise_fraction,
+      wnLabelledTokens: data.metrics.wn_labelled_tokens,
+      wnEvaluatedTokens: data.metrics.wn_evaluated_tokens,
+    }
+    const clusterAnnotations: ClusterAnnotation[] = data.cluster_annotations.map((a: {
+      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number;
+    }) => ({
+      clusterId: a.cluster_id,
+      dominantSupersense: a.dominant_supersense,
+      dominantSupersensePct: a.dominant_supersense_pct,
+    }))
+    return { metrics, clusterAnnotations }
+  },
+
+  getVocabularyPositions: async (
+    provider?: string,
+    modelName?: string,
+    nNeighbors?: number,
+    minDist?: number,
+  ): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
-    if (forceRefit) params.force_refit = 'true'
     if (modelName) params.model_name = modelName
-    
+    if (nNeighbors !== undefined) params.n_neighbors = String(nNeighbors)
+    if (minDist !== undefined) params.min_dist = String(minDist)
+
     // This can take a while for first fit, increase timeout
-    const { data } = await client.get('/vocabulary/positions', { 
+    const { data } = await client.get('/vocabulary/positions', {
       params,
       timeout: 0, // No timeout for UMAP fitting
     })
-    
+
     return {
       modelName: data.model_name,
       vocabSize: data.vocab_size,

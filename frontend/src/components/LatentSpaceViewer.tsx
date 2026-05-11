@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect, useRef, useState } from 'react'
+import React, { useMemo, useEffect, useRef } from 'react'
 import { Canvas, useThree, useFrame } from '@react-three/fiber'
 import { OrbitControls, Html, PerformanceMonitor } from '@react-three/drei'
 import { useStore } from '../hooks/useStore'
@@ -8,85 +8,151 @@ import { ChunkedLODPointCloud } from './ChunkedLODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { computeHDBSCANClusters } from '../utils/hdbscanClustering'
-import { VocabularyClusterData } from '../utils/vocabularyClustering'
+
+// Distinct color palette for semantic clusters (used consistently across point colors and LOD labels)
+const CLUSTER_PALETTE = [
+  '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
+  '#1abc9c', '#e67e22', '#16a085', '#8e44ad', '#c0392b',
+  '#27ae60', '#2980b9', '#d35400', '#636e72', '#f1c40f',
+  '#6c5ce7', '#fd79a8', '#00b894', '#e17055', '#0984e3',
+]
 
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
 function VocabularyCloud() {
-  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams } = useStore()
-  
+  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, selectedClusterIds, hoveredVocabTokenId, selectedVocabTokenIds } = useStore()
+
+  // Token id → 3D position / text for hover and selection highlighting
+  const tokenIdToPosition = useMemo(() => {
+    const m = new Map<number, [number, number, number]>()
+    vocabularyPositions?.tokens.forEach(t => m.set(t.id, t.position))
+    return m
+  }, [vocabularyPositions])
+
+  const tokenIdToText = useMemo(() => {
+    const m = new Map<number, string>()
+    vocabularyPositions?.tokens.forEach(t => m.set(t.id, t.text))
+    return m
+  }, [vocabularyPositions])
+
+  // Pre-compute cluster color map and token groupings from cluster result (one pass)
+  const validationClusterInfo = useMemo(() => {
+    if (!clusterResult || !vocabularyPositions) return null
+    const sorted = [...clusterResult.clusters].sort((a, b) => b.size - a.size)
+    const colorMap = new Map<number, THREE.Color>()
+    sorted.forEach((cluster, i) => {
+      colorMap.set(cluster.id, new THREE.Color(CLUSTER_PALETTE[i % CLUSTER_PALETTE.length]))
+    })
+    const tokensByCluster = new Map<number, number[]>()
+    clusterResult.tokenClusterIds.forEach((cid, idx) => {
+      if (cid === -1) return
+      if (!tokensByCluster.has(cid)) tokensByCluster.set(cid, [])
+      tokensByCluster.get(cid)!.push(idx)
+    })
+    return { sorted, top: sorted.slice(0, 20), colorMap, tokensByCluster }
+  }, [clusterResult, vocabularyPositions])
+
   const { positions, colors } = useMemo(() => {
     if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
       return { positions: new Float32Array(0), colors: new Float32Array(0) }
     }
-    
     const tokens = vocabularyPositions.tokens
     const pos = new Float32Array(tokens.length * 3)
     const col = new Float32Array(tokens.length * 3)
-    
-    // Use a subtle blue-gray color for vocabulary background
     const baseColor = new THREE.Color('#4a5568')
-    
+    const selectedSet = new Set(selectedClusterIds)
+
     tokens.forEach((token, idx) => {
       pos[idx * 3] = token.position[0]
       pos[idx * 3 + 1] = token.position[1]
       pos[idx * 3 + 2] = token.position[2]
-      
-      // Slight color variation based on position for visual interest
-      const variation = (Math.sin(token.id * 0.01) + 1) * 0.1
-      col[idx * 3] = baseColor.r + variation
-      col[idx * 3 + 1] = baseColor.g + variation * 0.5
-      col[idx * 3 + 2] = baseColor.b + variation * 0.2
-    })
-    
-    return { positions: pos, colors: col }
-  }, [vocabularyPositions])
-  
-  // Compute cluster data for semantic LOD
-  const [clusterData, setClusterData] = useState<VocabularyClusterData | null>(null)
 
-  useEffect(() => {
-    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) {
-      setClusterData(null)
-      return
-    }
-    
-    let isMounted = true
-    // Fetch density-based clusters from the backend
-    computeHDBSCANClusters(vocabularyPositions).then(data => {
-      if (isMounted) setClusterData(data)
-    }).catch(err => console.error("HDBSCAN fetch error:", err))
-
-    return () => { isMounted = false }
-  }, [vocabularyPositions])
-  
-  // Don't show loading message here - StatusOverlay handles it to avoid overlap
-  if (vocabularyLoading) {
-    return null
-  }
-  
-  if (!vocabularyPositions || positions.length === 0) {
-    return null
-  }
-  
-  return (
-    <ChunkedLODPointCloud
-      positions={positions}
-      colors={colors}
-      count={vocabularyPositions.tokens.length}
-      chunkSize={500}  // ~100 chunks for 50K tokens
-      lodDistances={visualizationParams.lodDistances}
-      clusterThreshold={80}  // Show clusters when camera distance > 80
-      clusterData={clusterData ?? undefined}
-      onPointClick={(index) => {
-        const token = vocabularyPositions.tokens[index]
-        if (token) {
-          // Toggle selection: if same token clicked again, deselect
-          setSelectedEmbedding(selectedEmbedding === token.id ? null : token.id)
+      if (validationClusterInfo) {
+        const { colorMap } = validationClusterInfo
+        const clusterId = clusterResult!.tokenClusterIds[idx] ?? -1
+        if (clusterId === -1) {
+          // Noise points: dim gray
+          col[idx * 3] = 0.15; col[idx * 3 + 1] = 0.15; col[idx * 3 + 2] = 0.2
+        } else {
+          const c = colorMap.get(clusterId) ?? baseColor
+          if (selectedSet.size > 0) {
+            if (selectedSet.has(clusterId)) {
+              col[idx * 3] = Math.min(c.r * 1.8 + 0.1, 1)
+              col[idx * 3 + 1] = Math.min(c.g * 1.8 + 0.1, 1)
+              col[idx * 3 + 2] = Math.min(c.b * 1.8 + 0.1, 1)
+            } else {
+              col[idx * 3] = c.r * 0.2; col[idx * 3 + 1] = c.g * 0.2; col[idx * 3 + 2] = c.b * 0.2
+            }
+          } else {
+            col[idx * 3] = c.r * 0.75; col[idx * 3 + 1] = c.g * 0.75; col[idx * 3 + 2] = c.b * 0.75
+          }
         }
-      }}
-    />
+      } else {
+        const variation = (Math.sin(token.id * 0.01) + 1) * 0.1
+        col[idx * 3] = baseColor.r + variation
+        col[idx * 3 + 1] = baseColor.g + variation * 0.5
+        col[idx * 3 + 2] = baseColor.b + variation * 0.2
+      }
+    })
+
+    return { positions: pos, colors: col }
+  }, [vocabularyPositions, validationClusterInfo, clusterResult, selectedClusterIds])
+
+  // Don't show loading message here - StatusOverlay handles it to avoid overlap
+  if (vocabularyLoading) return null
+  if (!vocabularyPositions || positions.length === 0) return null
+
+  const hoveredPos = hoveredVocabTokenId !== null ? tokenIdToPosition.get(hoveredVocabTokenId) ?? null : null
+
+  return (
+    <>
+      <ChunkedLODPointCloud
+        positions={positions}
+        colors={colors}
+        count={vocabularyPositions.tokens.length}
+        chunkSize={500}
+        lodDistances={visualizationParams.lodDistances}
+        onPointClick={(index) => {
+          const token = vocabularyPositions.tokens[index]
+          if (token) {
+            setSelectedEmbedding(selectedEmbedding === token.id ? null : token.id)
+          }
+        }}
+      />
+      {/* Selected vocab tokens — persistent blue pins with labels */}
+      {selectedVocabTokenIds.map(id => {
+        const pos = tokenIdToPosition.get(id)
+        if (!pos) return null
+        const isHovered = id === hoveredVocabTokenId
+        return (
+          <group key={id} position={pos}>
+            <mesh>
+              <sphereGeometry args={[isHovered ? 0.14 : 0.11, 10, 10]} />
+              <meshStandardMaterial color="#646cff" emissive="#646cff" emissiveIntensity={isHovered ? 0.9 : 0.55} transparent opacity={0.92} />
+            </mesh>
+            <Html position={[0, 0.26, 0]} center>
+              <div style={{ background: 'rgba(8,12,28,0.92)', color: '#a0a8ff', padding: '2px 7px', borderRadius: '4px', fontSize: '11px', fontFamily: 'monospace', whiteSpace: 'nowrap', pointerEvents: 'none', borderLeft: '2px solid #646cff' }}>
+                {tokenIdToText.get(id) ?? ''}
+              </div>
+            </Html>
+          </group>
+        )
+      })}
+      {/* Hovered token not in selection — ephemeral blue highlight with label */}
+      {hoveredVocabTokenId !== null && !selectedVocabTokenIds.includes(hoveredVocabTokenId) && hoveredPos && (
+        <group position={hoveredPos}>
+          <mesh>
+            <sphereGeometry args={[0.12, 10, 10]} />
+            <meshStandardMaterial color="#646cff" emissive="#646cff" emissiveIntensity={0.7} transparent opacity={0.9} />
+          </mesh>
+          <Html position={[0, 0.26, 0]} center>
+            <div style={{ background: 'rgba(8,12,28,0.92)', color: '#a0a8ff', padding: '2px 7px', borderRadius: '4px', fontSize: '11px', fontFamily: 'monospace', whiteSpace: 'nowrap', pointerEvents: 'none', borderLeft: '2px solid #646cff' }}>
+              {tokenIdToText.get(hoveredVocabTokenId) ?? ''}
+            </div>
+          </Html>
+        </group>
+      )}
+    </>
   )
 }
 
@@ -185,7 +251,7 @@ interface CameraControllerProps {
 
 function CameraController({ controlsRef }: CameraControllerProps) {
   const { camera } = useThree()
-  const { trajectory, embeddings, vocabularyPositions, cameraFocusTarget, setCameraFocusTarget, refocusRequestId } = useStore()
+  const { trajectory, embeddings, vocabularyPositions, cameraFocusTarget, setCameraFocusTarget, cameraFocusBounds, setCameraFocusBounds, refocusRequestId } = useStore()
   const hasFocusedThisGeneration = useRef(false)
   const prevIsGenerating = useRef(false)
 
@@ -313,6 +379,22 @@ function CameraController({ controlsRef }: CameraControllerProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- trajectory object reference changes too frequently, only re-run on specific properties
   }, [focusTarget, camera, controlsRef, trajectory.steps.length, trajectory.isGenerating])
 
+  // Focus camera whenever vocabulary changes (first load or reload with different model)
+  const prevVocabRef = useRef<typeof vocabularyPositions>(null)
+  useEffect(() => {
+    const justChanged = prevVocabRef.current !== vocabularyPositions && vocabularyPositions !== null
+    prevVocabRef.current = vocabularyPositions
+    if (!justChanged || !focusTarget || !controlsRef.current) return
+    if (trajectory.steps.length > 0) return  // trajectory takes priority
+    const { centroid, radius } = focusTarget
+    const distance = radius * 2.5
+    startAnim(
+      new THREE.Vector3(centroid[0] + distance * 0.6, centroid[1] + distance * 0.6, centroid[2] + distance * 0.6),
+      new THREE.Vector3(centroid[0], centroid[1], centroid[2])
+    )
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vocabularyPositions])
+
   // Programmatic focus: animate camera to a specific node position from the sidebar
   useEffect(() => {
     if (!cameraFocusTarget) return
@@ -323,6 +405,19 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     setCameraFocusTarget(null)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraFocusTarget, setCameraFocusTarget])
+
+  // Bounds focus: animate camera to frame an entire region (e.g. a cluster)
+  useEffect(() => {
+    if (!cameraFocusBounds) return
+    const { centroid, radius } = cameraFocusBounds
+    const distance = Math.max(radius * 2.5, 5)
+    startAnim(
+      new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
+      new THREE.Vector3(...centroid)
+    )
+    setCameraFocusBounds(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraFocusBounds, setCameraFocusBounds])
 
   // Re-focus button: animate back to trajectory overview
   useEffect(() => {

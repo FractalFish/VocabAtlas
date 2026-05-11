@@ -158,6 +158,12 @@
   pointer-events: none;
 }
 
+.sidebar-divider {
+  border: none;
+  border-top: 1px solid #2a3340;
+  margin: 4px 0;
+}
+
 .sidebar-toggle {
   display: flex;
   justify-content: flex-end;
@@ -191,4 +197,14 @@
 .viewer-container {
   position: absolute;
   inset: 0;
+}
+
+.right-panel {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: row;
+  z-index: 10;
 }

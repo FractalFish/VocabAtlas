@@ -1,10 +1,12 @@
-import { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
 import TrajectorySidebar from './components/TrajectorySidebar'
 import EmbeddingSidebar from './components/EmbeddingSidebar'
+import { ValidationPanel } from './components/ValidationPanel'
+import { ClusterSidebar } from './components/ClusterSidebar'
 import { useStore } from './hooks/useStore'
 import { useResizable } from './hooks/useResizable'
 import { api, streamGenerate } from './services/api'
@@ -13,7 +15,6 @@ import './App.css'
 
 function App() {
   const {
-    addEmbedding,
     clearEmbeddings,
     embeddings,
     setEmbeddings,
@@ -35,7 +36,9 @@ function App() {
     statusStreamConnected,
     setStatusStreamConnected,
     selectedEmbedding,
+    clusterResult,
     generationParams,
+    umapParams,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
@@ -51,11 +54,16 @@ function App() {
       toast.error('Please select a model first')
       return
     }
-    
+
     setVocabularyLoading(true)
     setVocabularyError(null)
     try {
-      const positions = await api.getVocabularyPositions(modelProvider, false, modelName)
+      const positions = await api.getVocabularyPositions(
+        modelProvider,
+        modelName,
+        umapParams.nNeighbors,
+        umapParams.minDist,
+      )
       setVocabularyPositions(positions)
 
       // Warn if a trajectory from a different model is already in the scene
@@ -201,58 +209,6 @@ function App() {
   // This prevents auto-loading models at startup which was causing OOM errors
   // Users must explicitly select a provider and click "Load Vocabulary" to begin
 
-  const handleGenerate = async (prompt: string) => {
-    setLoading(true)
-    toast.loading('Generating embedding...', { id: 'generate' })
-    try {
-      const response = await api.embed(prompt, modelProvider)
-      const positioned = response.position3d != null
-      addEmbedding({
-        id: Date.now(),
-        position: response.position3d ?? null,
-        label: prompt.substring(0, 30),
-        text: prompt,
-        vector: response.embedding,
-        model: response.model,
-        provider: response.provider,
-      })
-      toast.success(
-        positioned ? 'Embedding generated!' : 'Embedding generated (no position — load vocabulary to place it in space)',
-        { id: 'generate' }
-      )
-    } catch (error) {
-      console.error('Failed to generate embedding:', error)
-      toast.error('Failed to generate embedding', { id: 'generate' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleGenerateBatch = async (prompts: string[]) => {
-    setLoading(true)
-    toast.loading(`Generating ${prompts.length} embeddings...`, { id: 'batch' })
-    try {
-      const response = await api.embedBatch(prompts, modelProvider)
-      response.forEach((res, idx) => {
-        addEmbedding({
-          id: Date.now() + idx,
-          position: res.position3d ?? null,
-          label: prompts[idx].substring(0, 30),
-          text: prompts[idx],
-          vector: res.embedding,
-          model: res.model,
-          provider: res.provider,
-        })
-      })
-      toast.success(`Generated ${response.length} embeddings!`, { id: 'batch' })
-    } catch (error) {
-      console.error('Failed to generate batch:', error)
-      toast.error('Batch generation failed', { id: 'batch' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleGenerateTrajectory = (prompt: string) => {
     // Cancel any existing generation
     if (abortControllerRef.current) {
@@ -340,12 +296,24 @@ function App() {
       return { text: 'Connecting to backend...', isActive: false, showProgress: false, progress: null }
     }
 
-    const { stage, message, detail, progress } = loadingStatus
-    
-    if (stage === 'ready') {
-      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
+    const { stage, message, progress } = loadingStatus
+
+    const buildContextText = () => {
+      const parts: string[] = []
+      if (loadingStatus.vocabSize) parts.push(`${loadingStatus.vocabSize.toLocaleString()} tokens`)
+      if (clusterResult) parts.push(`${clusterResult.nClusters} clusters`)
+      if (trajectory.isGenerating) {
+        parts.push(`generating… (${trajectory.steps.length})`)
+      } else if (trajectory.steps.length > 0) {
+        parts.push(`${trajectory.steps.length}-token trajectory`)
+      }
+      return parts.length > 0 ? parts.join(' · ') : 'Ready'
     }
-    
+
+    if (stage === 'ready') {
+      return { text: buildContextText(), isActive: true, showProgress: false, progress: null }
+    }
+
     if (stage === 'idle') {
       if (vocabularyLoading) {
         return { text: 'Loading vocabulary...', isActive: false, showProgress: true, progress: null }
@@ -353,24 +321,25 @@ function App() {
       if (!health.model_loaded) {
         return { text: 'Backend Ready (No Model)', isActive: true, showProgress: false, progress: null }
       }
-      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
+      return { text: buildContextText(), isActive: true, showProgress: false, progress: null }
     }
-    
+
     if (stage === 'error') {
       return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false, progress: null }
     }
-    
+
     // Active loading states — show clean label + animated indeterminate bar
     const STAGE_LABELS: Record<string, string> = {
       loading_model: 'Loading model...',
       extracting_embeddings: 'Extracting token embeddings...',
       fitting_umap: 'Computing 3D positions...',
+      annotating_vocabulary: 'Annotating vocabulary...',
     }
     const label = STAGE_LABELS[stage] || message
     const displayText = progress !== null
       ? `${label} (${Math.round(progress * 100)}%)`
       : label
-    
+
     return { text: displayText, isActive: false, showProgress: true, progress }
   }
   
@@ -422,8 +391,6 @@ function App() {
           </div>
           <div className="sidebar-content" style={{ display: leftSidebarOpen ? 'flex' : 'none' }}>
             <ControlPanel
-              onGenerate={handleGenerate}
-              onGenerateBatch={handleGenerateBatch}
               onGenerateTrajectory={handleGenerateTrajectory}
               onCluster={handleCluster}
               onReduce={handleReduceDimensions}
@@ -438,19 +405,27 @@ function App() {
               onProviderChange={setModelProvider}
               onModelChange={setModelName}
             />
+            <div className="sidebar-divider" />
+            <ValidationPanel />
           </div>
           {leftSidebarOpen && (
             <div className="resize-handle resize-handle--right" onMouseDown={leftResizeDown} />
           )}
         </aside>
 
-        <div className="viewer-container">
+        <div
+          className="viewer-container"
+          style={{ '--sidebar-width': `${leftSidebarOpen ? leftWidth : 40}px` } as React.CSSProperties}
+        >
           <LatentSpaceViewer />
           <VisualizationControls />
         </div>
         
-        {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
-        {selectedEmbedding !== null && <EmbeddingSidebar />}
+        <div className="right-panel">
+          {clusterResult !== null && <ClusterSidebar />}
+          {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
+          {selectedEmbedding !== null && <EmbeddingSidebar />}
+        </div>
       </main>
     </div>
   )

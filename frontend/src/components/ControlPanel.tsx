@@ -2,10 +2,9 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import './ControlPanel.css'
 import { api, type ModelMeta } from '../services/api'
 import { useStore } from '../hooks/useStore'
+import { DEFAULT_UMAP_PARAMS } from '../hooks/useStore'
 
 interface ControlPanelProps {
-  onGenerate: (prompt: string) => void
-  onGenerateBatch: (prompts: string[]) => void
   onGenerateTrajectory: (prompt: string) => void
   onCluster: () => void
   onReduce: () => void
@@ -156,8 +155,6 @@ function TrajectoryTokenControls() {
 }
 
 export default function ControlPanel({
-  onGenerate,
-  onGenerateBatch,
   onGenerateTrajectory,
   onCluster,
   onReduce,
@@ -172,7 +169,9 @@ export default function ControlPanel({
   onProviderChange,
   onModelChange,
 }: ControlPanelProps) {
-  const [prompt, setPrompt] = useState('')
+  const umapParams = useStore(state => state.umapParams)
+  const setUmapParams = useStore(state => state.setUmapParams)
+
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
   const [providers, setProviders] = useState<ProviderOption[]>([])
   const [allModels, setAllModels] = useState<ModelOption[]>([])
@@ -308,7 +307,6 @@ export default function ControlPanel({
     )
   }, [metadataModels, provider])
 
-  const isBatchMode = prompt.includes('\n')
   const selectedModelLabel = allModels.find(m => m.value === modelName)?.label ?? modelName
   const selectedModelOption = allModels.find(m => m.value === modelName)
   const selectedStorageBytes = selectedMeta?.used_storage ?? selectedModelOption?.used_storage ?? null
@@ -355,6 +353,40 @@ export default function ControlPanel({
         {selectedMeta && !selectedMeta.compatible && selectedMeta.compat_warnings.length > 0 && (
           <div className="compat-warning" title={selectedMeta.compat_warnings.join(' • ')}>
             ⚠ {selectedMeta.compat_warnings[0]}
+          </div>
+        )}
+        {selectedMeta && (
+          <div className="model-meta-grid">
+            {selectedMeta.architecture && (
+              <div className="model-meta-row">
+                <span className="model-meta-label">Architecture</span>
+                <span className="model-meta-value">{selectedMeta.architecture}</span>
+              </div>
+            )}
+            {selectedMeta.hidden_size != null && (
+              <div className="model-meta-row">
+                <span className="model-meta-label">Hidden dim</span>
+                <span className="model-meta-value">{selectedMeta.hidden_size.toLocaleString()}</span>
+              </div>
+            )}
+            {selectedMeta.num_parameters != null && (
+              <div className="model-meta-row">
+                <span className="model-meta-label">Parameters</span>
+                <span className="model-meta-value">
+                  {selectedMeta.num_parameters >= 1e9
+                    ? `${(selectedMeta.num_parameters / 1e9).toFixed(2)}B`
+                    : selectedMeta.num_parameters >= 1e6
+                      ? `${(selectedMeta.num_parameters / 1e6).toFixed(1)}M`
+                      : selectedMeta.num_parameters.toLocaleString()}
+                </span>
+              </div>
+            )}
+            {selectedMeta.max_position_embeddings != null && (
+              <div className="model-meta-row">
+                <span className="model-meta-label">Max context</span>
+                <span className="model-meta-value">{selectedMeta.max_position_embeddings.toLocaleString()} tokens</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -480,8 +512,56 @@ export default function ControlPanel({
           </button>
         </div>
 
-        {/* Load Vocabulary */}
+        {/* UMAP parameters */}
         <hr className="section-divider" />
+        <div className="section-sublabel">UMAP Parameters</div>
+        <div className="umap-params">
+          <div className="umap-param-row">
+            <label className="umap-param-label" htmlFor="umap-n-neighbors">
+              n_neighbors
+              <span className="umap-param-value">{umapParams.nNeighbors}</span>
+            </label>
+            <input
+              id="umap-n-neighbors"
+              type="range"
+              min={5}
+              max={100}
+              step={1}
+              value={umapParams.nNeighbors}
+              onChange={(e) => setUmapParams({ nNeighbors: parseInt(e.target.value, 10) })}
+              className="slider-input"
+            />
+            <div className="slider-range-labels"><span>5</span><span>100</span></div>
+            <p className="hint">Local vs global structure balance</p>
+          </div>
+          <div className="umap-param-row">
+            <label className="umap-param-label" htmlFor="umap-min-dist">
+              min_dist
+              <span className="umap-param-value">{umapParams.minDist.toFixed(2)}</span>
+            </label>
+            <input
+              id="umap-min-dist"
+              type="range"
+              min={0.0}
+              max={0.99}
+              step={0.01}
+              value={umapParams.minDist}
+              onChange={(e) => setUmapParams({ minDist: parseFloat(e.target.value) })}
+              className="slider-input"
+            />
+            <div className="slider-range-labels"><span>0.00</span><span>0.99</span></div>
+            <p className="hint">Cluster compactness (low = tight)</p>
+          </div>
+          <button
+            type="button"
+            className="reset-btn"
+            onClick={() => setUmapParams({ ...DEFAULT_UMAP_PARAMS })}
+          >
+            Reset to defaults
+          </button>
+        </div>
+
+        {/* Load Vocabulary */}
         <button
           type="button"
           onClick={onLoadVocabulary}
@@ -518,35 +598,6 @@ export default function ControlPanel({
           </button>
         </form>
         <TrajectoryTokenControls />
-      </section>
-
-      <section className="control-section">
-        <h3>Generate Embedding</h3>
-        <form onSubmit={(e) => {
-          e.preventDefault()
-          if (isBatchMode) {
-            const lines = prompt.split('\n').filter(l => l.trim())
-            if (lines.length > 0) { onGenerateBatch(lines); setPrompt('') }
-          } else {
-            if (prompt.trim()) { onGenerate(prompt.trim()); setPrompt('') }
-          }
-        }} className="generate-form">
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder={isBatchMode
-              ? 'Multiple lines — one text per line'
-              : 'Enter text to embed…\n(Multiple lines = batch)'}
-            rows={isBatchMode ? 5 : 3}
-          />
-          <button type="submit" disabled={loading || !prompt.trim()}>
-            {loading
-              ? 'Processing…'
-              : isBatchMode
-                ? `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`
-                : 'Generate'}
-          </button>
-        </form>
       </section>
 
       <section className="control-section">
