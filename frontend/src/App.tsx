@@ -1,10 +1,12 @@
-import { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Toaster, toast } from 'react-hot-toast'
 import LatentSpaceViewer from './components/LatentSpaceViewer'
 import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
 import TrajectorySidebar from './components/TrajectorySidebar'
 import EmbeddingSidebar from './components/EmbeddingSidebar'
+import { ValidationPanel } from './components/ValidationPanel'
+import { ClusterSidebar } from './components/ClusterSidebar'
 import { useStore } from './hooks/useStore'
 import { useResizable } from './hooks/useResizable'
 import { api, streamGenerate } from './services/api'
@@ -13,7 +15,6 @@ import './App.css'
 
 function App() {
   const {
-    addEmbedding,
     clearEmbeddings,
     embeddings,
     setEmbeddings,
@@ -32,12 +33,20 @@ function App() {
     setVocabularyError,
     loadingStatus,
     setLoadingStatus,
+    statusStreamConnected,
+    setStatusStreamConnected,
     selectedEmbedding,
+    clusterResult,
     generationParams,
+    umapParams,
   } = useStore()
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const statusPollRef = useRef<number | null>(null)
+  const streamRetryTimeoutRef = useRef<number | null>(null)
+  const statusWatchdogRef = useRef<number | null>(null)
+  const lastStatusAtRef = useRef<number>(Date.now())
 
   // Handle Load Vocabulary button click
   const handleLoadVocabulary = async (forceRefit?: boolean) => {
@@ -49,7 +58,13 @@ function App() {
     setVocabularyLoading(true)
     setVocabularyError(null)
     try {
-      const positions = await api.getVocabularyPositions(modelProvider, forceRefit ?? false, modelName)
+      const positions = await api.getVocabularyPositions(
+        modelProvider,
+        modelName,
+        umapParams.nNeighbors,
+        umapParams.minDist,
+        forceRefit ?? false,
+      )
       setVocabularyPositions(positions)
 
       // Warn if a trajectory from a different model is already in the scene
@@ -66,36 +81,116 @@ function App() {
       )
     } catch (error) {
       console.error('Failed to load vocabulary positions:', error)
-      setVocabularyError(error instanceof Error ? error.message : 'Failed to load vocabulary')
-      toast.error('Failed to load vocabulary', { id: 'vocabulary' })
+      const detail = error instanceof Error ? error.message : ''
+      const message = detail ? `Failed to load vocabulary: ${detail}` : 'Failed to load vocabulary'
+      setVocabularyError(detail || 'Failed to load vocabulary')
+      toast.error(message, { id: 'vocabulary' })
     } finally {
       setVocabularyLoading(false)
     }
   }
 
-  // SSE for real-time status updates (replaces polling)
+  // SSE for real-time status updates with polling fallback
   useEffect(() => {
     let cleanup: (() => void) | undefined
-    
+    let eventSourceRef: EventSource | null = null
+    let unmounted = false
+
+    const clearStatusPoll = () => {
+      if (statusPollRef.current !== null) {
+        window.clearInterval(statusPollRef.current)
+        statusPollRef.current = null
+      }
+    }
+
+    const clearStreamRetry = () => {
+      if (streamRetryTimeoutRef.current !== null) {
+        window.clearTimeout(streamRetryTimeoutRef.current)
+        streamRetryTimeoutRef.current = null
+      }
+    }
+
+    const clearStatusWatchdog = () => {
+      if (statusWatchdogRef.current !== null) {
+        window.clearInterval(statusWatchdogRef.current)
+        statusWatchdogRef.current = null
+      }
+    }
+
+    const updateStatus = (status: typeof loadingStatus) => {
+      lastStatusAtRef.current = Date.now()
+      setLoadingStatus(status)
+      setStatusStreamConnected(true)
+    }
+
+    const startStatusPoll = () => {
+      if (statusPollRef.current !== null) return
+      statusPollRef.current = window.setInterval(async () => {
+        try {
+          const data = await api.getStatus()
+          if (!unmounted) {
+            updateStatus(data)
+            api.health()
+              .then(setHealth)
+              .catch(() => setHealth(null))
+          }
+        } catch (error) {
+          if (!unmounted) {
+            setStatusStreamConnected(false)
+          }
+        }
+      }, 10000)
+    }
+
     const startStatusStream = () => {
+      clearStreamRetry()
       if (cleanup) cleanup()
-      cleanup = api.streamStatus(
+      const stream = api.streamStatus(
         (status) => {
-          setLoadingStatus(status)
+          updateStatus(status)
         },
         (error) => {
           console.error('Status stream error:', error)
-          setTimeout(startStatusStream, 3000)
+          setStatusStreamConnected(false)
+          startStatusPoll()
+          streamRetryTimeoutRef.current = window.setTimeout(() => {
+            if (!unmounted) {
+              startStatusStream()
+            }
+          }, 3000)
+        },
+        () => {
+          setStatusStreamConnected(true)
+          clearStatusPoll()
+          api.getStatus()
+            .then(updateStatus)
+            .catch(() => setStatusStreamConnected(false))
+          api.health()
+            .then(setHealth)
+            .catch(() => setHealth(null))
         }
       )
+      cleanup = stream.cleanup
+      eventSourceRef = stream.eventSource
     }
-    
+
     startStatusStream()
+    statusWatchdogRef.current = window.setInterval(() => {
+      if (unmounted) return
+      const elapsed = Date.now() - lastStatusAtRef.current
+      if (elapsed > 30000 && eventSourceRef?.readyState !== EventSource.OPEN) {
+        setStatusStreamConnected(false)
+      }
+    }, 5000)
     
     return () => {
+      unmounted = true
       if (cleanup) cleanup()
+      clearStatusPoll()
+      clearStreamRetry()
+      clearStatusWatchdog()
     }
-  }, [setLoadingStatus])
+  }, [setLoadingStatus, setStatusStreamConnected])
   useEffect(() => {
     let mounted = true
     const checkHealth = async () => {
@@ -114,58 +209,6 @@ function App() {
   // NOTE: Vocabulary is now loaded on-demand via "Load Vocabulary" button
   // This prevents auto-loading models at startup which was causing OOM errors
   // Users must explicitly select a provider and click "Load Vocabulary" to begin
-
-  const handleGenerate = async (prompt: string) => {
-    setLoading(true)
-    toast.loading('Generating embedding...', { id: 'generate' })
-    try {
-      const response = await api.embed(prompt, modelProvider)
-      const positioned = response.position3d != null
-      addEmbedding({
-        id: Date.now(),
-        position: response.position3d ?? null,
-        label: prompt.substring(0, 30),
-        text: prompt,
-        vector: response.embedding,
-        model: response.model,
-        provider: response.provider,
-      })
-      toast.success(
-        positioned ? 'Embedding generated!' : 'Embedding generated (no position — load vocabulary to place it in space)',
-        { id: 'generate' }
-      )
-    } catch (error) {
-      console.error('Failed to generate embedding:', error)
-      toast.error('Failed to generate embedding', { id: 'generate' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleGenerateBatch = async (prompts: string[]) => {
-    setLoading(true)
-    toast.loading(`Generating ${prompts.length} embeddings...`, { id: 'batch' })
-    try {
-      const response = await api.embedBatch(prompts, modelProvider)
-      response.forEach((res, idx) => {
-        addEmbedding({
-          id: Date.now() + idx,
-          position: res.position3d ?? null,
-          label: prompts[idx].substring(0, 30),
-          text: prompts[idx],
-          vector: res.embedding,
-          model: res.model,
-          provider: res.provider,
-        })
-      })
-      toast.success(`Generated ${response.length} embeddings!`, { id: 'batch' })
-    } catch (error) {
-      console.error('Failed to generate batch:', error)
-      toast.error('Batch generation failed', { id: 'batch' })
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const handleGenerateTrajectory = (prompt: string) => {
     // Cancel any existing generation
@@ -246,43 +289,59 @@ function App() {
 
   // Compute status display
   const getStatusDisplay = () => {
+    if (!statusStreamConnected) {
+      return { text: 'Backend disconnected - reconnecting...', isActive: false, showProgress: false, progress: null }
+    }
+
     if (!health) {
       return { text: 'Connecting to backend...', isActive: false, showProgress: false, progress: null }
     }
 
-    const { stage, message, detail, progress } = loadingStatus
-    
-    if (stage === 'ready') {
-      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
-    }
-    
-    if (stage === 'idle') {
-      // Backend is up but doing nothing background-intensive
-      // If we know vocabulary is loading but status hasn't caught up:
-      if (vocabularyLoading) {
-        return { text: 'Initializing model...', isActive: false, showProgress: true, progress: null }
+    const { stage, message, progress } = loadingStatus
+
+    const buildContextText = () => {
+      const parts: string[] = []
+      if (loadingStatus.vocabSize) parts.push(`${loadingStatus.vocabSize.toLocaleString()} tokens`)
+      if (clusterResult) parts.push(`${clusterResult.nClusters} clusters`)
+      if (trajectory.isGenerating) {
+        parts.push(`generating… (${trajectory.steps.length})`)
+      } else if (trajectory.steps.length > 0) {
+        parts.push(`${trajectory.steps.length}-token trajectory`)
       }
-      // If no model is loaded yet:
+      return parts.length > 0 ? parts.join(' · ') : 'Ready'
+    }
+
+    if (stage === 'ready') {
+      return { text: buildContextText(), isActive: true, showProgress: false, progress: null }
+    }
+
+    if (stage === 'idle') {
+      if (vocabularyLoading) {
+        return { text: 'Loading vocabulary...', isActive: false, showProgress: true, progress: null }
+      }
       if (!health.model_loaded) {
         return { text: 'Backend Ready (No Model)', isActive: true, showProgress: false, progress: null }
       }
-      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
+      return { text: buildContextText(), isActive: true, showProgress: false, progress: null }
     }
-    
+
     if (stage === 'error') {
       return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false, progress: null }
     }
-    
-    // Active loading states
-    let text = message
-    if (detail) {
-      text = detail
+
+    // Active loading states — show clean label + animated indeterminate bar
+    const STAGE_LABELS: Record<string, string> = {
+      loading_model: 'Loading model...',
+      extracting_embeddings: 'Extracting token embeddings...',
+      fitting_umap: 'Computing 3D positions...',
+      annotating_vocabulary: 'Annotating vocabulary...',
     }
-    if (progress !== null) {
-      text += ` (${Math.round(progress * 100)}%)`
-    }
-    
-    return { text, isActive: false, showProgress: true, progress }
+    const label = STAGE_LABELS[stage] || message
+    const displayText = progress !== null
+      ? `${label} (${Math.round(progress * 100)}%)`
+      : label
+
+    return { text: displayText, isActive: false, showProgress: true, progress }
   }
   
   const statusDisplay = getStatusDisplay()
@@ -296,13 +355,24 @@ function App() {
       <header className="app-header">
         <h1>Latent Lens</h1>
         <div className="status">
-          <span className={`status-dot ${statusDisplay.isActive ? 'active' : loadingStatus.stage === 'error' ? 'error' : 'loading'}`} />
+          <span
+            className={`status-dot ${!statusStreamConnected
+              ? 'error'
+              : statusDisplay.isActive
+                ? 'active'
+                : loadingStatus.stage === 'error'
+                  ? 'error'
+                  : 'loading'
+            }`}
+          />
           <span className="status-text">{statusDisplay.text}</span>
-          {statusDisplay.showProgress && statusDisplay.progress !== null && (
+          {statusDisplay.showProgress && (
             <div className="status-progress">
               <div
-                className="status-progress-bar"
-                style={{ width: `${Math.round((statusDisplay.progress ?? 0) * 100)}%` }}
+                className={`status-progress-bar${statusDisplay.progress === null ? ' indeterminate' : ''}`}
+                style={statusDisplay.progress !== null
+                  ? { width: `${Math.round(statusDisplay.progress * 100)}%` }
+                  : undefined}
               />
             </div>
           )}
@@ -322,8 +392,6 @@ function App() {
           </div>
           <div className="sidebar-content" style={{ display: leftSidebarOpen ? 'flex' : 'none' }}>
             <ControlPanel
-              onGenerate={handleGenerate}
-              onGenerateBatch={handleGenerateBatch}
               onGenerateTrajectory={handleGenerateTrajectory}
               onCluster={handleCluster}
               onReduce={handleReduceDimensions}
@@ -338,19 +406,27 @@ function App() {
               onProviderChange={setModelProvider}
               onModelChange={setModelName}
             />
+            <div className="sidebar-divider" />
+            <ValidationPanel />
           </div>
           {leftSidebarOpen && (
             <div className="resize-handle resize-handle--right" onMouseDown={leftResizeDown} />
           )}
         </aside>
 
-        <div className="viewer-container">
+        <div
+          className="viewer-container"
+          style={{ '--sidebar-width': `${leftSidebarOpen ? leftWidth : 40}px` } as React.CSSProperties}
+        >
           <LatentSpaceViewer />
           <VisualizationControls />
         </div>
         
-        {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
-        {selectedEmbedding !== null && <EmbeddingSidebar />}
+        <div className="right-panel">
+          {clusterResult !== null && <ClusterSidebar />}
+          {(trajectory.steps.length > 0 || trajectory.isGenerating) && <TrajectorySidebar />}
+          {selectedEmbedding !== null && <EmbeddingSidebar />}
+        </div>
       </main>
     </div>
   )

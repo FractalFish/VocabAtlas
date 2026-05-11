@@ -9,8 +9,14 @@ from api.models import (
     GenerateRequest, GenerateResponse, TrajectoryStep, TokenInfoModel,
     EvaluationRequest, EvaluationResponse,
     VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
+    VocabularyClusterInfo, VocabularyClusterResponse,
+    VocabularyAnnotationResponse, VocabularyValidationResponse,
+    ClusterValidationMetrics, ClusterAnnotation,
     LoadingStatusResponse,
     ModelMetaResponse,
+)
+from services.vocabulary_clustering import (
+    VocabularyClusterState, get_cluster_state, set_cluster_state, clear_cluster_state,
 )
 from services.model_provider import ModelProvider, ModelInfo, EmbeddingSpace
 from services.providers.registry import get_provider, ModelRegistry
@@ -24,7 +30,7 @@ import logging
 import json
 import asyncio
 import threading
-from typing import Optional, AsyncGenerator
+from typing import Optional, AsyncGenerator, Callable
 
 
 router = APIRouter()
@@ -87,6 +93,33 @@ def _ensure_provider_loaded(provider_name: str, provider: ModelProvider) -> None
         provider.load_model(DEFAULT_MODEL_PATH)
 
 
+async def _load_model_with_feedback(display_name: str, load_callable: Callable[[], None]) -> None:
+    """Load a model without blocking the event loop and emit progress updates."""
+    status = get_status_tracker()
+    status.set_loading_model(display_name)
+    status.set_model_progress(None, "Starting model load...")
+
+    logger.info("Loading model %s", display_name)
+
+    loop = asyncio.get_running_loop()
+    load_future = loop.run_in_executor(None, load_callable)
+    start_time = loop.time()
+    last_logged_bucket = -1
+
+    while not load_future.done():
+        await asyncio.sleep(5)
+        elapsed = int(loop.time() - start_time)
+        status.set_model_progress(None, f"Loading model files... ({elapsed}s elapsed)")
+
+        logged_bucket = elapsed // 30
+        if logged_bucket != last_logged_bucket:
+            logger.info("Model %s still loading (%ss elapsed)", display_name, elapsed)
+            last_logged_bucket = logged_bucket
+
+    await load_future
+    logger.info("Model %s loaded", display_name)
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health_check():
     """Check API health status and model availability.
@@ -116,7 +149,8 @@ async def get_model_info(provider: str, model_id: str):
     """Return lightweight model metadata without loading weights.
 
     Fetches config.json (HuggingFace/ST) or reads GGUF header (llama.cpp) to
-    surface vocab_size, architecture, and compatibility without downloading weights.
+    surface vocab_size, storage size, architecture, and compatibility without
+    downloading weights.
     Results are cached in-process (lru_cache per provider).
     """
     loop = asyncio.get_event_loop()
@@ -135,6 +169,7 @@ async def get_model_info(provider: str, model_id: str):
         architecture=meta.architecture,
         hidden_size=meta.hidden_size,
         num_parameters=meta.num_parameters,
+        used_storage=meta.used_storage,
         max_position_embeddings=meta.max_position_embeddings,
         gated=meta.gated,
         compatible=meta.compatible,
@@ -146,14 +181,15 @@ async def get_model_info(provider: str, model_id: str):
 async def list_models(provider: str, offset: int = 0, limit: int = 20, search: str = None):
     """List available models for a provider with pagination and search.
     
-    Returns list of models with value, label, and description.
+    Returns list of models with value, label, description, downloads, likes,
+    and storage size when available.
     Use offset/limit to paginate through results.
     Use search to filter models by name.
     """
     models = ModelRegistry.list_models(provider, offset=offset, limit=limit, search=search)
     return [
         {"value": m.value, "label": m.label, "description": m.description,
-         "downloads": m.downloads, "likes": m.likes}
+         "downloads": m.downloads, "likes": m.likes, "used_storage": m.used_storage}
         for m in models
     ]
 
@@ -405,21 +441,25 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
         provider = get_provider(provider_name)
 
         if provider_name != "mock":
-            provider.load_model(model_path)
+            await _load_model_with_feedback(model_path, lambda: provider.load_model(model_path))
         else:
-            provider.load_model()
+            await _load_model_with_feedback("mock", provider.load_model)
         with _registry_lock:
             _model_registry[provider_name] = provider
+        get_status_tracker().set_ready()
         
         return {"status": "loaded", "provider": provider_name, "model": provider.model_name}
     except ValueError as e:
         logger.exception("Failed to load model due to invalid input")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
     except RuntimeError as e:
         logger.exception("Failed to load model because the provider is unavailable")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
     except Exception as e:
         logger.exception("Failed to load model")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
 
 
@@ -476,6 +516,8 @@ async def get_vocabulary_positions(
     provider_name: Optional[str] = None,
     model_name: Optional[str] = None,
     force_refit: bool = False,
+    n_neighbors: int = 15,
+    min_dist: float = 0.1,
 ):
     """Get 3D positions for all vocabulary tokens.
 
@@ -501,6 +543,8 @@ async def get_vocabulary_positions(
         provider_name: Model provider to use (default: from env or sentence-transformers)
         model_name: Specific model to load (overrides provider's default)
         force_refit: Force re-fitting even if cached (for debugging)
+        n_neighbors: UMAP n_neighbors — controls local vs global structure (default 15)
+        min_dist: UMAP min_dist — controls cluster compactness (default 0.1)
 
     Returns:
         VocabularyPositionsResponse with all token positions
@@ -522,8 +566,7 @@ async def get_vocabulary_positions(
                 detail="model_name is required. Use /api/models to browse available models."
             )
 
-        status.set_loading_model(model_name)
-        provider.load_model(model_name)
+        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name))
 
         # Auto-select embedding space: use last_hidden_states if the provider
         # overrides get_vocab_hidden_states(), otherwise fall back to input_embeddings.
@@ -534,11 +577,19 @@ async def get_vocabulary_positions(
             else "input_embeddings"
         )
 
+
         # Use model_name for cache key
         cache_model_name = model_name
         vocab_size = provider.vocab_size
 
         service = get_vocabulary_umap_service()
+
+        # Apply user-specified UMAP parameters — changing any param changes the
+        # model hash, so service.load() will return None (different cache file)
+        # and a refit is triggered automatically.
+        service.n_neighbors = n_neighbors
+        service.min_dist = min_dist
+
 
         # Try to load from cache first
         is_cached = False
@@ -559,7 +610,7 @@ async def get_vocabulary_positions(
             
             # Get vocabulary embeddings from the appropriate source
             status.set_extracting_embeddings(vocab_size)
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
 
             if embedding_space == "last_hidden_states":
                 # Single-token forward passes through the full transformer stack.
@@ -595,6 +646,8 @@ async def get_vocabulary_positions(
                 lambda: service.fit(vocab_embeddings, model_name, embedding_space)
             )
             is_cached = False  # Just fitted, not from cache
+            # Cluster labels from a previous UMAP are no longer valid
+            clear_cluster_state()
             status.set_ready()
         
         # Build response
@@ -617,10 +670,297 @@ async def get_vocabulary_positions(
         
     except RuntimeError as e:
         logger.exception("Failed to get vocabulary positions")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=503, detail=f"Model not available: {str(e)}")
     except Exception as e:
         logger.exception("Failed to get vocabulary positions")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=500, detail=f"Failed to get vocabulary positions: {str(e)}")
+
+
+# ==================== Vocabulary Cluster + Validation ====================
+
+
+@router.get("/vocabulary/cluster", response_model=VocabularyClusterResponse)
+async def cluster_vocabulary(
+    min_cluster_size: int = 30,
+    min_samples: int = 5,
+):
+    """Run HDBSCAN on the current vocabulary UMAP positions.
+
+    Requires the vocabulary UMAP to be fitted (via GET /vocabulary/positions).
+    Stores cluster labels server-side so that GET /vocabulary/validate can read
+    them without re-running HDBSCAN.
+
+    Args:
+        min_cluster_size: Smallest retained cluster; larger values merge small
+            clusters into noise (default 30).
+        min_samples: Density threshold; higher values label more points as
+            noise (default 5).
+    """
+    from sklearn.cluster import HDBSCAN
+    import numpy as np
+
+    vocab_service = get_vocabulary_umap_service()
+    cache = vocab_service.get_positions()
+    if cache is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Vocabulary UMAP not fitted. Call GET /vocabulary/positions first."
+        )
+
+    token_texts: list[str] = cache.token_texts
+    positions: np.ndarray = cache.positions_3d
+    n_tokens = len(token_texts)
+
+    if min_cluster_size < 2:
+        raise HTTPException(status_code=400, detail="min_cluster_size must be >= 2")
+    if min_samples < 1:
+        raise HTTPException(status_code=400, detail="min_samples must be >= 1")
+    if min_cluster_size > n_tokens:
+        raise HTTPException(
+            status_code=400,
+            detail=f"min_cluster_size ({min_cluster_size}) exceeds vocabulary size ({n_tokens})"
+        )
+
+    loop = asyncio.get_event_loop()
+    hdb = HDBSCAN(min_cluster_size=min_cluster_size, min_samples=min_samples, store_centers="centroid")
+    try:
+        cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"HDBSCAN failed: {e}")
+
+    labels_list: list[int] = cluster_labels.tolist()
+    unique_clusters = sorted(c for c in set(labels_list) if c != -1)
+    n_clusters = len(unique_clusters)
+    noise_fraction = float((cluster_labels == -1).mean())
+
+    cluster_to_indices: dict[int, list[int]] = {cid: [] for cid in unique_clusters}
+    for i, lbl in enumerate(labels_list):
+        if lbl != -1:
+            cluster_to_indices[lbl].append(i)
+
+    clusters_out: list[VocabularyClusterInfo] = []
+    for cid in unique_clusters:
+        member_indices = cluster_to_indices[cid]
+        top_tokens = [
+            token_texts[i].lstrip("Ġ▁").lstrip("##") or token_texts[i]
+            for i in member_indices[:100]
+        ]
+        clusters_out.append(VocabularyClusterInfo(
+            id=cid, size=len(member_indices), top_tokens=top_tokens,
+        ))
+    clusters_out.sort(key=lambda c: c.size, reverse=True)
+
+    # Store labels server-side for the subsequent validate call
+    embedding_space = "positions_3d"
+    set_cluster_state(VocabularyClusterState(
+        labels=cluster_labels,
+        model_hash=cache.model_hash,
+        n_clusters=n_clusters,
+        noise_fraction=noise_fraction,
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
+        embedding_space=embedding_space,
+    ))
+
+    return VocabularyClusterResponse(
+        n_clusters=n_clusters,
+        noise_fraction=noise_fraction,
+        clusters=clusters_out,
+        token_cluster_ids=cluster_labels.tolist(),
+        total_tokens=len(token_texts),
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
+        embedding_space=embedding_space,
+    )
+
+
+def _get_cluster_annotations(
+    cluster_labels,
+    token_texts: list[str],
+    annotator: str,
+) -> tuple[list[ClusterAnnotation], list[int], list[str]]:
+    """Run an annotation provider and build per-cluster annotations.
+
+    Returns (annotations, valid_indices, labels) so callers that need
+    per-token alignment (e.g. for NMI/ARI) can reuse the raw label data
+    without running the provider a second time.
+    """
+    from services.annotation_providers.registry import AnnotationRegistry
+    from collections import Counter
+
+    provider = AnnotationRegistry.create(annotator)
+    valid_indices, labels = provider.annotate(token_texts)
+
+    label_by_idx: dict[int, str] = {valid_indices[i]: labels[i] for i in range(len(valid_indices))}
+    labels_list = cluster_labels.tolist()
+    unique_clusters = sorted(c for c in set(labels_list) if c != -1)
+    cluster_to_indices: dict[int, list[int]] = {cid: [] for cid in unique_clusters}
+    for i, lbl in enumerate(labels_list):
+        if lbl != -1:
+            cluster_to_indices[lbl].append(i)
+    annotations: list[ClusterAnnotation] = []
+    for cid in unique_clusters:
+        member_indices = cluster_to_indices[cid]
+        supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
+        dominant = None
+        dominant_pct = 0.0
+        if supersenses:
+            most_common, count = Counter(supersenses).most_common(1)[0]
+            dominant = most_common
+            dominant_pct = count / len(supersenses)
+        annotations.append(ClusterAnnotation(
+            cluster_id=cid,
+            dominant_supersense=dominant,
+            dominant_supersense_pct=dominant_pct,
+        ))
+    return annotations, valid_indices, labels
+
+
+def _require_fresh_cluster_state():
+    """Return (cluster_state, cache) or raise HTTP 400."""
+    cluster_state = get_cluster_state()
+    if cluster_state is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No clusters computed. Call GET /vocabulary/cluster first."
+        )
+    vocab_service = get_vocabulary_umap_service()
+    cache = vocab_service.get_positions()
+    if cache is None or cluster_state.model_hash != cache.model_hash:
+        raise HTTPException(
+            status_code=400,
+            detail="Cluster state is stale (UMAP has been refitted). Re-run clustering first."
+        )
+    return cluster_state, cache
+
+
+@router.get("/vocabulary/annotate", response_model=VocabularyAnnotationResponse)
+async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
+    """Annotate clusters using the specified annotator (default: wordnet).
+
+    Requires GET /vocabulary/cluster to have been called first.
+    Returns per-cluster dominant labels only — no NMI/ARI metrics.
+    Use GET /vocabulary/validate for full external metrics.
+
+    Available annotators: wordnet, mock.
+
+    Raises HTTP 400 if:
+    - *annotator* is not a registered key.
+    - No clusters have been computed yet.
+    - The UMAP was refitted since the last cluster run (model hash mismatch).
+    """
+    from services.annotation_providers.registry import AnnotationRegistry
+
+    if annotator.lower() not in AnnotationRegistry.list_annotators():
+        available = ", ".join(AnnotationRegistry.list_annotators())
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown annotator '{annotator}'. Available: {available}",
+        )
+
+    cluster_state, cache = _require_fresh_cluster_state()
+
+    tracker = get_status_tracker()
+    tracker.set_annotating_vocabulary(len(cache.token_texts))
+    loop = asyncio.get_event_loop()
+    try:
+        annotations, valid_indices, _labels = await loop.run_in_executor(
+            None,
+            lambda: _get_cluster_annotations(
+                cluster_state.labels, cache.token_texts, annotator
+            ),
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    finally:
+        tracker.set_ready()
+
+    return VocabularyAnnotationResponse(
+        annotator=annotator,
+        cluster_annotations=annotations,
+        wn_labelled_tokens=len(valid_indices),
+        total_tokens=len(cache.token_texts),
+    )
+
+
+@router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
+async def validate_vocabulary_clusters(annotator: str = "wordnet"):
+    """Run NMI/ARI scoring on already-computed clusters.
+
+    Requires GET /vocabulary/cluster to have been called first.
+    Returns external metrics (NMI, ARI vs supersenses) plus internal
+    metrics (Silhouette, Calinski-Harabasz) and per-cluster supersense annotations.
+
+    Args:
+        annotator: Annotation backend to use (default: "wordnet"). Use "mock" for testing.
+
+    Raises HTTP 400 if:
+    - No clusters have been computed yet.
+    - The UMAP was refitted since the last cluster run (model hash mismatch).
+    """
+    from sklearn.metrics import (
+        silhouette_score, calinski_harabasz_score,
+        normalized_mutual_info_score, adjusted_rand_score,
+    )
+    import numpy as np
+
+    cluster_state, cache = _require_fresh_cluster_state()
+
+    token_texts: list[str] = cache.token_texts
+    positions: np.ndarray = cache.positions_3d
+    cluster_labels: np.ndarray = cluster_state.labels
+
+    loop = asyncio.get_event_loop()
+
+    # Internal metrics on non-noise points
+    non_noise_mask = cluster_labels != -1
+    n_clusters = cluster_state.n_clusters
+    sil = ch = None
+    if n_clusters >= 2 and non_noise_mask.sum() >= 10:
+        pts = positions[non_noise_mask]
+        lbs = cluster_labels[non_noise_mask]
+        sample = min(5000, int(non_noise_mask.sum()))
+        sil = float(silhouette_score(pts, lbs, sample_size=sample, random_state=55))
+        ch = float(calinski_harabasz_score(pts, lbs))
+
+    # Annotations via registry (single call — reuse indices/labels for NMI/ARI)
+    tracker = get_status_tracker()
+    tracker.set_annotating_vocabulary(len(token_texts))
+    try:
+        annotations, valid_indices, wn_labels = await loop.run_in_executor(
+            None,
+            lambda: _get_cluster_annotations(cluster_labels, token_texts, annotator),
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    finally:
+        tracker.set_ready()
+
+    wn_labelled = len(valid_indices)
+    wn_pred = cluster_labels[valid_indices]
+    wn_mask = wn_pred != -1
+    wn_evaluated = int(wn_mask.sum())
+
+    nmi = ari = None
+    if wn_evaluated >= 10:
+        true_sub = [wn_labels[i] for i in range(len(wn_labels)) if wn_mask[i]]
+        pred_sub = wn_pred[wn_mask].tolist()
+        nmi = float(normalized_mutual_info_score(true_sub, pred_sub))
+        ari = float(adjusted_rand_score(true_sub, pred_sub))
+
+    metrics = ClusterValidationMetrics(
+        nmi=nmi, ari=ari, silhouette=sil, calinski_harabasz=ch,
+        n_clusters=n_clusters, noise_fraction=cluster_state.noise_fraction,
+        wn_labelled_tokens=wn_labelled,
+        wn_evaluated_tokens=wn_evaluated,
+    )
+
+    return VocabularyValidationResponse(
+        metrics=metrics,
+        cluster_annotations=annotations,
+    )
 
 
 # ==================== Generation Trajectory ====================
@@ -635,6 +975,7 @@ def _compute_trajectory_positions(
     steps: list,
     n_neighbors: int = 5,
     min_dist: float = 0.1,
+    provider: Optional[ModelProvider] = None,
 ) -> list[list[float] | None]:
     """Compute 3D positions for trajectory steps.
     
@@ -681,16 +1022,17 @@ def _compute_trajectory_positions(
     vocab_cache = vocab_service.get_positions()
     if vocab_cache is not None:
         # Warn when trajectory and vocabulary UMAP live in different embedding spaces.
-        if vocab_cache.embedding_space != _TRAJECTORY_EMBEDDING_SPACE:
+        # Use the active provider's declared space so non-HuggingFace providers
+        # (which emit input_embeddings) don't produce false mismatch warnings.
+        traj_space = provider.trajectory_embedding_space if provider is not None else _TRAJECTORY_EMBEDDING_SPACE
+        if vocab_cache.embedding_space != traj_space:
             logger.warning(
                 "Embedding space mismatch: trajectory embeddings are in '%s' "
-                "(last hidden state, post-transformer) but vocabulary UMAP was "
-                "fitted on '%s' (pre-transformer input embeddings). "
+                "but vocabulary UMAP was fitted on '%s'. "
                 "Trajectory positions will be projected into a semantically "
                 "inconsistent coordinate space. "
-                "Re-fit the vocabulary UMAP with embedding_space='last_hidden_states' "
-                "for a consistent visualisation.",
-                _TRAJECTORY_EMBEDDING_SPACE,
+                "Re-fit the vocabulary UMAP to resolve this.",
+                traj_space,
                 vocab_cache.embedding_space,
             )
         try:
@@ -771,7 +1113,7 @@ async def generate_trajectory_stream(
         # Compute 3D positions via UMAP for all trajectory embeddings
         positions_3d = await loop.run_in_executor(
             None,
-            lambda: _compute_trajectory_positions(steps)
+            lambda: _compute_trajectory_positions(steps, provider=provider)
         )
         
         # Stream each step as SSE

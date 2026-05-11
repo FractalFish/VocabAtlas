@@ -44,6 +44,7 @@ def _fetch_llama_meta(model_id: str) -> Optional[ModelMeta]:
         meta.hidden_size = _int("llama.embedding_length")
         meta.max_position_embeddings = _int("llama.context_length")
         meta.architecture = _str("general.architecture")
+        meta.used_storage = os.path.getsize(model_id)
     except Exception:
         pass
 
@@ -64,14 +65,28 @@ class LlamaCppProvider(ModelProvider):
         """List available GGUF files from configured model directory."""
         import os
         model_dir = os.environ.get("LLAMA_MODEL_DIR", "/models")
+
+        def _get_storage_size(file_path: str) -> Optional[int]:
+            try:
+                return os.path.getsize(file_path)
+            except OSError:
+                return None
         
         all_models = []
         if os.path.isdir(model_dir):
-            all_models = [
-                ModelInfo(value=os.path.join(model_dir, f), label=f, description=f)
-                for f in os.listdir(model_dir)
-                if f.endswith(".gguf")
-            ]
+            for filename in os.listdir(model_dir):
+                if not filename.endswith(".gguf"):
+                    continue
+
+                model_path = os.path.join(model_dir, filename)
+                all_models.append(
+                    ModelInfo(
+                        value=model_path,
+                        label=filename,
+                        description=filename,
+                        used_storage=_get_storage_size(model_path),
+                    )
+                )
         
         if not all_models:
             return [

@@ -7,6 +7,7 @@ interface ClusterData {
   centroids: Float32Array  // flattened [x,y,z, x,y,z,...]
   labels: string[]  // cluster labels (e.g., "fruits", "animals")
   colors: Float32Array  // cluster colors (RGB per cluster)
+  sizes?: Float32Array  // token count per cluster — used for proportional sphere radius
   clusterTokenIndices?: number[][]  // indices of tokens in each cluster (optional)
 }
 
@@ -19,6 +20,7 @@ interface ChunkedLODPointCloudProps {
   clusterThreshold?: number  // Distance threshold for cluster LOD (default 80)
   clusterData?: ClusterData
   onPointClick?: (index: number) => void
+  onClusterClick?: (clusterIndex: number) => void
 }
 
 interface Chunk {
@@ -225,38 +227,50 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
       }}
     >
       <sphereGeometry args={[0.04, 6, 6]} />
-      <meshStandardMaterial vertexColors />
+      <meshBasicMaterial vertexColors />
     </instancedMesh>
   )
 }
 
 // Cluster node with label for far LOD
-function ClusterNode({ 
-  position, 
-  label, 
-  color, 
-  radius = 0.5 
-}: { 
+function ClusterNode({
+  position,
+  label,
+  color,
+  radius = 0.5,
+  onClick,
+}: {
   position: THREE.Vector3
   label: string
   color: THREE.Color
   radius?: number
+  onClick?: () => void
 }) {
+  const hexColor = `#${color.getHexString()}`
   return (
     <group position={position}>
-      <mesh>
+      <mesh
+        onClick={onClick ? (e) => { e.stopPropagation(); onClick() } : undefined}
+        onPointerOver={onClick ? () => { document.body.style.cursor = 'pointer' } : undefined}
+        onPointerOut={onClick ? () => { document.body.style.cursor = 'auto' } : undefined}
+      >
         <sphereGeometry args={[radius, 16, 16]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.3} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} transparent opacity={0.85} />
       </mesh>
-      <Html position={[0, radius + 0.2, 0]} center>
+      <Html position={[0, radius + 0.3, 0]} center>
         <div style={{
-          background: 'rgba(0,0,0,0.8)',
-          color: '#fff',
-          padding: '4px 8px',
-          borderRadius: '4px',
-          fontSize: '12px',
+          background: 'rgba(8,12,20,0.92)',
+          color: '#dff0ff',
+          padding: '3px 9px',
+          borderRadius: '5px',
+          fontSize: '13px',
+          fontWeight: 600,
+          fontFamily: '"ui-monospace", "Consolas", monospace',
           whiteSpace: 'nowrap',
           pointerEvents: 'none',
+          borderLeft: `3px solid ${hexColor}`,
+          boxShadow: '0 2px 6px rgba(0,0,0,0.7)',
+          letterSpacing: '0.02em',
         }}>
           {label}
         </div>
@@ -274,6 +288,7 @@ export function ChunkedLODPointCloud({
   clusterThreshold = 80,
   clusterData,
   onPointClick,
+  onClusterClick,
 }: ChunkedLODPointCloudProps) {
   const { camera } = useThree()
   const [cameraPosition, setCameraPosition] = useState(() => camera.position.clone())
@@ -292,13 +307,24 @@ export function ChunkedLODPointCloud({
     return new THREE.Vector3(sumX / count, sumY / count, sumZ / count)
   }, [positions, count])
   
-  // Parse cluster data
+  // Parse cluster data — compute proportional radii from sizes
   const clusterNodes = useMemo(() => {
     if (!clusterData) return []
-    const { centroids, labels, colors: clusterColors } = clusterData
-    const nodes: { position: THREE.Vector3; label: string; color: THREE.Color }[] = []
+    const { centroids, labels, colors: clusterColors, sizes } = clusterData
     const numClusters = labels.length
+
+    // Compute median cluster size for normalisation
+    let median = 1
+    if (sizes && sizes.length > 0) {
+      const sorted = Array.from(sizes).sort((a, b) => a - b)
+      median = sorted[Math.floor(sorted.length / 2)] || 1
+    }
+
+    const BASE_RADIUS = 1.0
+    const nodes: { position: THREE.Vector3; label: string; color: THREE.Color; radius: number }[] = []
     for (let i = 0; i < numClusters; i++) {
+      const rawSize = sizes ? sizes[i] : median
+      const radius = Math.max(0.4, Math.min(2.5, BASE_RADIUS * Math.sqrt(rawSize / median)))
       nodes.push({
         position: new THREE.Vector3(
           centroids[i * 3],
@@ -311,6 +337,7 @@ export function ChunkedLODPointCloud({
           clusterColors[i * 3 + 1],
           clusterColors[i * 3 + 2]
         ),
+        radius,
       })
     }
     return nodes
@@ -351,7 +378,8 @@ export function ChunkedLODPointCloud({
             position={node.position}
             label={node.label}
             color={node.color}
-            radius={1.0}
+            radius={node.radius}
+            onClick={onClusterClick ? () => onClusterClick(idx) : undefined}
           />
         ))}
       </group>

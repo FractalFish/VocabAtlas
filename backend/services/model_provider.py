@@ -64,6 +64,7 @@ class ModelInfo:
     description: str
     downloads: Optional[int] = None
     likes: Optional[int] = None
+    used_storage: Optional[int] = None
 
 
 @dataclass
@@ -82,6 +83,7 @@ class ModelMeta:
     architecture: Optional[str] = None
     hidden_size: Optional[int] = None
     num_parameters: Optional[int] = None
+    used_storage: Optional[int] = None
     max_position_embeddings: Optional[int] = None
     gated: bool = False
     compatible: bool = True
@@ -93,6 +95,10 @@ class ModelProvider(ABC):
 
     # Display label for this provider (override in subclasses)
     PROVIDER_LABEL: str = ""
+
+    # Embedding space produced by generate() for trajectory steps.
+    # HuggingFaceProvider overrides this to "last_hidden_states".
+    trajectory_embedding_space: EmbeddingSpace = "input_embeddings"
 
     def __init__(self):
         self._model = None

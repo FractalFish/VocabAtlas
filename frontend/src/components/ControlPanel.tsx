@@ -2,10 +2,9 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import './ControlPanel.css'
 import { api, type ModelMeta } from '../services/api'
 import { useStore } from '../hooks/useStore'
+import { DEFAULT_UMAP_PARAMS } from '../hooks/useStore'
 
 interface ControlPanelProps {
-  onGenerate: (prompt: string) => void
-  onGenerateBatch: (prompts: string[]) => void
   onGenerateTrajectory: (prompt: string) => void
   onCluster: () => void
   onReduce: () => void
@@ -27,6 +26,7 @@ interface ModelOption {
   description?: string
   downloads: number | null
   likes: number | null
+  used_storage: number | null
 }
 
 interface ProviderOption {
@@ -34,13 +34,28 @@ interface ProviderOption {
   label: string
 }
 
-type SortKey = 'name' | 'downloads' | 'vocab_size'
+type SortKey = 'name' | 'downloads' | 'storage' | 'vocab_size'
 type SortDir = 'asc' | 'desc'
 interface SortEntry { key: SortKey; dir: SortDir }
 
 // Fetch this many models from the server at once so sorting spans the full set
 const FETCH_LIMIT = 100
 const PAGE_SIZE = 15
+
+function formatStorageSize(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unitIndex = 0
+
+  while (value >= 1000 && unitIndex < units.length - 1) {
+    value /= 1000
+    unitIndex += 1
+  }
+
+  const precision = value >= 100 ? 0 : 1
+  const formatted = value.toFixed(precision).replace(/\.0$/, '')
+  return `${formatted} ${units[unitIndex]}`
+}
 
 /**
  * Sub-component for trajectory generation token limit controls.
@@ -187,8 +202,6 @@ function EmbeddingSpaceMismatchWarning({
 }
 
 export default function ControlPanel({
-  onGenerate,
-  onGenerateBatch,
   onGenerateTrajectory,
   onCluster,
   onReduce,
@@ -203,7 +216,9 @@ export default function ControlPanel({
   onProviderChange,
   onModelChange,
 }: ControlPanelProps) {
-  const [prompt, setPrompt] = useState('')
+  const umapParams = useStore(state => state.umapParams)
+  const setUmapParams = useStore(state => state.setUmapParams)
+
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
   const [providers, setProviders] = useState<ProviderOption[]>([])
   const [allModels, setAllModels] = useState<ModelOption[]>([])
@@ -235,7 +250,7 @@ export default function ControlPanel({
     if (!provider) return
     setIsLoadingModels(true)
     api.listModels(provider, 0, FETCH_LIMIT, newSearch || undefined).then((modelList) => {
-      setAllModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description, downloads: m.downloads, likes: m.likes })))
+      setAllModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description, downloads: m.downloads, likes: m.likes, used_storage: m.used_storage })))
       setPage(0)
       setSearch(newSearch)
     }).catch(console.error).finally(() => setIsLoadingModels(false))
@@ -248,26 +263,6 @@ export default function ControlPanel({
     setSearchInput('')
     fetchModels('')
   }, [provider]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Progressively fetch metadata for all loaded models
-  useEffect(() => {
-    if (!provider || allModels.length === 0) return
-    const toFetch = allModels.filter(m => {
-      if (!m.value) return false
-      const key = `${provider}:${m.value}`
-      if (fetchedKeysRef.current.has(key)) return false
-      fetchedKeysRef.current.add(key)
-      return true
-    })
-    if (toFetch.length === 0) return
-    Promise.allSettled(
-      toFetch.map(m =>
-        api.getModelInfo(provider, m.value).then(meta => {
-          setModelMetas(prev => new Map(prev).set(m.value, meta))
-        })
-      )
-    )
-  }, [allModels, provider])
 
   // Keep selected model's meta in sync
   useEffect(() => {
@@ -314,6 +309,8 @@ export default function ControlPanel({
           cmp = a.label.localeCompare(b.label)
         } else if (key === 'downloads') {
           cmp = (a.downloads ?? -1) - (b.downloads ?? -1)
+        } else if (key === 'storage') {
+          cmp = (a.used_storage ?? modelMetas.get(a.value)?.used_storage ?? -1) - (b.used_storage ?? modelMetas.get(b.value)?.used_storage ?? -1)
         } else if (key === 'vocab_size') {
           const va = modelMetas.get(a.value)?.vocab_size ?? -1
           const vb = modelMetas.get(b.value)?.vocab_size ?? -1
@@ -331,8 +328,37 @@ export default function ControlPanel({
     [sortedFiltered, page]
   )
 
-  const isBatchMode = prompt.includes('\n')
+  const shouldHydrateAllMetadata = hideIncompatible || sortStack.some(({ key }) => key === 'storage' || key === 'vocab_size')
+  const metadataModels = useMemo(
+    () => (shouldHydrateAllMetadata ? allModels : displayModels),
+    [shouldHydrateAllMetadata, allModels, displayModels]
+  )
+
+  // Hydrate only the visible page by default, but fetch all rows when the current UI state depends on metadata.
+  useEffect(() => {
+    if (!provider || metadataModels.length === 0) return
+    const toFetch = metadataModels.filter(m => {
+      if (!m.value) return false
+      const key = `${provider}:${m.value}`
+      if (fetchedKeysRef.current.has(key)) return false
+      fetchedKeysRef.current.add(key)
+      return true
+    })
+    if (toFetch.length === 0) return
+    Promise.allSettled(
+      toFetch.map(m =>
+        api.getModelInfo(provider, m.value).then(meta => {
+          setModelMetas(prev => new Map(prev).set(m.value, meta))
+        })
+      )
+    )
+  }, [metadataModels, provider])
+
   const selectedModelLabel = allModels.find(m => m.value === modelName)?.label ?? modelName
+  const selectedModelOption = allModels.find(m => m.value === modelName)
+  const selectedStorageBytes = selectedMeta?.used_storage ?? selectedModelOption?.used_storage ?? null
+  const selectedStorageLabel = selectedStorageBytes != null ? formatStorageSize(selectedStorageBytes) : null
+  const selectedVocabLabel = selectedMeta?.vocab_size != null ? selectedMeta.vocab_size.toLocaleString() : null
 
   const handleProviderChange = (newProvider: string) => {
     onProviderChange(newProvider)
@@ -360,13 +386,54 @@ export default function ControlPanel({
         <div className="selected-display selected-display--spaced">
           <span className="selected-label">Selected:</span>
           <span className="selected-model">{selectedModelLabel || 'None'}</span>
-          {selectedMeta?.vocab_size != null && (
-            <span className="vocab-badge">{selectedMeta.vocab_size.toLocaleString()} tokens</span>
+          {(selectedStorageLabel != null || selectedVocabLabel != null) && (
+            <span className="selected-metrics">
+              {selectedStorageLabel != null && (
+                <span className="meta-badge">{selectedStorageLabel}</span>
+              )}
+              {selectedVocabLabel != null && (
+                <span className="meta-badge">{selectedVocabLabel} tokens</span>
+              )}
+            </span>
           )}
         </div>
         {selectedMeta && !selectedMeta.compatible && selectedMeta.compat_warnings.length > 0 && (
           <div className="compat-warning" title={selectedMeta.compat_warnings.join(' • ')}>
             ⚠ {selectedMeta.compat_warnings[0]}
+          </div>
+        )}
+        {selectedMeta && (
+          <div className="model-meta-grid">
+            {selectedMeta.architecture && (
+              <div className="model-meta-row">
+                <span className="model-meta-label">Architecture</span>
+                <span className="model-meta-value">{selectedMeta.architecture}</span>
+              </div>
+            )}
+            {selectedMeta.hidden_size != null && (
+              <div className="model-meta-row">
+                <span className="model-meta-label">Hidden dim</span>
+                <span className="model-meta-value">{selectedMeta.hidden_size.toLocaleString()}</span>
+              </div>
+            )}
+            {selectedMeta.num_parameters != null && (
+              <div className="model-meta-row">
+                <span className="model-meta-label">Parameters</span>
+                <span className="model-meta-value">
+                  {selectedMeta.num_parameters >= 1e9
+                    ? `${(selectedMeta.num_parameters / 1e9).toFixed(2)}B`
+                    : selectedMeta.num_parameters >= 1e6
+                      ? `${(selectedMeta.num_parameters / 1e6).toFixed(1)}M`
+                      : selectedMeta.num_parameters.toLocaleString()}
+                </span>
+              </div>
+            )}
+            {selectedMeta.max_position_embeddings != null && (
+              <div className="model-meta-row">
+                <span className="model-meta-label">Max context</span>
+                <span className="model-meta-value">{selectedMeta.max_position_embeddings.toLocaleString()} tokens</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -410,6 +477,11 @@ export default function ControlPanel({
                   </button>
                 </th>
                 <th>
+                  <button type="button" className="sort-btn" onClick={() => toggleSort('storage')}>
+                    Storage <span className="sort-indicator">{getSortIndicator('storage')}</span>
+                  </button>
+                </th>
+                <th>
                   <button type="button" className="sort-btn" onClick={() => toggleSort('vocab_size')}>
                     Vocab <span className="sort-indicator">{getSortIndicator('vocab_size')}</span>
                   </button>
@@ -419,13 +491,14 @@ export default function ControlPanel({
             <tbody>
               {displayModels.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="loading">
+                  <td colSpan={4} className="loading">
                     {!provider ? 'Select a provider first' : isLoadingModels ? 'Loading...' : 'No results'}
                   </td>
                 </tr>
               ) : (
                 displayModels.map(m => {
                   const meta = modelMetas.get(m.value)
+                  const storageBytes = m.used_storage ?? meta?.used_storage ?? null
                   return (
                     <tr
                       key={m.value}
@@ -442,6 +515,13 @@ export default function ControlPanel({
                       </td>
                       <td className="model-desc">
                         {m.downloads != null ? m.downloads.toLocaleString() : '—'}
+                      </td>
+                      <td className="model-storage">
+                        {storageBytes != null
+                          ? formatStorageSize(storageBytes)
+                          : meta === undefined
+                            ? '…'
+                            : '—'}
                       </td>
                       <td className="model-vocab">
                         {meta === undefined ? '…' : meta === null ? '—' : meta.vocab_size != null ? meta.vocab_size.toLocaleString() : '—'}
@@ -479,8 +559,56 @@ export default function ControlPanel({
           </button>
         </div>
 
-        {/* Load Vocabulary */}
+        {/* UMAP parameters */}
         <hr className="section-divider" />
+        <div className="section-sublabel">UMAP Parameters</div>
+        <div className="umap-params">
+          <div className="umap-param-row">
+            <label className="umap-param-label" htmlFor="umap-n-neighbors">
+              n_neighbors
+              <span className="umap-param-value">{umapParams.nNeighbors}</span>
+            </label>
+            <input
+              id="umap-n-neighbors"
+              type="range"
+              min={5}
+              max={100}
+              step={1}
+              value={umapParams.nNeighbors}
+              onChange={(e) => setUmapParams({ nNeighbors: parseInt(e.target.value, 10) })}
+              className="slider-input"
+            />
+            <div className="slider-range-labels"><span>5</span><span>100</span></div>
+            <p className="hint">Local vs global structure balance</p>
+          </div>
+          <div className="umap-param-row">
+            <label className="umap-param-label" htmlFor="umap-min-dist">
+              min_dist
+              <span className="umap-param-value">{umapParams.minDist.toFixed(2)}</span>
+            </label>
+            <input
+              id="umap-min-dist"
+              type="range"
+              min={0.0}
+              max={0.99}
+              step={0.01}
+              value={umapParams.minDist}
+              onChange={(e) => setUmapParams({ minDist: parseFloat(e.target.value) })}
+              className="slider-input"
+            />
+            <div className="slider-range-labels"><span>0.00</span><span>0.99</span></div>
+            <p className="hint">Cluster compactness (low = tight)</p>
+          </div>
+          <button
+            type="button"
+            className="reset-btn"
+            onClick={() => setUmapParams({ ...DEFAULT_UMAP_PARAMS })}
+          >
+            Reset to defaults
+          </button>
+        </div>
+
+        {/* Load Vocabulary */}
         <button
           type="button"
           onClick={() => onLoadVocabulary()}
@@ -521,35 +649,6 @@ export default function ControlPanel({
           </button>
         </form>
         <TrajectoryTokenControls />
-      </section>
-
-      <section className="control-section">
-        <h3>Generate Embedding</h3>
-        <form onSubmit={(e) => {
-          e.preventDefault()
-          if (isBatchMode) {
-            const lines = prompt.split('\n').filter(l => l.trim())
-            if (lines.length > 0) { onGenerateBatch(lines); setPrompt('') }
-          } else {
-            if (prompt.trim()) { onGenerate(prompt.trim()); setPrompt('') }
-          }
-        }} className="generate-form">
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder={isBatchMode
-              ? 'Multiple lines — one text per line'
-              : 'Enter text to embed…\n(Multiple lines = batch)'}
-            rows={isBatchMode ? 5 : 3}
-          />
-          <button type="submit" disabled={loading || !prompt.trim()}>
-            {loading
-              ? 'Processing…'
-              : isBatchMode
-                ? `Generate All (${prompt.split('\n').filter(l => l.trim()).length})`
-                : 'Generate'}
-          </button>
-        </form>
       </section>
 
       <section className="control-section">

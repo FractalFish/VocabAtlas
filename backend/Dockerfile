@@ -17,10 +17,14 @@ RUN apt-get update && apt-get install -y \
 # Install uv for fast Python package management
 RUN pip install --no-cache-dir uv
 
-# Install PyTorch with correct compute backend before the rest of the deps.
+# Install PyTorch with the matching compute backend before the rest of the deps.
 # sentence-transformers and transformers will then reuse the already-installed torch.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    if [ "${CUDA}" != "cpu" ]; then \
+    if [ "${CUDA}" = "cpu" ]; then \
+        uv pip install --link-mode=copy --system \
+            --index-url https://download.pytorch.org/whl/cpu \
+            "torch>=2.0.0"; \
+    else \
         uv pip install --link-mode=copy --system \
             --extra-index-url https://download.pytorch.org/whl/${CUDA} \
             "torch>=2.0.0"; \
@@ -30,6 +34,19 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --link-mode=copy --system -r requirements.txt
+
+# Pre-install NLTK corpora required by the WordNet annotation provider
+RUN python - <<'EOF'
+import nltk, zipfile, os
+dl = '/usr/share/nltk_data'
+for pkg in ('wordnet', 'omw-1.4'):
+    nltk.download(pkg, download_dir=dl)
+    zip_path = f'{dl}/corpora/{pkg}.zip'
+    dir_path = f'{dl}/corpora/{pkg}'
+    if os.path.exists(zip_path) and not os.path.exists(dir_path):
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(f'{dl}/corpora/')
+EOF
 
 # Copy application code
 COPY . .

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions } from '../types'
+import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions, VocabularyClusterResult, VocabularyValidationResult, VocabularyAnnotationResult } from '../types'
 
 interface VisualizationParams {
   nodeSize: number
@@ -29,8 +29,13 @@ interface SceneParams {
   fov: number
 }
 
+interface UmapParams {
+  nNeighbors: number
+  minDist: number
+}
+
 export interface LoadingStatus {
-  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
+  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'annotating_vocabulary' | 'ready' | 'error'
   message: string
   progress: number | null
   detail: string | null
@@ -52,10 +57,22 @@ interface AppState {
   vocabularyPositions: VocabularyPositions | null
   vocabularyLoading: boolean
   vocabularyError: string | null
+  clusterResult: VocabularyClusterResult | null
+  clusterLoading: boolean
+  clusterError: string | null
+  annotationResult: VocabularyAnnotationResult | null
+  annotationLoading: boolean
+  annotationError: string | null
+  validationResult: VocabularyValidationResult | null
+  validationLoading: boolean
+  validationError: string | null
+  selectedClusterIds: number[]
   visualizationParams: VisualizationParams
   sceneParams: SceneParams
   generationParams: GenerationParams
+  umapParams: UmapParams
   loadingStatus: LoadingStatus
+  statusStreamConnected: boolean
 
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
@@ -79,6 +96,23 @@ interface AppState {
   setVocabularyLoading: (loading: boolean) => void
   setVocabularyError: (error: string | null) => void
 
+  // Cluster actions
+  setClusterResult: (result: VocabularyClusterResult | null) => void
+  setClusterLoading: (loading: boolean) => void
+  setClusterError: (error: string | null) => void
+
+  // Annotation actions
+  setAnnotationResult: (result: VocabularyAnnotationResult | null) => void
+  setAnnotationLoading: (loading: boolean) => void
+  setAnnotationError: (error: string | null) => void
+
+  // Validation actions
+  setValidationResult: (result: VocabularyValidationResult | null) => void
+  setValidationLoading: (loading: boolean) => void
+  setValidationError: (error: string | null) => void
+  setSelectedClusterIds: (ids: number[]) => void
+  toggleSelectedClusterId: (id: number) => void
+
   // Visualization parameters actions
   setVisualizationParams: (params: Partial<VisualizationParams>) => void
   setNodeSize: (nodeSize: number) => void
@@ -93,6 +127,9 @@ interface AppState {
   setTrajectoryMaxTokens: (maxTokens: number) => void
   setUseCustomTokenLimit: (useCustom: boolean) => void
 
+  // UMAP parameters actions
+  setUmapParams: (params: Partial<UmapParams>) => void
+
   // Scene parameters actions
   setSceneParams: (params: Partial<SceneParams>) => void
   setAutoRotate: (autoRotate: boolean) => void
@@ -105,10 +142,14 @@ interface AppState {
 
   // Loading status actions
   setLoadingStatus: (status: LoadingStatus) => void
+  setStatusStreamConnected: (connected: boolean) => void
 
   // Camera focus — set a world-space position for the camera to animate to
   cameraFocusTarget: [number, number, number] | null
   setCameraFocusTarget: (target: [number, number, number] | null) => void
+  // Camera bounds focus — animate camera to show an entire region (centroid + radius)
+  cameraFocusBounds: { centroid: [number, number, number]; radius: number } | null
+  setCameraFocusBounds: (bounds: { centroid: [number, number, number]; radius: number } | null) => void
   refocusTrajectory: () => void  // re-trigger trajectory-overview focus
   refocusRequestId: number
 
@@ -117,6 +158,11 @@ interface AppState {
   setHoveredStepIndex: (index: number | null) => void
   hoveredAltToken: { stepIndex: number; tokenId: number } | null
   setHoveredAltToken: (pair: { stepIndex: number; tokenId: number } | null) => void
+  hoveredVocabTokenId: number | null
+  setHoveredVocabTokenId: (id: number | null) => void
+  selectedVocabTokenIds: number[]
+  setSelectedVocabTokenIds: (ids: number[]) => void
+  toggleSelectedVocabTokenId: (id: number) => void
   selectedStepIndices: number[]
   setSelectedStepIndices: (indices: number[]) => void
   toggleSelectedStepIndex: (index: number) => void
@@ -141,6 +187,11 @@ export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
   stopSequences: ['<|im_end|>', '<|endoftext|>', '</s>', '<|eot_id|>'],
   enableRepetitionDetection: true,
   repetitionWindow: 24,
+}
+
+export const DEFAULT_UMAP_PARAMS: UmapParams = {
+  nNeighbors: 15,
+  minDist: 0.1,
 }
 
 export const DEFAULT_SCENE_PARAMS = {
@@ -171,9 +222,20 @@ export const useStore = create<AppState>((set) => ({
   vocabularyPositions: null,
   vocabularyLoading: false,
   vocabularyError: null,
+  clusterResult: null,
+  clusterLoading: false,
+  clusterError: null,
+  annotationResult: null,
+  annotationLoading: false,
+  annotationError: null,
+  validationResult: null,
+  validationLoading: false,
+  validationError: null,
+  selectedClusterIds: [],
   visualizationParams: { ...DEFAULT_VIS_PARAMS },
   sceneParams: { ...DEFAULT_SCENE_PARAMS },
   generationParams: { ...DEFAULT_GENERATION_PARAMS },
+  umapParams: { ...DEFAULT_UMAP_PARAMS },
   loadingStatus: {
     stage: 'idle',
     message: 'Initializing...',
@@ -183,10 +245,14 @@ export const useStore = create<AppState>((set) => ({
     modelName: null,
     vocabSize: null,
   },
+  statusStreamConnected: true,
   cameraFocusTarget: null,
+  cameraFocusBounds: null,
   refocusRequestId: 0,
   hoveredStepIndex: null,
   hoveredAltToken: null,
+  hoveredVocabTokenId: null,
+  selectedVocabTokenIds: [],
   selectedStepIndices: [],
   selectedAltTokenPairs: [],
 
@@ -246,10 +312,43 @@ export const useStore = create<AppState>((set) => ({
     trajectory: { ...state.trajectory, isGenerating }
   })),
 
-  // Vocabulary UMAP actions
-  setVocabularyPositions: (vocabularyPositions) => set({ vocabularyPositions }),
+  // Vocabulary UMAP actions — switching positions invalidates all downstream cluster state
+  setVocabularyPositions: (vocabularyPositions) => set({
+    vocabularyPositions,
+    clusterResult: null,
+    annotationResult: null,
+    validationResult: null,
+    selectedClusterIds: [],
+    selectedVocabTokenIds: [],
+  }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
+
+  // Cluster actions — re-clustering clears stale annotation + validation + selection
+  setClusterResult: (clusterResult) => set({
+    clusterResult,
+    annotationResult: null,
+    validationResult: null,
+    selectedClusterIds: [],
+  }),
+  setClusterLoading: (clusterLoading) => set({ clusterLoading }),
+  setClusterError: (clusterError) => set({ clusterError }),
+
+  // Annotation actions
+  setAnnotationResult: (annotationResult) => set({ annotationResult }),
+  setAnnotationLoading: (annotationLoading) => set({ annotationLoading }),
+  setAnnotationError: (annotationError) => set({ annotationError }),
+
+  // Validation actions
+  setValidationResult: (validationResult) => set({ validationResult }),
+  setValidationLoading: (validationLoading) => set({ validationLoading }),
+  setValidationError: (validationError) => set({ validationError }),
+  setSelectedClusterIds: (selectedClusterIds) => set({ selectedClusterIds }),
+  toggleSelectedClusterId: (id) => set((s) => ({
+    selectedClusterIds: s.selectedClusterIds.includes(id)
+      ? s.selectedClusterIds.filter((c) => c !== id)
+      : [...s.selectedClusterIds, id],
+  })),
 
   // Visualization parameters actions
   setVisualizationParams: (params) => set((state) => ({
@@ -285,6 +384,11 @@ export const useStore = create<AppState>((set) => ({
     generationParams: { ...state.generationParams, useCustomTokenLimit }
   })),
 
+  // UMAP parameters actions
+  setUmapParams: (params) => set((state) => ({
+    umapParams: { ...state.umapParams, ...params }
+  })),
+
   // Scene parameters actions
   setSceneParams: (params) => set((state) => ({
     sceneParams: { ...state.sceneParams, ...params }
@@ -313,14 +417,23 @@ export const useStore = create<AppState>((set) => ({
 
   // Loading status actions
   setLoadingStatus: (loadingStatus) => set({ loadingStatus }),
+  setStatusStreamConnected: (statusStreamConnected) => set({ statusStreamConnected }),
 
   // Camera focus actions
   setCameraFocusTarget: (cameraFocusTarget) => set({ cameraFocusTarget }),
+  setCameraFocusBounds: (cameraFocusBounds) => set({ cameraFocusBounds }),
   refocusTrajectory: () => set((s) => ({ refocusRequestId: s.refocusRequestId + 1 })),
 
   // Hover / multi-select actions
   setHoveredStepIndex: (hoveredStepIndex) => set({ hoveredStepIndex }),
   setHoveredAltToken: (hoveredAltToken) => set({ hoveredAltToken }),
+  setHoveredVocabTokenId: (hoveredVocabTokenId) => set({ hoveredVocabTokenId }),
+  setSelectedVocabTokenIds: (selectedVocabTokenIds) => set({ selectedVocabTokenIds }),
+  toggleSelectedVocabTokenId: (id) => set((s) => ({
+    selectedVocabTokenIds: s.selectedVocabTokenIds.includes(id)
+      ? s.selectedVocabTokenIds.filter((v) => v !== id)
+      : [...s.selectedVocabTokenIds, id],
+  })),
   setSelectedStepIndices: (selectedStepIndices) => set({ selectedStepIndices }),
   toggleSelectedStepIndex: (index) => set((s) => ({
     selectedStepIndices: s.selectedStepIndices.includes(index)

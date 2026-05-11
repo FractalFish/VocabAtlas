@@ -17,6 +17,7 @@ class LoadingStage(str, Enum):
     LOADING_MODEL = "loading_model"
     EXTRACTING_EMBEDDINGS = "extracting_embeddings"
     FITTING_UMAP = "fitting_umap"
+    ANNOTATING_VOCABULARY = "annotating_vocabulary"
     READY = "ready"
     ERROR = "error"
 
@@ -81,8 +82,8 @@ class StatusTracker:
                 started_at=datetime.now(),
             )
     
-    def set_model_progress(self, progress: float, detail: str = "") -> None:
-        """Update model loading progress."""
+    def set_model_progress(self, progress: Optional[float] = None, detail: str = "") -> None:
+        """Update model loading progress or an indeterminate detail message."""
         with self._state_lock:
             self._state.progress = progress
             if detail:
@@ -119,6 +120,14 @@ class StatusTracker:
             if progress is not None:
                 self._state.progress = progress
     
+    def set_annotating_vocabulary(self, n_tokens: int) -> None:
+        """Set status to annotating vocabulary tokens."""
+        with self._state_lock:
+            self._state.stage = LoadingStage.ANNOTATING_VOCABULARY
+            self._state.message = f"Annotating {n_tokens:,} tokens"
+            self._state.progress = None
+            self._state.detail = "Looking up labels…"
+
     def set_ready(self) -> None:
         """Set status to ready."""
         with self._state_lock:

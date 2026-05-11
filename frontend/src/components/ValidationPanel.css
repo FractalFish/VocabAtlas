@@ -1,0 +1,287 @@
+.validation-panel {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #ccc;
+  font-size: 12px;
+}
+
+.validation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.validation-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #eee;
+}
+
+.validation-space-badge {
+  font-size: 10px;
+  background: #2a3a4a;
+  color: #7ab;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: monospace;
+}
+
+/* Controls */
+.validation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.validation-param {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.validation-param label {
+  white-space: nowrap;
+  color: #aaa;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.param-input {
+  width: 52px;
+  background: #1e2a35;
+  border: 1px solid #334;
+  color: #eee;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.validate-btn {
+  padding: 5px 12px;
+  border: none;
+  border-radius: 5px;
+  background: #2a6496;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.validate-btn:hover:not(:disabled) {
+  background: #3a80c0;
+}
+
+.validate-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.validate-btn.loading {
+  background: #1e4060;
+  cursor: wait;
+}
+
+.validate-btn--small {
+  padding: 3px 10px;
+  font-size: 11px;
+}
+
+/* WordNet validation section divider */
+.validation-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid #2a3340;
+  padding-top: 8px;
+}
+
+.validation-section-label {
+  font-size: 11px;
+  color: #888;
+  white-space: nowrap;
+}
+
+/* Error */
+.validation-error {
+  background: #3a1a1a;
+  border: 1px solid #a33;
+  border-radius: 4px;
+  padding: 6px 10px;
+  color: #f88;
+  font-size: 11px;
+}
+
+/* Metrics grid */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.metric-card {
+  background: #1a2530;
+  border: 1px solid #2a3a4a;
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.metric-card.metric-good {
+  border-color: #2a6a3a;
+  background: #162215;
+}
+
+.metric-card.metric-mid {
+  border-color: #5a5a20;
+  background: #1e1e10;
+}
+
+.metric-card.metric-poor {
+  border-color: #5a2a2a;
+  background: #1e1010;
+}
+
+.metric-label {
+  font-size: 10px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.metric-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: #eee;
+  font-family: monospace;
+}
+
+.metric-sub {
+  font-size: 10px;
+  color: #666;
+}
+
+/* Coverage note */
+.validation-coverage {
+  font-size: 11px;
+  color: #777;
+  text-align: center;
+}
+
+/* Cluster browser */
+.cluster-browser-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #888;
+  border-top: 1px solid #2a3340;
+  padding-top: 8px;
+}
+
+.cluster-search {
+  flex: 1;
+  background: #1e2a35;
+  border: 1px solid #334;
+  color: #ccc;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.cluster-search::placeholder {
+  color: #555;
+}
+
+.cluster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cluster-list::-webkit-scrollbar {
+  width: 4px;
+}
+.cluster-list::-webkit-scrollbar-thumb {
+  background: #334;
+  border-radius: 2px;
+}
+
+.cluster-item {
+  background: #1a2530;
+  border: 1px solid #2a3a4a;
+  border-radius: 5px;
+  padding: 7px 10px;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.cluster-row-top {
+  cursor: pointer;
+  user-select: none;
+}
+
+.cluster-item:hover {
+  border-color: #4a6a8a;
+  background: #1e2e3e;
+}
+
+.cluster-item.highlighted {
+  border-color: #4a8abf;
+  background: #162030;
+}
+
+.cluster-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.cluster-size {
+  font-size: 10px;
+  color: #666;
+}
+
+.cluster-supersense {
+  font-size: 11px;
+  color: #7ab;
+  font-family: monospace;
+}
+
+.supersense-pct {
+  color: #556;
+  font-size: 10px;
+}
+
+.cluster-tokens {
+  font-size: 11px;
+  color: #aaa;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.cluster-empty {
+  text-align: center;
+  color: #556;
+  padding: 16px;
+  font-size: 11px;
+}
+
+.validation-hint {
+  text-align: center;
+  color: #556;
+  padding: 20px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+}

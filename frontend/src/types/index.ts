@@ -105,3 +105,55 @@ export interface VocabularyStatus {
   embeddingSpace: EmbeddingSpace | null
 }
 
+// ==================== Vocabulary Cluster Types ====================
+
+export interface VocabularyCluster {
+  id: number
+  size: number
+  topTokens: string[]
+}
+
+export interface VocabularyClusterResult {
+  nClusters: number
+  noiseFraction: number
+  clusters: VocabularyCluster[]
+  tokenClusterIds: number[]
+  totalTokens: number
+  minClusterSize: number
+  minSamples: number
+  embeddingSpace: string | null
+}
+
+// ==================== Vocabulary Annotation Types ====================
+
+export interface VocabularyAnnotationResult {
+  annotator: string
+  clusterAnnotations: ClusterAnnotation[]
+  wnLabelledTokens: number
+  totalTokens: number
+}
+
+// ==================== Vocabulary Validation Types ====================
+
+export interface ClusterValidationMetrics {
+  nmi: number | null
+  ari: number | null
+  silhouette: number | null
+  calinskiHarabasz: number | null
+  nClusters: number
+  noiseFraction: number
+  wnLabelledTokens: number
+  wnEvaluatedTokens: number
+}
+
+export interface ClusterAnnotation {
+  clusterId: number
+  dominantSupersense: string | null
+  dominantSupersensePct: number
+}
+
+export interface VocabularyValidationResult {
+  metrics: ClusterValidationMetrics
+  clusterAnnotations: ClusterAnnotation[]
+}
+
