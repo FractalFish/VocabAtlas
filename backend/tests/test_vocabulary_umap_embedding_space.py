@@ -7,13 +7,17 @@ These tests verify that:
 - load() looks up the correct cache variant by embedding_space.
 - The default embedding_space is "input_embeddings" (backward-compatible).
 - ModelProvider.get_vocab_hidden_states() raises NotImplementedError by default.
+- GET /vocabulary/positions with force_refit=true bypasses the in-memory cache
+  and returns the correct embedding_space in its response (banner-disappear path).
 """
 import sys
 import numpy as np
 import tempfile
 from pathlib import Path
+from unittest.mock import patch, MagicMock
 
 import pytest
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, '/app')
 
@@ -160,3 +164,77 @@ class TestModelProviderBaseGetVocabHiddenStates:
         provider = MockProvider()
         with pytest.raises(NotImplementedError):
             provider.get_vocab_hidden_states()
+
+
+# ---------------------------------------------------------------------------
+# API-level: force_refit bypasses in-memory cache; embedding_space in response
+# ---------------------------------------------------------------------------
+
+class TestForceRefitAPIBehavior:
+    """
+    Validates the route-level guarantee that clicking 'Refit' in the UI
+    (force_refit=true) bypasses the in-memory cache and returns the correct
+    embedding_space in the response — which is what makes the mismatch banner
+    disappear on the frontend.
+
+    Uses MockProvider (no model weights) to exercise the embedding-space
+    detection and cache bypass logic without a GPU or network access.
+    """
+
+    def setup_method(self):
+        from main import app
+        self.client = TestClient(app)
+
+    def test_force_refit_false_returns_cached_embedding_space(self, tmp_path):
+        """When an in-memory cache with input_embeddings exists and force_refit=false,
+        the response echoes the cached embedding_space unchanged."""
+        from services.vocabulary_umap import get_vocabulary_umap_service
+        import services.vocabulary_umap as _umap_mod
+
+        svc = get_vocabulary_umap_service()
+        # Inject a small cache with input_embeddings
+        vocab = _small_vocab(n=10, dim=8)
+        svc_tmp = VocabularyUMAPService(n_components=2, n_neighbors=3, cache_dir=tmp_path)
+        cache = svc_tmp.fit(vocab, "mock-model", "input_embeddings")
+
+        with patch.object(type(svc), 'get_positions', return_value=cache):
+            with patch.object(type(svc), 'load', return_value=cache):
+                resp = self.client.get(
+                    "/api/vocabulary/positions",
+                    params={"provider_name": "mock", "model_name": "mock-model", "force_refit": "false"},
+                )
+        # MockProvider.is_ready() is True, model_name matches → no load needed
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["embedding_space"] == "input_embeddings"
+        assert data["is_cached"] is True
+
+    def test_force_refit_true_bypasses_cache_and_refits(self, tmp_path):
+        """force_refit=true must skip the cached result and produce a fresh fit.
+        The response must have is_cached=false and the correct embedding_space
+        (input_embeddings for MockProvider, which does not override get_vocab_hidden_states).
+        This is the mechanism that allows the frontend mismatch banner to clear.
+        """
+        from services.vocabulary_umap import get_vocabulary_umap_service
+
+        svc = get_vocabulary_umap_service()
+        # Inject a stale in-memory cache (simulates old input_embeddings run)
+        vocab = _small_vocab(n=10, dim=8)
+        svc_tmp = VocabularyUMAPService(n_components=2, n_neighbors=3, cache_dir=tmp_path)
+        stale_cache = svc_tmp.fit(vocab, "mock-model", "input_embeddings")
+        svc._cache = stale_cache
+        svc._model_hash = stale_cache.model_hash
+
+        resp = self.client.get(
+            "/api/vocabulary/positions",
+            params={"provider_name": "mock", "model_name": "mock-model", "force_refit": "true"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        # Confirmed: force_refit bypassed the cache
+        assert data["is_cached"] is False
+        # MockProvider → embedding_space is input_embeddings (no get_vocab_hidden_states override)
+        assert data["embedding_space"] == "input_embeddings"
+        # Service in-memory cache updated to the fresh fit
+        assert svc._cache is not None
+        assert svc._cache.embedding_space == "input_embeddings"

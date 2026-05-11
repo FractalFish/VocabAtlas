@@ -566,7 +566,8 @@ async def get_vocabulary_positions(
                 detail="model_name is required. Use /api/models to browse available models."
             )
 
-        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name))
+        if not provider.is_ready():
+            await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name))
 
         # Auto-select embedding space: use last_hidden_states if the provider
         # overrides get_vocab_hidden_states(), otherwise fall back to input_embeddings.
