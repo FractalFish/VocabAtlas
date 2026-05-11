@@ -227,7 +227,7 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
       }}
     >
       <sphereGeometry args={[0.04, 6, 6]} />
-      <meshStandardMaterial vertexColors />
+      <meshBasicMaterial vertexColors />
     </instancedMesh>
   )
 }

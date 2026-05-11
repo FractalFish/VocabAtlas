@@ -311,6 +311,14 @@ class ClusterAnnotation(BaseModel):
     dominant_supersense_pct: float = 0.0
 
 
+class VocabularyAnnotationResponse(BaseModel):
+    """Response from GET /vocabulary/annotate — per-cluster labels, no NMI/ARI metrics."""
+    annotator: str = Field(..., description="Annotator key used (e.g. 'wordnet')")
+    cluster_annotations: list[ClusterAnnotation]
+    wn_labelled_tokens: int = Field(..., description="Number of tokens that received a label")
+    total_tokens: int
+
+
 class VocabularyValidationResponse(BaseModel):
     """Response from GET /vocabulary/validate — metrics + per-cluster WordNet annotations."""
     metrics: ClusterValidationMetrics

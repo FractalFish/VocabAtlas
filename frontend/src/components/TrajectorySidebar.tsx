@@ -31,8 +31,8 @@ const TrajectorySidebar: React.FC = () => {
   const clusterResult          = useStore(s => s.clusterResult)
   const validationResult       = useStore(s => s.validationResult)
   const vocabularyPositions    = useStore(s => s.vocabularyPositions)
-  const highlightedClusterId   = useStore(s => s.highlightedClusterId)
-  const setHighlightedClusterId = useStore(s => s.setHighlightedClusterId)
+  const selectedClusterIds      = useStore(s => s.selectedClusterIds)
+  const setSelectedClusterIds   = useStore(s => s.setSelectedClusterIds)
 
   // token id → {clusterId, supersense}
   const tokenClusterInfo = useMemo(() => {
@@ -187,7 +187,7 @@ const TrajectorySidebar: React.FC = () => {
                       {(() => {
                         const info = tokenClusterInfo.get(step.token.id)
                         if (!info) return null
-                        const isHl = highlightedClusterId === info.clusterId
+                        const isHl = selectedClusterIds.includes(info.clusterId)
                         const label = info.supersense?.split('.')[1] ?? `C${info.clusterId}`
                         return (
                           <button
@@ -198,7 +198,7 @@ const TrajectorySidebar: React.FC = () => {
                             }}
                             onClick={e => {
                               e.stopPropagation()
-                              setHighlightedClusterId(isHl ? null : info.clusterId)
+                              setSelectedClusterIds(isHl ? [] : [info.clusterId])
                             }}
                             title={info.supersense ?? `Cluster ${info.clusterId}`}
                           >

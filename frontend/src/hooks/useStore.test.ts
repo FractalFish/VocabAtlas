@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useStore } from './useStore'
-import type { Embedding, LODConfig, TrajectoryStep } from '../types'
+import type { Embedding, LODConfig, TrajectoryStep, VocabularyAnnotationResult } from '../types'
 
 describe('useStore', () => {
   beforeEach(() => {
@@ -13,6 +13,15 @@ describe('useStore', () => {
       result.current.setLODConfig(null as unknown as LODConfig)
       result.current.setCameraDistance(5)
       result.current.setGenerating(false)
+      result.current.setHoveredVocabTokenId(null)
+      result.current.setClusterResult(null)
+      result.current.setAnnotationResult(null)
+      result.current.setValidationResult(null)
+      result.current.setSelectedClusterIds([])
+      result.current.setCameraFocusTarget(null)
+      result.current.setCameraFocusBounds(null)
+      result.current.setSelectedStepIndices([])
+      result.current.setSelectedAltTokenPairs([])
     })
   })
 
@@ -203,5 +212,185 @@ describe('useStore', () => {
     })
 
     expect(result.current.trajectory.isGenerating).toBe(false)
+  })
+
+  // ── hoveredVocabTokenId ────────────────────────────────────────────────────
+
+  it('should have null hoveredVocabTokenId initially', () => {
+    const { result } = renderHook(() => useStore())
+    expect(result.current.hoveredVocabTokenId).toBeNull()
+  })
+
+  it('should set and clear hoveredVocabTokenId', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => { result.current.setHoveredVocabTokenId(42) })
+    expect(result.current.hoveredVocabTokenId).toBe(42)
+
+    act(() => { result.current.setHoveredVocabTokenId(null) })
+    expect(result.current.hoveredVocabTokenId).toBeNull()
+  })
+
+  // ── cameraFocusTarget ─────────────────────────────────────────────────────
+
+  it('should set and clear cameraFocusTarget', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => { result.current.setCameraFocusTarget([1, 2, 3]) })
+    expect(result.current.cameraFocusTarget).toEqual([1, 2, 3])
+
+    act(() => { result.current.setCameraFocusTarget(null) })
+    expect(result.current.cameraFocusTarget).toBeNull()
+  })
+
+  // ── cluster state cascades ────────────────────────────────────────────────
+
+  it('setClusterResult clears annotationResult, validationResult and selectedClusterIds', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => {
+      result.current.setAnnotationResult({ annotator: 'wordnet', clusterAnnotations: [], wnLabelledTokens: 5, totalTokens: 10 })
+      result.current.setValidationResult({ metrics: { nmi: 0.5, ari: 0.4, silhouette: 0.3, calinskiHarabasz: null, nClusters: 2, noiseFraction: 0, wnLabelledTokens: 10, wnEvaluatedTokens: 20 }, clusterAnnotations: [] })
+      result.current.setSelectedClusterIds([2, 3])
+    })
+    expect(result.current.annotationResult).not.toBeNull()
+    expect(result.current.validationResult).not.toBeNull()
+    expect(result.current.selectedClusterIds).toEqual([2, 3])
+
+    act(() => {
+      result.current.setClusterResult({
+        clusters: [],
+        tokenClusterIds: [],
+        nClusters: 0,
+        noiseFraction: 0,
+        totalTokens: 0,
+        minClusterSize: 5,
+        minSamples: 3,
+        embeddingSpace: null,
+      })
+    })
+
+    expect(result.current.annotationResult).toBeNull()
+    expect(result.current.validationResult).toBeNull()
+    expect(result.current.selectedClusterIds).toEqual([])
+  })
+
+  it('setVocabularyPositions clears clusterResult, annotationResult, validationResult, and selectedClusterIds', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => {
+      result.current.setClusterResult({ clusters: [], tokenClusterIds: [], nClusters: 2, noiseFraction: 0, totalTokens: 10, minClusterSize: 5, minSamples: 3, embeddingSpace: null })
+      result.current.setAnnotationResult({ annotator: 'wordnet', clusterAnnotations: [], wnLabelledTokens: 5, totalTokens: 10 })
+      result.current.setValidationResult({ metrics: { nmi: 0.5, ari: 0.4, silhouette: 0.3, calinskiHarabasz: null, nClusters: 2, noiseFraction: 0, wnLabelledTokens: 10, wnEvaluatedTokens: 20 }, clusterAnnotations: [] })
+      result.current.setSelectedClusterIds([1])
+    })
+    expect(result.current.clusterResult).not.toBeNull()
+    expect(result.current.annotationResult).not.toBeNull()
+    expect(result.current.selectedClusterIds).toEqual([1])
+
+    act(() => {
+      result.current.setVocabularyPositions(null)
+    })
+
+    expect(result.current.clusterResult).toBeNull()
+    expect(result.current.annotationResult).toBeNull()
+    expect(result.current.validationResult).toBeNull()
+    expect(result.current.selectedClusterIds).toEqual([])
+  })
+
+  it('toggleSelectedClusterId adds and removes cluster ids', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => { result.current.toggleSelectedClusterId(5) })
+    expect(result.current.selectedClusterIds).toEqual([5])
+
+    act(() => { result.current.toggleSelectedClusterId(8) })
+    expect(result.current.selectedClusterIds).toEqual([5, 8])
+
+    act(() => { result.current.toggleSelectedClusterId(5) })
+    expect(result.current.selectedClusterIds).toEqual([8])
+  })
+
+  // ── multi-select toggles ──────────────────────────────────────────────────
+
+  it('toggleSelectedStepIndex adds index on first call and removes on second', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => { result.current.toggleSelectedStepIndex(2) })
+    expect(result.current.selectedStepIndices).toEqual([2])
+
+    act(() => { result.current.toggleSelectedStepIndex(5) })
+    expect(result.current.selectedStepIndices).toEqual([2, 5])
+
+    act(() => { result.current.toggleSelectedStepIndex(2) })
+    expect(result.current.selectedStepIndices).toEqual([5])
+  })
+
+  it('toggleSelectedAltTokenPair adds pair on first call and removes on second', () => {
+    const { result } = renderHook(() => useStore())
+    const pair = { stepIndex: 1, tokenId: 99 }
+
+    act(() => { result.current.toggleSelectedAltTokenPair(pair) })
+    expect(result.current.selectedAltTokenPairs).toHaveLength(1)
+    expect(result.current.selectedAltTokenPairs[0]).toEqual(pair)
+
+    act(() => { result.current.toggleSelectedAltTokenPair(pair) })
+    expect(result.current.selectedAltTokenPairs).toHaveLength(0)
+  })
+
+  it('startGeneration clears selectedStepIndices and selectedAltTokenPairs', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => {
+      result.current.toggleSelectedStepIndex(0)
+      result.current.toggleSelectedAltTokenPair({ stepIndex: 0, tokenId: 5 })
+    })
+    expect(result.current.selectedStepIndices).toHaveLength(1)
+    expect(result.current.selectedAltTokenPairs).toHaveLength(1)
+
+    act(() => { result.current.startGeneration('hello') })
+    expect(result.current.selectedStepIndices).toHaveLength(0)
+    expect(result.current.selectedAltTokenPairs).toHaveLength(0)
+  })
+
+  // ── annotationResult ──────────────────────────────────────────────────────
+
+  it('should have null annotationResult initially', () => {
+    const { result } = renderHook(() => useStore())
+    expect(result.current.annotationResult).toBeNull()
+  })
+
+  it('setAnnotationResult stores and clears annotation result', () => {
+    const { result } = renderHook(() => useStore())
+    const mockAnnotation: VocabularyAnnotationResult = {
+      annotator: 'wordnet',
+      clusterAnnotations: [{ clusterId: 0, dominantSupersense: 'noun.person', dominantSupersensePct: 0.8 }],
+      wnLabelledTokens: 100,
+      totalTokens: 500,
+    }
+
+    act(() => { result.current.setAnnotationResult(mockAnnotation) })
+    expect(result.current.annotationResult).toEqual(mockAnnotation)
+
+    act(() => { result.current.setAnnotationResult(null) })
+    expect(result.current.annotationResult).toBeNull()
+  })
+
+  // ── cameraFocusBounds ─────────────────────────────────────────────────────
+
+  it('should have null cameraFocusBounds initially', () => {
+    const { result } = renderHook(() => useStore())
+    expect(result.current.cameraFocusBounds).toBeNull()
+  })
+
+  it('setCameraFocusBounds stores and clears bounds', () => {
+    const { result } = renderHook(() => useStore())
+    const bounds = { centroid: [1, 2, 3] as [number, number, number], radius: 5 }
+
+    act(() => { result.current.setCameraFocusBounds(bounds) })
+    expect(result.current.cameraFocusBounds).toEqual(bounds)
+
+    act(() => { result.current.setCameraFocusBounds(null) })
+    expect(result.current.cameraFocusBounds).toBeNull()
   })
 })

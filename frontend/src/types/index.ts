@@ -109,6 +109,15 @@ export interface VocabularyClusterResult {
   embeddingSpace: string | null
 }
 
+// ==================== Vocabulary Annotation Types ====================
+
+export interface VocabularyAnnotationResult {
+  annotator: string
+  clusterAnnotations: ClusterAnnotation[]
+  wnLabelledTokens: number
+  totalTokens: number
+}
+
 // ==================== Vocabulary Validation Types ====================
 
 export interface ClusterValidationMetrics {

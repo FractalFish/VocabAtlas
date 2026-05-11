@@ -207,37 +207,46 @@ function App() {
     }
 
     const { stage, message, detail, progress } = loadingStatus
-    
-    if (stage === 'ready') {
-      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
+
+    const buildContextText = () => {
+      const parts: string[] = []
+      if (loadingStatus.vocabSize) parts.push(`${loadingStatus.vocabSize.toLocaleString()} tokens`)
+      if (clusterResult) parts.push(`${clusterResult.nClusters} clusters`)
+      if (trajectory.isGenerating) {
+        parts.push(`generating… (${trajectory.steps.length})`)
+      } else if (trajectory.steps.length > 0) {
+        parts.push(`${trajectory.steps.length}-token trajectory`)
+      }
+      return parts.length > 0 ? parts.join(' · ') : 'Ready'
     }
-    
+
+    if (stage === 'ready') {
+      return { text: buildContextText(), isActive: true, showProgress: false, progress: null }
+    }
+
     if (stage === 'idle') {
-      // Backend is up but doing nothing background-intensive
-      // If we know vocabulary is loading but status hasn't caught up:
       if (vocabularyLoading) {
         return { text: 'Initializing model...', isActive: false, showProgress: true, progress: null }
       }
-      // If no model is loaded yet:
       if (!health.model_loaded) {
         return { text: 'Backend Ready (No Model)', isActive: true, showProgress: false, progress: null }
       }
-      return { text: 'Ready', isActive: true, showProgress: false, progress: null }
+      return { text: buildContextText(), isActive: true, showProgress: false, progress: null }
     }
-    
+
     if (stage === 'error') {
       return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false, progress: null }
     }
-    
+
+    if (stage === 'annotating_vocabulary') {
+      return { text: detail ?? message, isActive: false, showProgress: true, progress: null }
+    }
+
     // Active loading states
     let text = message
-    if (detail) {
-      text = detail
-    }
-    if (progress !== null) {
-      text += ` (${Math.round(progress * 100)}%)`
-    }
-    
+    if (detail) text = detail
+    if (progress !== null) text += ` (${Math.round(progress * 100)}%)`
+
     return { text, isActive: false, showProgress: true, progress }
   }
   

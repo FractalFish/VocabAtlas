@@ -10,7 +10,8 @@ from api.models import (
     EvaluationRequest, EvaluationResponse,
     VocabularyPositionsResponse, VocabularyToken, VocabularyPositionsStatus,
     VocabularyClusterInfo, VocabularyClusterResponse,
-    VocabularyValidationResponse, ClusterValidationMetrics, ClusterAnnotation,
+    VocabularyAnnotationResponse, VocabularyValidationResponse,
+    ClusterValidationMetrics, ClusterAnnotation,
     LoadingStatusResponse,
     ModelMetaResponse,
 )
@@ -606,28 +607,6 @@ async def get_vocabulary_positions(
 
 # ==================== Vocabulary Cluster + Validation ====================
 
-def _get_wordnet_labels(token_texts: list[str]) -> tuple[list[int], list[str]]:
-    """Map token strings to WordNet supersenses. Returns (valid_indices, labels)."""
-    import nltk
-    for pkg in ("wordnet", "omw-1.4"):
-        try:
-            nltk.data.find(f"corpora/{pkg}")
-        except LookupError:
-            nltk.download(pkg, quiet=True)
-    from nltk.corpus import wordnet as wn
-
-    valid_indices: list[int] = []
-    labels: list[str] = []
-    for i, tok in enumerate(token_texts):
-        word = tok.lstrip("Ġ▁").lstrip("##").strip().lower()
-        if not word.isalpha() or len(word) < 2:
-            continue
-        synsets = wn.synsets(word)
-        if synsets:
-            valid_indices.append(i)
-            labels.append(synsets[0].lexname())
-    return valid_indices, labels
-
 
 @router.get("/vocabulary/cluster", response_model=VocabularyClusterResponse)
 async def cluster_vocabulary(
@@ -704,9 +683,111 @@ async def cluster_vocabulary(
     )
 
 
+def _get_cluster_annotations(
+    cluster_labels,
+    token_texts: list[str],
+    annotator: str,
+) -> tuple[list[ClusterAnnotation], list[int], list[str]]:
+    """Run an annotation provider and build per-cluster annotations.
+
+    Returns (annotations, valid_indices, labels) so callers that need
+    per-token alignment (e.g. for NMI/ARI) can reuse the raw label data
+    without running the provider a second time.
+    """
+    from services.annotation_providers.registry import AnnotationRegistry
+    from collections import Counter
+
+    provider = AnnotationRegistry.create(annotator)
+    valid_indices, labels = provider.annotate(token_texts)
+
+    label_by_idx: dict[int, str] = {valid_indices[i]: labels[i] for i in range(len(valid_indices))}
+    unique_clusters = sorted(c for c in set(cluster_labels.tolist()) if c != -1)
+    annotations: list[ClusterAnnotation] = []
+    for cid in unique_clusters:
+        member_indices = [i for i, l in enumerate(cluster_labels.tolist()) if l == cid]
+        supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
+        dominant = None
+        dominant_pct = 0.0
+        if supersenses:
+            most_common, count = Counter(supersenses).most_common(1)[0]
+            dominant = most_common
+            dominant_pct = count / len(supersenses)
+        annotations.append(ClusterAnnotation(
+            cluster_id=cid,
+            dominant_supersense=dominant,
+            dominant_supersense_pct=dominant_pct,
+        ))
+    return annotations, valid_indices, labels
+
+
+def _require_fresh_cluster_state():
+    """Return (cluster_state, cache) or raise HTTP 400."""
+    cluster_state = get_cluster_state()
+    if cluster_state is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No clusters computed. Call GET /vocabulary/cluster first."
+        )
+    vocab_service = get_vocabulary_umap_service()
+    cache = vocab_service.get_positions()
+    if cache is None or cluster_state.model_hash != cache.model_hash:
+        raise HTTPException(
+            status_code=400,
+            detail="Cluster state is stale (UMAP has been refitted). Re-run clustering first."
+        )
+    return cluster_state, cache
+
+
+@router.get("/vocabulary/annotate", response_model=VocabularyAnnotationResponse)
+async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
+    """Annotate clusters using the specified annotator (default: wordnet).
+
+    Requires GET /vocabulary/cluster to have been called first.
+    Returns per-cluster dominant labels only — no NMI/ARI metrics.
+    Use GET /vocabulary/validate for full external metrics.
+
+    Available annotators: wordnet, mock.
+
+    Raises HTTP 400 if:
+    - *annotator* is not a registered key.
+    - No clusters have been computed yet.
+    - The UMAP was refitted since the last cluster run (model hash mismatch).
+    """
+    from services.annotation_providers.registry import AnnotationRegistry
+
+    if annotator.lower() not in AnnotationRegistry.list_annotators():
+        available = ", ".join(AnnotationRegistry.list_annotators())
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown annotator '{annotator}'. Available: {available}",
+        )
+
+    cluster_state, cache = _require_fresh_cluster_state()
+
+    tracker = get_status_tracker()
+    tracker.set_annotating_vocabulary(len(cache.token_texts))
+    loop = asyncio.get_event_loop()
+    try:
+        annotations, valid_indices, _labels = await loop.run_in_executor(
+            None,
+            lambda: _get_cluster_annotations(
+                cluster_state.labels, cache.token_texts, annotator
+            ),
+        )
+    finally:
+        tracker.set_ready()
+
+    return VocabularyAnnotationResponse(
+        annotator=annotator,
+        cluster_annotations=annotations,
+        wn_labelled_tokens=len(valid_indices),
+        total_tokens=len(cache.token_texts),
+    )
+
+
 @router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
 async def validate_vocabulary_clusters():
-    """Run WordNet NMI/ARI scoring on already-computed clusters.
+    """Run NMI/ARI scoring on already-computed clusters (WordNet annotator).
 
     Requires GET /vocabulary/cluster to have been called first.
     Returns external metrics (NMI, ARI vs WordNet supersenses) plus internal
@@ -721,22 +802,8 @@ async def validate_vocabulary_clusters():
         normalized_mutual_info_score, adjusted_rand_score,
     )
     import numpy as np
-    from collections import Counter
 
-    cluster_state = get_cluster_state()
-    if cluster_state is None:
-        raise HTTPException(
-            status_code=400,
-            detail="No clusters computed. Call GET /vocabulary/cluster first."
-        )
-
-    vocab_service = get_vocabulary_umap_service()
-    cache = vocab_service.get_positions()
-    if cache is None or cluster_state.model_hash != cache.model_hash:
-        raise HTTPException(
-            status_code=400,
-            detail="Cluster state is stale (UMAP has been refitted). Re-run clustering first."
-        )
+    cluster_state, cache = _require_fresh_cluster_state()
 
     token_texts: list[str] = cache.token_texts
     positions: np.ndarray = cache.positions_3d
@@ -755,10 +822,18 @@ async def validate_vocabulary_clusters():
         sil = float(silhouette_score(pts, lbs, sample_size=sample, random_state=55))
         ch = float(calinski_harabasz_score(pts, lbs))
 
-    # WordNet supersense labels
-    valid_indices, wn_labels = await loop.run_in_executor(
-        None, lambda: _get_wordnet_labels(token_texts)
-    )
+    # WordNet annotations via registry (single call — reuse indices/labels for NMI/ARI)
+    tracker = get_status_tracker()
+    tracker.set_annotating_vocabulary(len(token_texts))
+    try:
+        annotations, valid_indices, wn_labels = await loop.run_in_executor(
+            None,
+            lambda: _get_cluster_annotations(cluster_labels, token_texts, "wordnet"),
+        )
+    finally:
+        tracker.set_ready()
+
+    wn_labelled = len(valid_indices)
     wn_pred = cluster_labels[valid_indices]
     wn_mask = wn_pred != -1
     wn_evaluated = int(wn_mask.sum())
@@ -773,28 +848,9 @@ async def validate_vocabulary_clusters():
     metrics = ClusterValidationMetrics(
         nmi=nmi, ari=ari, silhouette=sil, calinski_harabasz=ch,
         n_clusters=n_clusters, noise_fraction=cluster_state.noise_fraction,
-        wn_labelled_tokens=len(valid_indices),
+        wn_labelled_tokens=wn_labelled,
         wn_evaluated_tokens=wn_evaluated,
     )
-
-    wn_label_by_idx: dict[int, str] = {valid_indices[i]: wn_labels[i] for i in range(len(valid_indices))}
-
-    unique_clusters = sorted(c for c in set(cluster_labels.tolist()) if c != -1)
-    annotations: list[ClusterAnnotation] = []
-    for cid in unique_clusters:
-        member_indices = [i for i, l in enumerate(cluster_labels.tolist()) if l == cid]
-        supersenses = [wn_label_by_idx[i] for i in member_indices if i in wn_label_by_idx]
-        dominant = None
-        dominant_pct = 0.0
-        if supersenses:
-            most_common, count = Counter(supersenses).most_common(1)[0]
-            dominant = most_common
-            dominant_pct = count / len(supersenses)
-        annotations.append(ClusterAnnotation(
-            cluster_id=cid,
-            dominant_supersense=dominant,
-            dominant_supersense_pct=dominant_pct,
-        ))
 
     return VocabularyValidationResponse(
         metrics=metrics,

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions, VocabularyClusterResult, VocabularyValidationResult } from '../types'
+import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions, VocabularyClusterResult, VocabularyValidationResult, VocabularyAnnotationResult } from '../types'
 
 interface VisualizationParams {
   nodeSize: number
@@ -35,7 +35,7 @@ interface UmapParams {
 }
 
 export interface LoadingStatus {
-  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
+  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'annotating_vocabulary' | 'ready' | 'error'
   message: string
   progress: number | null
   detail: string | null
@@ -60,10 +60,13 @@ interface AppState {
   clusterResult: VocabularyClusterResult | null
   clusterLoading: boolean
   clusterError: string | null
+  annotationResult: VocabularyAnnotationResult | null
+  annotationLoading: boolean
+  annotationError: string | null
   validationResult: VocabularyValidationResult | null
   validationLoading: boolean
   validationError: string | null
-  highlightedClusterId: number | null
+  selectedClusterIds: number[]
   visualizationParams: VisualizationParams
   sceneParams: SceneParams
   generationParams: GenerationParams
@@ -97,11 +100,17 @@ interface AppState {
   setClusterLoading: (loading: boolean) => void
   setClusterError: (error: string | null) => void
 
+  // Annotation actions
+  setAnnotationResult: (result: VocabularyAnnotationResult | null) => void
+  setAnnotationLoading: (loading: boolean) => void
+  setAnnotationError: (error: string | null) => void
+
   // Validation actions
   setValidationResult: (result: VocabularyValidationResult | null) => void
   setValidationLoading: (loading: boolean) => void
   setValidationError: (error: string | null) => void
-  setHighlightedClusterId: (id: number | null) => void
+  setSelectedClusterIds: (ids: number[]) => void
+  toggleSelectedClusterId: (id: number) => void
 
   // Visualization parameters actions
   setVisualizationParams: (params: Partial<VisualizationParams>) => void
@@ -136,6 +145,9 @@ interface AppState {
   // Camera focus — set a world-space position for the camera to animate to
   cameraFocusTarget: [number, number, number] | null
   setCameraFocusTarget: (target: [number, number, number] | null) => void
+  // Camera bounds focus — animate camera to show an entire region (centroid + radius)
+  cameraFocusBounds: { centroid: [number, number, number]; radius: number } | null
+  setCameraFocusBounds: (bounds: { centroid: [number, number, number]; radius: number } | null) => void
   refocusTrajectory: () => void  // re-trigger trajectory-overview focus
   refocusRequestId: number
 
@@ -208,10 +220,13 @@ export const useStore = create<AppState>((set) => ({
   clusterResult: null,
   clusterLoading: false,
   clusterError: null,
+  annotationResult: null,
+  annotationLoading: false,
+  annotationError: null,
   validationResult: null,
   validationLoading: false,
   validationError: null,
-  highlightedClusterId: null,
+  selectedClusterIds: [],
   visualizationParams: { ...DEFAULT_VIS_PARAMS },
   sceneParams: { ...DEFAULT_SCENE_PARAMS },
   generationParams: { ...DEFAULT_GENERATION_PARAMS },
@@ -226,6 +241,7 @@ export const useStore = create<AppState>((set) => ({
     vocabSize: null,
   },
   cameraFocusTarget: null,
+  cameraFocusBounds: null,
   refocusRequestId: 0,
   hoveredStepIndex: null,
   hoveredAltToken: null,
@@ -293,26 +309,38 @@ export const useStore = create<AppState>((set) => ({
   setVocabularyPositions: (vocabularyPositions) => set({
     vocabularyPositions,
     clusterResult: null,
+    annotationResult: null,
     validationResult: null,
-    highlightedClusterId: null,
+    selectedClusterIds: [],
   }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
 
-  // Cluster actions — re-clustering clears stale validation + highlight
+  // Cluster actions — re-clustering clears stale annotation + validation + selection
   setClusterResult: (clusterResult) => set({
     clusterResult,
+    annotationResult: null,
     validationResult: null,
-    highlightedClusterId: null,
+    selectedClusterIds: [],
   }),
   setClusterLoading: (clusterLoading) => set({ clusterLoading }),
   setClusterError: (clusterError) => set({ clusterError }),
+
+  // Annotation actions
+  setAnnotationResult: (annotationResult) => set({ annotationResult }),
+  setAnnotationLoading: (annotationLoading) => set({ annotationLoading }),
+  setAnnotationError: (annotationError) => set({ annotationError }),
 
   // Validation actions
   setValidationResult: (validationResult) => set({ validationResult }),
   setValidationLoading: (validationLoading) => set({ validationLoading }),
   setValidationError: (validationError) => set({ validationError }),
-  setHighlightedClusterId: (highlightedClusterId) => set({ highlightedClusterId }),
+  setSelectedClusterIds: (selectedClusterIds) => set({ selectedClusterIds }),
+  toggleSelectedClusterId: (id) => set((s) => ({
+    selectedClusterIds: s.selectedClusterIds.includes(id)
+      ? s.selectedClusterIds.filter((c) => c !== id)
+      : [...s.selectedClusterIds, id],
+  })),
 
   // Visualization parameters actions
   setVisualizationParams: (params) => set((state) => ({
@@ -384,6 +412,7 @@ export const useStore = create<AppState>((set) => ({
 
   // Camera focus actions
   setCameraFocusTarget: (cameraFocusTarget) => set({ cameraFocusTarget }),
+  setCameraFocusBounds: (cameraFocusBounds) => set({ cameraFocusBounds }),
   refocusTrajectory: () => set((s) => ({ refocusRequestId: s.refocusRequestId + 1 })),
 
   // Hover / multi-select actions

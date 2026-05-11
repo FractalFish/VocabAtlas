@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyClusterResult, VocabularyValidationResult, ClusterAnnotation, ClusterValidationMetrics } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyClusterResult, VocabularyAnnotationResult, VocabularyValidationResult, ClusterAnnotation, ClusterValidationMetrics } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
@@ -123,7 +123,7 @@ export interface HealthResponse {
 }
 
 export interface LoadingStatus {
-  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'ready' | 'error'
+  stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'annotating_vocabulary' | 'ready' | 'error'
   message: string
   progress: number | null
   detail: string | null
@@ -276,6 +276,26 @@ export const api = {
       minClusterSize: data.min_cluster_size,
       minSamples: data.min_samples,
       embeddingSpace: data.embedding_space,
+    }
+  },
+
+  annotateVocabulary: async (annotator: string = 'wordnet'): Promise<VocabularyAnnotationResult> => {
+    const { data } = await client.get('/vocabulary/annotate', {
+      params: { annotator },
+      timeout: 120000,
+    })
+    const clusterAnnotations: ClusterAnnotation[] = data.cluster_annotations.map((a: {
+      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number;
+    }) => ({
+      clusterId: a.cluster_id,
+      dominantSupersense: a.dominant_supersense,
+      dominantSupersensePct: a.dominant_supersense_pct,
+    }))
+    return {
+      annotator: data.annotator,
+      clusterAnnotations,
+      wnLabelledTokens: data.wn_labelled_tokens,
+      totalTokens: data.total_tokens,
     }
   },
 

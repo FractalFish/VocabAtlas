@@ -76,20 +76,41 @@
   margin-top: 0.3rem;
 }
 
-/* Metrics strip */
-.cluster-metrics-strip {
-  display: flex;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.4rem;
+/* Metrics grid — same pattern as ValidationPanel */
+.cluster-sidebar .metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 0.4rem;
+  margin-bottom: 0.2rem;
 }
-.cluster-metrics-strip span {
-  font-size: 0.7rem;
-  color: #646cff;
-  background: #1a1a2a;
-  padding: 0.1rem 0.4rem;
-  border-radius: 4px;
+.cluster-sidebar .metric-card {
+  background: #1a2530;
+  border: 1px solid #2a3a4a;
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cluster-sidebar .metric-card.metric-good { border-color: #2a6a3a; background: #162215; }
+.cluster-sidebar .metric-card.metric-mid  { border-color: #5a5a20; background: #1e1e10; }
+.cluster-sidebar .metric-card.metric-poor { border-color: #5a2a2a; background: #1e1010; }
+.cluster-sidebar .metric-label {
+  font-size: 10px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.cluster-sidebar .metric-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: #eee;
   font-family: monospace;
+}
+.cluster-sidebar .metric-sub {
+  font-size: 10px;
+  color: #666;
 }
 
 /* Noise bar */
@@ -175,6 +196,14 @@
 
 /* ── Inline expanded detail ──────────────────────────── */
 
+/* Focus button row — always visible in card header */
+.cluster-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+}
+
 .cluster-item-detail {
   margin-top: 0.5rem;
   padding-top: 0.5rem;
@@ -217,6 +246,9 @@
   gap: 0.3rem;
 }
 .cluster-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   background: #1e1e1e;
   border: 1px solid #2a2a3a;
   border-radius: 3px;
@@ -224,7 +256,19 @@
   font-size: 0.7rem;
   font-family: monospace;
   padding: 0.15rem 0.4rem;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
 }
+.cluster-step-chip:hover { background: #252535; border-color: #555; color: #ccc; }
+.cluster-step-chip.selected { background: #1a1a35; border-color: #646cff; color: #a0a8ff; }
+.cluster-step-num {
+  color: #646cff;
+  font-weight: 600;
+  font-size: 0.65rem;
+  min-width: 1.2ch;
+}
+.cluster-step-chip.selected .cluster-step-num { color: #a0a8ff; }
+.cluster-step-token { color: inherit; }
 
 .cluster-token-grid {
   display: flex;

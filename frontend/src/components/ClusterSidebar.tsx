@@ -9,20 +9,34 @@ function pct(v: number) { return (v * 100).toFixed(1) + '%' }
 function fmt(v: number | null, decimals = 3) {
   return v === null ? '—' : v.toFixed(decimals)
 }
+function metricQuality(value: number | null, good: number, mid: number) {
+  if (value === null) return ''
+  return value >= good ? 'metric-good' : value >= mid ? 'metric-mid' : 'metric-poor'
+}
 
 export const ClusterSidebar: React.FC = () => {
-  const clusterResult       = useStore(s => s.clusterResult)
-  const validationResult    = useStore(s => s.validationResult)
-  const vocabularyPositions = useStore(s => s.vocabularyPositions)
-  const trajectory          = useStore(s => s.trajectory)
-  const highlightedClusterId    = useStore(s => s.highlightedClusterId)
-  const setHighlightedClusterId = useStore(s => s.setHighlightedClusterId)
+  const clusterResult           = useStore(s => s.clusterResult)
+  const annotationResult        = useStore(s => s.annotationResult)
+  const validationResult        = useStore(s => s.validationResult)
+  const vocabularyPositions     = useStore(s => s.vocabularyPositions)
+  const trajectory              = useStore(s => s.trajectory)
+  const selectedClusterIds      = useStore(s => s.selectedClusterIds)
+  const setSelectedClusterIds   = useStore(s => s.setSelectedClusterIds)
+  const toggleSelectedClusterId = useStore(s => s.toggleSelectedClusterId)
+  const selectedStepIndices     = useStore(s => s.selectedStepIndices)
+  const toggleSelectedStepIndex = useStore(s => s.toggleSelectedStepIndex)
+  const setCameraFocusBounds    = useStore(s => s.setCameraFocusBounds)
   const setCameraFocusTarget    = useStore(s => s.setCameraFocusTarget)
-  const validationLoading      = useStore(s => s.validationLoading)
-  const validationError        = useStore(s => s.validationError)
-  const setValidationResult    = useStore(s => s.setValidationResult)
-  const setValidationLoading   = useStore(s => s.setValidationLoading)
-  const setValidationError     = useStore(s => s.setValidationError)
+  const annotationLoading       = useStore(s => s.annotationLoading)
+  const annotationError         = useStore(s => s.annotationError)
+  const validationLoading       = useStore(s => s.validationLoading)
+  const validationError         = useStore(s => s.validationError)
+  const setAnnotationResult     = useStore(s => s.setAnnotationResult)
+  const setAnnotationLoading    = useStore(s => s.setAnnotationLoading)
+  const setAnnotationError      = useStore(s => s.setAnnotationError)
+  const setValidationResult     = useStore(s => s.setValidationResult)
+  const setValidationLoading    = useStore(s => s.setValidationLoading)
+  const setValidationError      = useStore(s => s.setValidationError)
   const hoveredVocabTokenId     = useStore(s => s.hoveredVocabTokenId)
   const setHoveredVocabTokenId  = useStore(s => s.setHoveredVocabTokenId)
 
@@ -42,11 +56,12 @@ export const ClusterSidebar: React.FC = () => {
 
   const annotationMap = useMemo(() => {
     const m = new Map<number, { supersense: string | null; pct: number }>()
-    validationResult?.clusterAnnotations.forEach(a => {
+    const source = annotationResult?.clusterAnnotations ?? validationResult?.clusterAnnotations
+    source?.forEach(a => {
       m.set(a.clusterId, { supersense: a.dominantSupersense, pct: a.dominantSupersensePct })
     })
     return m
-  }, [validationResult])
+  }, [annotationResult, validationResult])
 
   const tokenIdToCluster = useMemo(() => {
     const m = new Map<number, number>()
@@ -77,38 +92,50 @@ export const ClusterSidebar: React.FC = () => {
     return seen
   }, [trajectory.steps, tokenIdToCluster])
 
-  const toggleExpanded = (clusterId: number) => {
-    setExpandedClusterIds(prev => {
-      const next = new Set(prev)
-      if (next.has(clusterId)) next.delete(clusterId)
-      else next.add(clusterId)
-      return next
-    })
+  const handleAnnotate = async () => {
+    setAnnotationLoading(true)
+    setAnnotationError(null)
+    try {
+      const result = await api.annotateVocabulary()
+      setAnnotationResult(result)
+    } catch (err: unknown) {
+      setAnnotationError(err instanceof Error ? err.message : 'Annotation failed')
+    } finally {
+      setAnnotationLoading(false)
+    }
   }
 
-  const handleAnnotate = async () => {
+  const handleValidate = async () => {
     setValidationLoading(true)
     setValidationError(null)
     try {
       const result = await api.validateVocabulary()
+      setAnnotationResult({
+        annotator: 'wordnet',
+        clusterAnnotations: result.clusterAnnotations,
+        wnLabelledTokens: result.metrics.wnLabelledTokens,
+        totalTokens,
+      })
       setValidationResult(result)
     } catch (err: unknown) {
-      setValidationError(err instanceof Error ? err.message : 'Annotation failed')
+      setValidationError(err instanceof Error ? err.message : 'Validation failed')
     } finally {
       setValidationLoading(false)
     }
   }
 
-  // When highlightedClusterId is set from outside (e.g. clicking a cluster sphere in the 3D view),
-  // expand its card and scroll to it.
+  // When selectedClusterIds changes (e.g. from a trajectory-visit chip click), expand new selections and scroll to them.
+  const prevSelectedRef = useRef<number[]>([])
   useEffect(() => {
-    if (highlightedClusterId === null) return
-    setExpandedClusterIds(prev => new Set([...prev, highlightedClusterId]))
-    const el = itemRefs.current[highlightedClusterId]
-    if (el && listRef.current) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    }
-  }, [highlightedClusterId])
+    const prev = prevSelectedRef.current
+    const added = selectedClusterIds.filter(id => !prev.includes(id))
+    prevSelectedRef.current = selectedClusterIds
+    if (added.length === 0) return
+    setExpandedClusterIds(p => new Set([...p, ...added]))
+    const firstAdded = added[0]
+    const el = itemRefs.current[firstAdded]
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [selectedClusterIds])
 
   const focusOnCluster = (clusterId: number) => {
     if (!vocabularyPositions) return
@@ -129,8 +156,7 @@ export const ClusterSidebar: React.FC = () => {
       const d = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2)
       if (d > maxR) maxR = d
     })
-    const offset = Math.max(maxR * 1.5, 3)
-    setCameraFocusTarget([cx + offset * 0.55, cy + offset * 0.55, cz + offset * 0.55])
+    setCameraFocusBounds({ centroid: [cx, cy, cz], radius: Math.max(maxR, 1) })
   }
 
   const filteredClusters = clusters.filter(c => {
@@ -171,31 +197,60 @@ export const ClusterSidebar: React.FC = () => {
             <span>{pct(noiseFraction)}</span>
           </div>
 
-          {/* WordNet annotation */}
+          {/* Annotation + validation */}
           <div className="cluster-annotation-row">
             <button
-              className={`cluster-annotate-btn ${validationLoading ? 'loading' : ''}`}
+              className={`cluster-annotate-btn ${annotationLoading ? 'loading' : ''}`}
               onClick={handleAnnotate}
-              disabled={validationLoading}
+              disabled={annotationLoading || validationLoading}
             >
-              {validationLoading ? 'Annotating…' : 'Annotate with WordNet'}
+              {annotationLoading ? 'Annotating…' : 'Annotate'}
             </button>
-            {validationResult && (
+            <button
+              className={`cluster-annotate-btn ${validationLoading ? 'loading' : ''}`}
+              onClick={handleValidate}
+              disabled={annotationLoading || validationLoading}
+            >
+              {validationLoading ? 'Validating…' : 'Validate'}
+            </button>
+            {annotationResult && (
               <span className="cluster-annotation-coverage">
-                {pct(validationResult.metrics.wnLabelledTokens / totalTokens)} labelled
+                {pct(annotationResult.wnLabelledTokens / totalTokens)} labelled
               </span>
             )}
           </div>
+          {annotationError && (
+            <div className="cluster-annotation-error">{annotationError}</div>
+          )}
           {validationError && (
             <div className="cluster-annotation-error">{validationError}</div>
           )}
 
           {metrics && (
-            <div className="cluster-metrics-strip">
-              <span title="Normalised Mutual Information vs WordNet">NMI {fmt(metrics.nmi, 2)}</span>
-              <span title="Adjusted Rand Index vs WordNet">ARI {fmt(metrics.ari, 2)}</span>
+            <div className="metrics-grid">
+              <div className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25)}`}>
+                <span className="metric-label">NMI</span>
+                <span className="metric-value">{fmt(metrics.nmi, 2)}</span>
+                <span className="metric-sub">vs WordNet</span>
+              </div>
+              <div className={`metric-card ${metricQuality(metrics.ari, 0.5, 0.25)}`}>
+                <span className="metric-label">ARI</span>
+                <span className="metric-value">{fmt(metrics.ari, 2)}</span>
+                <span className="metric-sub">vs WordNet</span>
+              </div>
               {metrics.silhouette !== null && (
-                <span title="Silhouette score on 3D positions">Sil {fmt(metrics.silhouette, 2)}</span>
+                <div className={`metric-card ${metricQuality(metrics.silhouette, 0.5, 0.25)}`}>
+                  <span className="metric-label">Silhouette</span>
+                  <span className="metric-value">{fmt(metrics.silhouette, 2)}</span>
+                  <span className="metric-sub">UMAP space</span>
+                </div>
+              )}
+              {metrics.calinskiHarabasz !== null && (
+                <div className={`metric-card ${metricQuality(metrics.calinskiHarabasz, 500, 100)}`}>
+                  <span className="metric-label">CH</span>
+                  <span className="metric-value">{fmt(metrics.calinskiHarabasz, 0)}</span>
+                  <span className="metric-sub">Calinski-Harabász</span>
+                </div>
               )}
             </div>
           )}
@@ -213,10 +268,7 @@ export const ClusterSidebar: React.FC = () => {
                     key={i}
                     className="cluster-visit-chip"
                     style={{ borderColor: clusterCSSColor(cid) }}
-                    onClick={() => {
-                      toggleExpanded(cid)
-                      setHighlightedClusterId(highlightedClusterId === cid ? null : cid)
-                    }}
+                    onClick={() => setSelectedClusterIds([cid])}
                     title={ann?.supersense ?? `Cluster ${cid}`}
                   >
                     {ann?.supersense?.split('.')[1] ?? cid}
@@ -236,7 +288,7 @@ export const ClusterSidebar: React.FC = () => {
           <div className="cluster-sidebar-list" ref={listRef}>
             {filteredClusters.map(cluster => {
               const ann = annotationMap.get(cluster.id)
-              const isHighlighted = highlightedClusterId === cluster.id
+              const isHighlighted = selectedClusterIds.includes(cluster.id)
               const isExpanded = expandedClusterIds.has(cluster.id)
 
               return (
@@ -244,9 +296,24 @@ export const ClusterSidebar: React.FC = () => {
                   key={cluster.id}
                   ref={(el) => { itemRefs.current[cluster.id] = el }}
                   className={`cluster-item ${isHighlighted ? 'highlighted' : ''}`}
-                  onClick={() => {
-                    toggleExpanded(cluster.id)
-                    setHighlightedClusterId(isHighlighted && expandedClusterIds.has(cluster.id) ? null : cluster.id)
+                  onClick={(e) => {
+                    const multi = e.ctrlKey || e.metaKey
+                    if (multi) {
+                      toggleSelectedClusterId(cluster.id)
+                      setExpandedClusterIds(prev => {
+                        const next = new Set(prev)
+                        next.add(cluster.id)
+                        return next
+                      })
+                    } else {
+                      setSelectedClusterIds([cluster.id])
+                      setExpandedClusterIds(prev => {
+                        const next = new Set(prev)
+                        if (next.has(cluster.id)) next.delete(cluster.id)
+                        else next.add(cluster.id)
+                        return next
+                      })
+                    }
                   }}
                 >
                   <div className="cluster-row-top">
@@ -262,6 +329,18 @@ export const ClusterSidebar: React.FC = () => {
                     <span className="cluster-size">{cluster.size.toLocaleString()}</span>
                   </div>
 
+                  {vocabularyPositions && (
+                    <div className="cluster-row-actions">
+                      <button
+                        className="cluster-focus-btn"
+                        title="Focus camera on this cluster"
+                        onClick={e => { e.stopPropagation(); focusOnCluster(cluster.id) }}
+                      >
+                        ⊙ Focus
+                      </button>
+                    </div>
+                  )}
+
                   {!isExpanded && (
                     <div className="cluster-tokens">
                       {cluster.topTokens.slice(0, 6).join(' · ')}
@@ -274,24 +353,26 @@ export const ClusterSidebar: React.FC = () => {
                         {cluster.size.toLocaleString()} tokens · {pct(cluster.size / totalTokens)} of vocab
                       </div>
 
-                      <button
-                        className="cluster-focus-btn"
-                        onClick={e => { e.stopPropagation(); focusOnCluster(cluster.id) }}
-                      >
-                        Focus in 3D
-                      </button>
-
                       {trajectoryVisits.includes(cluster.id) && (
                         <div>
                           <div className="cluster-item-section-label">Trajectory steps</div>
                           <div className="cluster-detail-steps">
                             {trajectory.steps
                               .filter(s => tokenIdToCluster.get(s.token.id) === cluster.id)
-                              .map(s => (
-                                <span key={s.step} className="cluster-step-chip">
-                                  {s.token.text.replace(/ /g, '▁')}
-                                </span>
-                              ))
+                              .map(s => {
+                                const isSelected = selectedStepIndices.includes(s.step)
+                                return (
+                                  <button
+                                    key={s.step}
+                                    className={`cluster-step-chip ${isSelected ? 'selected' : ''}`}
+                                    title={`Step ${s.step + 1}: ${s.token.text}`}
+                                    onClick={e => { e.stopPropagation(); toggleSelectedStepIndex(s.step) }}
+                                  >
+                                    <span className="cluster-step-num">{s.step + 1}</span>
+                                    <span className="cluster-step-token">{s.token.text.replace(/ /g, '▁')}</span>
+                                  </button>
+                                )
+                              })
                             }
                           </div>
                         </div>

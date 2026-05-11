@@ -20,7 +20,7 @@ const CLUSTER_PALETTE = [
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
 function VocabularyCloud() {
-  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, highlightedClusterId, hoveredVocabTokenId } = useStore()
+  const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, selectedClusterIds, hoveredVocabTokenId } = useStore()
 
   // Token id → 3D position for hover highlighting (built once when vocabulary loads)
   const tokenIdToPosition = useMemo(() => {
@@ -54,6 +54,7 @@ function VocabularyCloud() {
     const pos = new Float32Array(tokens.length * 3)
     const col = new Float32Array(tokens.length * 3)
     const baseColor = new THREE.Color('#4a5568')
+    const selectedSet = new Set(selectedClusterIds)
 
     tokens.forEach((token, idx) => {
       pos[idx * 3] = token.position[0]
@@ -68,8 +69,8 @@ function VocabularyCloud() {
           col[idx * 3] = 0.15; col[idx * 3 + 1] = 0.15; col[idx * 3 + 2] = 0.2
         } else {
           const c = colorMap.get(clusterId) ?? baseColor
-          if (highlightedClusterId !== null) {
-            if (clusterId === highlightedClusterId) {
+          if (selectedSet.size > 0) {
+            if (selectedSet.has(clusterId)) {
               col[idx * 3] = Math.min(c.r * 1.8 + 0.1, 1)
               col[idx * 3 + 1] = Math.min(c.g * 1.8 + 0.1, 1)
               col[idx * 3 + 2] = Math.min(c.b * 1.8 + 0.1, 1)
@@ -89,7 +90,7 @@ function VocabularyCloud() {
     })
 
     return { positions: pos, colors: col }
-  }, [vocabularyPositions, validationClusterInfo, clusterResult, highlightedClusterId])
+  }, [vocabularyPositions, validationClusterInfo, clusterResult, selectedClusterIds])
 
   // Don't show loading message here - StatusOverlay handles it to avoid overlap
   if (vocabularyLoading) return null
@@ -217,7 +218,7 @@ interface CameraControllerProps {
 
 function CameraController({ controlsRef }: CameraControllerProps) {
   const { camera } = useThree()
-  const { trajectory, embeddings, vocabularyPositions, cameraFocusTarget, setCameraFocusTarget, refocusRequestId } = useStore()
+  const { trajectory, embeddings, vocabularyPositions, cameraFocusTarget, setCameraFocusTarget, cameraFocusBounds, setCameraFocusBounds, refocusRequestId } = useStore()
   const hasFocusedThisGeneration = useRef(false)
   const prevIsGenerating = useRef(false)
 
@@ -345,12 +346,12 @@ function CameraController({ controlsRef }: CameraControllerProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- trajectory object reference changes too frequently, only re-run on specific properties
   }, [focusTarget, camera, controlsRef, trajectory.steps.length, trajectory.isGenerating])
 
-  // Focus camera when vocabulary loads (and no trajectory is present)
+  // Focus camera whenever vocabulary changes (first load or reload with different model)
   const prevVocabRef = useRef<typeof vocabularyPositions>(null)
   useEffect(() => {
-    const justLoaded = prevVocabRef.current === null && vocabularyPositions !== null
+    const justChanged = prevVocabRef.current !== vocabularyPositions && vocabularyPositions !== null
     prevVocabRef.current = vocabularyPositions
-    if (!justLoaded || !focusTarget || !controlsRef.current) return
+    if (!justChanged || !focusTarget || !controlsRef.current) return
     if (trajectory.steps.length > 0) return  // trajectory takes priority
     const { centroid, radius } = focusTarget
     const distance = radius * 2.5
@@ -371,6 +372,19 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     setCameraFocusTarget(null)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraFocusTarget, setCameraFocusTarget])
+
+  // Bounds focus: animate camera to frame an entire region (e.g. a cluster)
+  useEffect(() => {
+    if (!cameraFocusBounds) return
+    const { centroid, radius } = cameraFocusBounds
+    const distance = Math.max(radius * 2.5, 5)
+    startAnim(
+      new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
+      new THREE.Vector3(...centroid)
+    )
+    setCameraFocusBounds(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraFocusBounds, setCameraFocusBounds])
 
   // Re-focus button: animate back to trajectory overview
   useEffect(() => {

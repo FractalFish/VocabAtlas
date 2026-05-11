@@ -41,6 +41,43 @@ Latent_Lens/
 - **Providers**: Abstraction via ModelProvider ABC + registry pattern
 - **LOD**: 4 levels (0-10, 10-25, 25-50, 50+)
 
+### Pluggable backends — mandatory registry pattern
+
+Any capability that may have multiple interchangeable implementations (annotation backends, evaluation backends, model providers, etc.) **must** follow the same pattern as `services/providers/registry.py`:
+
+1. **ABC** in `services/<capability>/base.py` — define the contract as abstract methods; add a `<CAPABILITY>_LABEL` class attribute for display.
+2. **Concrete providers** in `services/<capability>/<name>.py` — one file per implementation.
+3. **Registry class** in `services/<capability>/registry.py` — `_providers` dict (canonical name → class), `create(key)` factory, `list_<capability>s()` classmethod.
+4. **Endpoint** exposes the key as a query parameter (e.g. `?annotator=wordnet`) so callers can swap providers without code changes.
+5. **Mock provider** in `services/<capability>/mock.py` — deterministic output, no external deps, used in pytest.
+
+Violating this pattern (e.g. inlining provider logic directly in a route handler) is a bug. When in doubt, copy `services/providers/registry.py` as the canonical reference.
+
+## DEVELOPMENT WORKFLOW
+
+### Testing — mandatory for every branch
+
+Every feature or behaviour added in a branch **must** ship with corresponding tests:
+
+- **Frontend store/utils** — vitest in `frontend/src/hooks/useStore.test.ts` (or sibling files). Cover: initial state of new fields, setter behaviour, any cascade side-effects (e.g. `setClusterResult` clearing downstream state).
+- **Backend endpoints/services** — pytest in `backend/tests/`. Cover: happy path, error handling, and any edge cases that depend on injected state.
+
+Run via Docker before committing:
+```bash
+docker exec latent-lens-frontend npx vitest run
+docker exec latent-lens-backend pytest tests/ -v
+```
+
+No test → no merge.
+
+### Status bar — mandatory enrichment
+
+Every feature that introduces a new loading stage, background operation, or persistent session state **must** update the status bar in `App.tsx:getStatusDisplay()` so the user can see what is happening in real time.
+
+- **Loading operations** (model load, UMAP fit, clustering, annotation) → represent as an active `stage` via `StatusTracker` (backend) or a local `loading` flag (frontend); never leave the bar unchanged while work is in progress.
+- **Persistent session state** (model loaded, vocab size, cluster count, trajectory length) → surface in `buildContextText()` inside `getStatusDisplay()` so the bar always reflects current app state.
+- If the backend adds a new stage to `StatusTracker`, the frontend `getStatusDisplay()` must handle it (with a human-readable message); a stage that falls through to a blank label is a bug.
+
 ## ANTI-PATTERNS (THIS PROJECT)
 
 - **Never commit node_modules** (currently included - fix: add to .gitignore)
