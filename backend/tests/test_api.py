@@ -196,5 +196,94 @@ def test_list_models_includes_used_storage():
     assert data[0]["used_storage"] == 117_000_000 * 4
 
 
+# ==================== Status Tracker Tests ====================
+
+def test_status_endpoint_initial_state():
+    """Test /api/status returns idle state when tracker is reset."""
+    from services.status_tracker import get_status_tracker
+    get_status_tracker().set_idle()
+
+    response = client.get("/api/status")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["stage"] == "idle"
+    assert "message" in data
+    assert "progress" in data
+    assert "detail" in data
+
+
+def test_status_after_mock_model_load():
+    """Test /api/status reflects model loading transitions (ready after load)."""
+    # Before loading — should be idle or ready (depends on previous tests)
+    response = client.post("/api/load-model?provider_name=mock")
+    assert response.status_code == 200
+
+    response = client.get("/api/status")
+    data = response.json()
+    assert data["stage"] == "ready"
+    assert data["message"] == "Ready"
+    assert data["error"] is None
+    assert data["progress"] == 1.0
+
+
+def test_status_error_on_invalid_provider_load():
+    """Test /api/status shows error stage after failed model load."""
+    # Use a valid provider with a nonexistent model path to trigger a real load failure
+    response = client.post("/api/load-model?provider_name=huggingface&model_path=nonexistent/model")
+    assert response.status_code == 500
+
+    response = client.get("/api/status")
+    data = response.json()
+    assert data["stage"] == "error"
+    assert data["error"] is not None
+
+
+def test_status_error_on_unsupported_vocabulary_load():
+    """Test /api/status shows error after vocabulary load failure."""
+    # sentence-transformers provider requires model_name
+    response = client.get("/api/vocabulary/positions?provider_name=sentence-transformers&model_name=all-MiniLM-L6-v2")
+    # May be 500 or 503 depending on error type
+    assert response.status_code in (500, 503)
+
+    response = client.get("/api/status")
+    data = response.json()
+    assert data["stage"] == "error"
+    assert data["error"] is not None
+
+
+@pytest.mark.skip(reason="SSE streaming endpoint requires async test infrastructure")
+def test_status_stream_endpoint():
+    """Test /api/status/stream returns SSE content type."""
+    response = client.get("/api/status/stream")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/event-stream; charset=utf-8"
+
+
+def test_status_response_shape():
+    """Test /api/status response includes all required fields (stage, message, progress, detail, error, model_name, vocab_size)."""
+    response = client.get("/api/status")
+    data = response.json()
+    for field in ["stage", "message", "progress", "detail", "error", "model_name", "vocab_size"]:
+        assert field in data, f"Missing field: {field}"
+
+
+def test_status_progress_null_for_indeterminate_loading():
+    """Test that loading_model stage can have progress=None (indeterminate)."""
+    from services.status_tracker import get_status_tracker, LoadingStage
+    
+    tracker = get_status_tracker()
+    tracker.set_loading_model("test-model")
+    tracker.set_model_progress(None, "Loading model files... (10s elapsed)")
+
+    response = client.get("/api/status")
+    data = response.json()
+    assert data["stage"] == "loading_model"
+    assert data["progress"] is None
+    assert data["detail"] == "Loading model files... (10s elapsed)"
+
+    # Clean up
+    tracker.set_ready()
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

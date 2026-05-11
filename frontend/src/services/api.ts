@@ -185,8 +185,18 @@ export const api = {
   },
 
   // SSE streaming for real-time status updates
-  streamStatus: (onStatus: (status: LoadingStatus) => void, onError?: (error: Event) => void): () => void => {
+  streamStatus: (
+    onStatus: (status: LoadingStatus) => void,
+    onError?: (error: Event) => void,
+    onOpen?: () => void,
+  ): { cleanup: () => void; eventSource: EventSource } => {
     const eventSource = new EventSource('/api/status/stream')
+
+    if (onOpen) {
+      eventSource.onopen = () => {
+        onOpen()
+      }
+    }
     
     eventSource.onmessage = (event) => {
       try {
@@ -209,9 +219,11 @@ export const api = {
       eventSource.onerror = onError
     }
     
-    // Return cleanup function
-    return () => {
-      eventSource.close()
+    return {
+      cleanup: () => {
+        eventSource.close()
+      },
+      eventSource,
     }
   },
 
