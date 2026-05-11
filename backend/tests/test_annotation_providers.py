@@ -216,5 +216,5 @@ def test_annotate_default_annotator_is_wordnet(injected_vocab):
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
     # We can't guarantee NLTK is available in all test envs; just ensure route resolves
     response = client.get("/api/vocabulary/annotate")
-    # Either 200 (NLTK available) or 500 (NLTK unavailable) — NOT 400 or 404
-    assert response.status_code in (200, 500)
+    # 200 (NLTK available), 503 (NLTK corpora missing), or 500 — NOT 400 or 404
+    assert response.status_code in (200, 503, 500)

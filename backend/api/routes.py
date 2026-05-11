@@ -673,10 +673,24 @@ async def cluster_vocabulary(
 
     token_texts: list[str] = cache.token_texts
     positions: np.ndarray = cache.positions_3d
+    n_tokens = len(token_texts)
+
+    if min_cluster_size < 2:
+        raise HTTPException(status_code=400, detail="min_cluster_size must be >= 2")
+    if min_samples < 1:
+        raise HTTPException(status_code=400, detail="min_samples must be >= 1")
+    if min_cluster_size > n_tokens:
+        raise HTTPException(
+            status_code=400,
+            detail=f"min_cluster_size ({min_cluster_size}) exceeds vocabulary size ({n_tokens})"
+        )
 
     loop = asyncio.get_event_loop()
     hdb = HDBSCAN(min_cluster_size=min_cluster_size, min_samples=min_samples, store_centers="centroid")
-    cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
+    try:
+        cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"HDBSCAN failed: {e}")
 
     labels_list: list[int] = cluster_labels.tolist()
     unique_clusters = sorted(c for c in set(labels_list) if c != -1)
@@ -701,7 +715,7 @@ async def cluster_vocabulary(
     clusters_out.sort(key=lambda c: c.size, reverse=True)
 
     # Store labels server-side for the subsequent validate call
-    embedding_space = getattr(cache, 'embedding_space', None)
+    embedding_space = "positions_3d"
     set_cluster_state(VocabularyClusterState(
         labels=cluster_labels,
         model_hash=cache.model_hash,
@@ -742,10 +756,15 @@ def _get_cluster_annotations(
     valid_indices, labels = provider.annotate(token_texts)
 
     label_by_idx: dict[int, str] = {valid_indices[i]: labels[i] for i in range(len(valid_indices))}
-    unique_clusters = sorted(c for c in set(cluster_labels.tolist()) if c != -1)
+    labels_list = cluster_labels.tolist()
+    unique_clusters = sorted(c for c in set(labels_list) if c != -1)
+    cluster_to_indices: dict[int, list[int]] = {cid: [] for cid in unique_clusters}
+    for i, lbl in enumerate(labels_list):
+        if lbl != -1:
+            cluster_to_indices[lbl].append(i)
     annotations: list[ClusterAnnotation] = []
     for cid in unique_clusters:
-        member_indices = [i for i, l in enumerate(cluster_labels.tolist()) if l == cid]
+        member_indices = cluster_to_indices[cid]
         supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
         dominant = None
         dominant_pct = 0.0
@@ -815,6 +834,8 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
                 cluster_state.labels, cache.token_texts, annotator
             ),
         )
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
     finally:
         tracker.set_ready()
 
@@ -827,12 +848,15 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
 
 
 @router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
-async def validate_vocabulary_clusters():
-    """Run NMI/ARI scoring on already-computed clusters (WordNet annotator).
+async def validate_vocabulary_clusters(annotator: str = "wordnet"):
+    """Run NMI/ARI scoring on already-computed clusters.
 
     Requires GET /vocabulary/cluster to have been called first.
-    Returns external metrics (NMI, ARI vs WordNet supersenses) plus internal
+    Returns external metrics (NMI, ARI vs supersenses) plus internal
     metrics (Silhouette, Calinski-Harabasz) and per-cluster supersense annotations.
+
+    Args:
+        annotator: Annotation backend to use (default: "wordnet"). Use "mock" for testing.
 
     Raises HTTP 400 if:
     - No clusters have been computed yet.
@@ -863,14 +887,16 @@ async def validate_vocabulary_clusters():
         sil = float(silhouette_score(pts, lbs, sample_size=sample, random_state=55))
         ch = float(calinski_harabasz_score(pts, lbs))
 
-    # WordNet annotations via registry (single call — reuse indices/labels for NMI/ARI)
+    # Annotations via registry (single call — reuse indices/labels for NMI/ARI)
     tracker = get_status_tracker()
     tracker.set_annotating_vocabulary(len(token_texts))
     try:
         annotations, valid_indices, wn_labels = await loop.run_in_executor(
             None,
-            lambda: _get_cluster_annotations(cluster_labels, token_texts, "wordnet"),
+            lambda: _get_cluster_annotations(cluster_labels, token_texts, annotator),
         )
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
     finally:
         tracker.set_ready()
 

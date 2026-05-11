@@ -35,6 +35,9 @@ COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --link-mode=copy --system -r requirements.txt
 
+# Pre-install NLTK corpora required by the WordNet annotation provider
+RUN python -m nltk.downloader -d /usr/share/nltk_data wordnet omw-1.4
+
 # Copy application code
 COPY . .
 

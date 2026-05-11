@@ -12,7 +12,10 @@ class WordNetAnnotationProvider(AnnotationProvider):
             try:
                 nltk.data.find(f"corpora/{pkg}")
             except LookupError:
-                nltk.download(pkg, quiet=True)
+                raise RuntimeError(
+                    f"NLTK corpus '{pkg}' is not installed. "
+                    "Pre-install it at build time: python -m nltk.downloader wordnet omw-1.4"
+                )
         from nltk.corpus import wordnet as wn
 
         valid_indices: list[int] = []

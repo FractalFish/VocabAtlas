@@ -181,7 +181,7 @@ def test_cluster_params_reflected_in_response(injected_vocab):
 
 def test_validate_requires_clusters_computed():
     """Returns 400 if no cluster state exists."""
-    response = client.get("/api/vocabulary/validate")
+    response = client.get("/api/vocabulary/validate?annotator=mock")
     assert response.status_code == 400
     assert "cluster" in response.json()["detail"].lower()
 
@@ -201,7 +201,7 @@ def test_validate_returns_400_on_stale_cluster_state(injected_vocab, monkeypatch
         embedding_space=None,
     ))
 
-    response = client.get("/api/vocabulary/validate")
+    response = client.get("/api/vocabulary/validate?annotator=mock")
     assert response.status_code == 400
     assert "stale" in response.json()["detail"].lower()
 
@@ -212,20 +212,20 @@ def test_validate_returns_400_on_stale_cluster_state(injected_vocab, monkeypatch
 
 def test_validate_after_cluster_returns_200(injected_vocab_words):
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
-    response = client.get("/api/vocabulary/validate")
+    response = client.get("/api/vocabulary/validate?annotator=mock")
     assert response.status_code == 200
 
 
 def test_validate_response_schema(injected_vocab_words):
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
-    data = client.get("/api/vocabulary/validate").json()
+    data = client.get("/api/vocabulary/validate?annotator=mock").json()
     assert "metrics" in data
     assert "cluster_annotations" in data
 
 
 def test_validate_metrics_schema(injected_vocab_words):
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
-    metrics = client.get("/api/vocabulary/validate").json()["metrics"]
+    metrics = client.get("/api/vocabulary/validate?annotator=mock").json()["metrics"]
     for field in ("n_clusters", "noise_fraction", "wn_labelled_tokens", "wn_evaluated_tokens"):
         assert field in metrics
     assert metrics["n_clusters"] >= 0
@@ -234,7 +234,7 @@ def test_validate_metrics_schema(injected_vocab_words):
 
 def test_validate_cluster_annotations_present(injected_vocab_words):
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
-    data = client.get("/api/vocabulary/validate").json()
+    data = client.get("/api/vocabulary/validate?annotator=mock").json()
     # One annotation per non-noise cluster
     n_clusters = data["metrics"]["n_clusters"]
     assert len(data["cluster_annotations"]) == n_clusters
@@ -242,7 +242,7 @@ def test_validate_cluster_annotations_present(injected_vocab_words):
 
 def test_validate_cluster_annotation_schema(injected_vocab_words):
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
-    data = client.get("/api/vocabulary/validate").json()
+    data = client.get("/api/vocabulary/validate?annotator=mock").json()
     for ann in data["cluster_annotations"]:
         assert "cluster_id" in ann
         assert "dominant_supersense" in ann
@@ -254,7 +254,7 @@ def test_validate_cluster_annotation_schema(injected_vocab_words):
 def test_validate_silhouette_present_when_enough_clusters(injected_vocab_words):
     """Silhouette and CH scores should be computed when ≥2 clusters exist."""
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
-    metrics = client.get("/api/vocabulary/validate").json()["metrics"]
+    metrics = client.get("/api/vocabulary/validate?annotator=mock").json()["metrics"]
     n = metrics["n_clusters"]
     if n >= 2:
         assert metrics["silhouette"] is not None
@@ -264,6 +264,6 @@ def test_validate_silhouette_present_when_enough_clusters(injected_vocab_words):
 def test_validate_uses_stored_cluster_state_without_recluster(injected_vocab_words):
     """Second validate call uses same stored state — n_clusters unchanged."""
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
-    r1 = client.get("/api/vocabulary/validate").json()
-    r2 = client.get("/api/vocabulary/validate").json()
+    r1 = client.get("/api/vocabulary/validate?annotator=mock").json()
+    r2 = client.get("/api/vocabulary/validate?annotator=mock").json()
     assert r1["metrics"]["n_clusters"] == r2["metrics"]["n_clusters"]
