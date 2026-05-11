@@ -646,13 +646,19 @@ async def cluster_vocabulary(
     hdb = HDBSCAN(min_cluster_size=min_cluster_size, min_samples=min_samples, store_centers="centroid")
     cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
 
-    unique_clusters = sorted(c for c in set(cluster_labels.tolist()) if c != -1)
+    labels_list: list[int] = cluster_labels.tolist()
+    unique_clusters = sorted(c for c in set(labels_list) if c != -1)
     n_clusters = len(unique_clusters)
     noise_fraction = float((cluster_labels == -1).mean())
 
+    cluster_to_indices: dict[int, list[int]] = {cid: [] for cid in unique_clusters}
+    for i, lbl in enumerate(labels_list):
+        if lbl != -1:
+            cluster_to_indices[lbl].append(i)
+
     clusters_out: list[VocabularyClusterInfo] = []
     for cid in unique_clusters:
-        member_indices = [i for i, l in enumerate(cluster_labels.tolist()) if l == cid]
+        member_indices = cluster_to_indices[cid]
         top_tokens = [
             token_texts[i].lstrip("Ġ▁").lstrip("##") or token_texts[i]
             for i in member_indices[:100]

@@ -81,6 +81,9 @@ export const ClusterSidebar: React.FC = () => {
     const m = new Map<string, { id: number; position: [number, number, number] }>()
     vocabularyPositions?.tokens.forEach(tok => {
       if (!m.has(tok.text)) m.set(tok.text, { id: tok.id, position: tok.position })
+      // Also index by stripped form so topTokens (BPE-stripped by backend) resolve correctly
+      const stripped = tok.text.replace(/^[Ġ▁]/, '').replace(/^##/, '') || tok.text
+      if (stripped !== tok.text && !m.has(stripped)) m.set(stripped, { id: tok.id, position: tok.position })
     })
     return m
   }, [vocabularyPositions])

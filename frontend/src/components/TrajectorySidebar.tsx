@@ -29,6 +29,7 @@ const TrajectorySidebar: React.FC = () => {
   const { width: rightWidth, sidebarRef: rightSidebarRef, handleMouseDown: rightResizeDown } = useResizable('ll-right-sidebar', 0.18, 'right')
 
   const clusterResult          = useStore(s => s.clusterResult)
+  const annotationResult       = useStore(s => s.annotationResult)
   const validationResult       = useStore(s => s.validationResult)
   const vocabularyPositions    = useStore(s => s.vocabularyPositions)
   const selectedClusterIds      = useStore(s => s.selectedClusterIds)
@@ -39,13 +40,14 @@ const TrajectorySidebar: React.FC = () => {
     const m = new Map<number, { clusterId: number; supersense: string | null }>()
     if (!clusterResult || !vocabularyPositions) return m
     const annMap = new Map<number, string | null>()
-    validationResult?.clusterAnnotations.forEach(a => annMap.set(a.clusterId, a.dominantSupersense))
+    const annotationSource = annotationResult?.clusterAnnotations ?? validationResult?.clusterAnnotations
+    annotationSource?.forEach(a => annMap.set(a.clusterId, a.dominantSupersense))
     vocabularyPositions.tokens.forEach((tok, i) => {
       const cid = clusterResult.tokenClusterIds[i]
       if (cid !== -1) m.set(tok.id, { clusterId: cid, supersense: annMap.get(cid) ?? null })
     })
     return m
-  }, [clusterResult, validationResult, vocabularyPositions])
+  }, [clusterResult, annotationResult, validationResult, vocabularyPositions])
 
   const [searchTerm, setSearchTerm] = useState('')
   const [isOpen, setIsOpen] = useState(true)

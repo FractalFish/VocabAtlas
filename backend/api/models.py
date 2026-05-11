@@ -276,7 +276,7 @@ class VocabularyClusterInfo(BaseModel):
     """Single HDBSCAN cluster — geometry only, no WordNet labels."""
     id: int = Field(..., description="Cluster ID (matches HDBSCAN label)")
     size: int = Field(..., description="Number of tokens in this cluster")
-    top_tokens: list[str] = Field(..., description="Up to 15 representative token strings (BPE prefixes stripped)")
+    top_tokens: list[str] = Field(..., description="Up to 100 token strings from the cluster, BPE prefixes stripped")
 
 
 class VocabularyClusterResponse(BaseModel):
