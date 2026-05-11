@@ -77,6 +77,19 @@
   height: 100%;
   background: linear-gradient(90deg, #646cff, #ff646c);
   transition: width 0.3s ease;
+  min-width: 0;
+}
+
+.status-progress-bar.indeterminate {
+  width: 40%;
+  animation: indeterminate-slide 1.6s ease-in-out infinite;
+  border-radius: 2px;
+}
+
+@keyframes indeterminate-slide {
+  0%   { margin-left: 0; }
+  50%  { margin-left: 60%; }
+  100% { margin-left: 0; }
 }
 
 .app-main {

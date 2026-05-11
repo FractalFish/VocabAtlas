@@ -72,6 +72,7 @@ interface AppState {
   generationParams: GenerationParams
   umapParams: UmapParams
   loadingStatus: LoadingStatus
+  statusStreamConnected: boolean
 
   setEmbeddings: (embeddings: Embedding[] | ((prev: Embedding[]) => Embedding[])) => void
   addEmbedding: (embedding: Embedding) => void
@@ -141,6 +142,7 @@ interface AppState {
 
   // Loading status actions
   setLoadingStatus: (status: LoadingStatus) => void
+  setStatusStreamConnected: (connected: boolean) => void
 
   // Camera focus — set a world-space position for the camera to animate to
   cameraFocusTarget: [number, number, number] | null
@@ -243,6 +245,7 @@ export const useStore = create<AppState>((set) => ({
     modelName: null,
     vocabSize: null,
   },
+  statusStreamConnected: true,
   cameraFocusTarget: null,
   cameraFocusBounds: null,
   refocusRequestId: 0,
@@ -414,6 +417,7 @@ export const useStore = create<AppState>((set) => ({
 
   // Loading status actions
   setLoadingStatus: (loadingStatus) => set({ loadingStatus }),
+  setStatusStreamConnected: (statusStreamConnected) => set({ statusStreamConnected }),
 
   // Camera focus actions
   setCameraFocusTarget: (cameraFocusTarget) => set({ cameraFocusTarget }),

@@ -33,6 +33,8 @@ function App() {
     setVocabularyError,
     loadingStatus,
     setLoadingStatus,
+    statusStreamConnected,
+    setStatusStreamConnected,
     selectedEmbedding,
     clusterResult,
     generationParams,
@@ -41,6 +43,10 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const statusPollRef = useRef<number | null>(null)
+  const streamRetryTimeoutRef = useRef<number | null>(null)
+  const statusWatchdogRef = useRef<number | null>(null)
+  const lastStatusAtRef = useRef<number>(Date.now())
 
   // Handle Load Vocabulary button click
   const handleLoadVocabulary = async () => {
@@ -74,36 +80,116 @@ function App() {
       )
     } catch (error) {
       console.error('Failed to load vocabulary positions:', error)
-      setVocabularyError(error instanceof Error ? error.message : 'Failed to load vocabulary')
-      toast.error('Failed to load vocabulary', { id: 'vocabulary' })
+      const detail = error instanceof Error ? error.message : ''
+      const message = detail ? `Failed to load vocabulary: ${detail}` : 'Failed to load vocabulary'
+      setVocabularyError(detail || 'Failed to load vocabulary')
+      toast.error(message, { id: 'vocabulary' })
     } finally {
       setVocabularyLoading(false)
     }
   }
 
-  // SSE for real-time status updates (replaces polling)
+  // SSE for real-time status updates with polling fallback
   useEffect(() => {
     let cleanup: (() => void) | undefined
-    
+    let eventSourceRef: EventSource | null = null
+    let unmounted = false
+
+    const clearStatusPoll = () => {
+      if (statusPollRef.current !== null) {
+        window.clearInterval(statusPollRef.current)
+        statusPollRef.current = null
+      }
+    }
+
+    const clearStreamRetry = () => {
+      if (streamRetryTimeoutRef.current !== null) {
+        window.clearTimeout(streamRetryTimeoutRef.current)
+        streamRetryTimeoutRef.current = null
+      }
+    }
+
+    const clearStatusWatchdog = () => {
+      if (statusWatchdogRef.current !== null) {
+        window.clearInterval(statusWatchdogRef.current)
+        statusWatchdogRef.current = null
+      }
+    }
+
+    const updateStatus = (status: typeof loadingStatus) => {
+      lastStatusAtRef.current = Date.now()
+      setLoadingStatus(status)
+      setStatusStreamConnected(true)
+    }
+
+    const startStatusPoll = () => {
+      if (statusPollRef.current !== null) return
+      statusPollRef.current = window.setInterval(async () => {
+        try {
+          const data = await api.getStatus()
+          if (!unmounted) {
+            updateStatus(data)
+            api.health()
+              .then(setHealth)
+              .catch(() => setHealth(null))
+          }
+        } catch (error) {
+          if (!unmounted) {
+            setStatusStreamConnected(false)
+          }
+        }
+      }, 10000)
+    }
+
     const startStatusStream = () => {
+      clearStreamRetry()
       if (cleanup) cleanup()
-      cleanup = api.streamStatus(
+      const stream = api.streamStatus(
         (status) => {
-          setLoadingStatus(status)
+          updateStatus(status)
         },
         (error) => {
           console.error('Status stream error:', error)
-          setTimeout(startStatusStream, 3000)
+          setStatusStreamConnected(false)
+          startStatusPoll()
+          streamRetryTimeoutRef.current = window.setTimeout(() => {
+            if (!unmounted) {
+              startStatusStream()
+            }
+          }, 3000)
+        },
+        () => {
+          setStatusStreamConnected(true)
+          clearStatusPoll()
+          api.getStatus()
+            .then(updateStatus)
+            .catch(() => setStatusStreamConnected(false))
+          api.health()
+            .then(setHealth)
+            .catch(() => setHealth(null))
         }
       )
+      cleanup = stream.cleanup
+      eventSourceRef = stream.eventSource
     }
-    
+
     startStatusStream()
+    statusWatchdogRef.current = window.setInterval(() => {
+      if (unmounted) return
+      const elapsed = Date.now() - lastStatusAtRef.current
+      if (elapsed > 30000 && eventSourceRef?.readyState !== EventSource.OPEN) {
+        setStatusStreamConnected(false)
+      }
+    }, 5000)
     
     return () => {
+      unmounted = true
       if (cleanup) cleanup()
+      clearStatusPoll()
+      clearStreamRetry()
+      clearStatusWatchdog()
     }
-  }, [setLoadingStatus])
+  }, [setLoadingStatus, setStatusStreamConnected])
   useEffect(() => {
     let mounted = true
     const checkHealth = async () => {
@@ -202,11 +288,15 @@ function App() {
 
   // Compute status display
   const getStatusDisplay = () => {
+    if (!statusStreamConnected) {
+      return { text: 'Backend disconnected - reconnecting...', isActive: false, showProgress: false, progress: null }
+    }
+
     if (!health) {
       return { text: 'Connecting to backend...', isActive: false, showProgress: false, progress: null }
     }
 
-    const { stage, message, detail, progress } = loadingStatus
+    const { stage, message, progress } = loadingStatus
 
     const buildContextText = () => {
       const parts: string[] = []
@@ -226,7 +316,7 @@ function App() {
 
     if (stage === 'idle') {
       if (vocabularyLoading) {
-        return { text: 'Initializing model...', isActive: false, showProgress: true, progress: null }
+        return { text: 'Loading vocabulary...', isActive: false, showProgress: true, progress: null }
       }
       if (!health.model_loaded) {
         return { text: 'Backend Ready (No Model)', isActive: true, showProgress: false, progress: null }
@@ -238,16 +328,19 @@ function App() {
       return { text: `Error: ${loadingStatus.error}`, isActive: false, showProgress: false, progress: null }
     }
 
-    if (stage === 'annotating_vocabulary') {
-      return { text: detail ?? message, isActive: false, showProgress: true, progress: null }
+    // Active loading states — show clean label + animated indeterminate bar
+    const STAGE_LABELS: Record<string, string> = {
+      loading_model: 'Loading model...',
+      extracting_embeddings: 'Extracting token embeddings...',
+      fitting_umap: 'Computing 3D positions...',
+      annotating_vocabulary: 'Annotating vocabulary...',
     }
+    const label = STAGE_LABELS[stage] || message
+    const displayText = progress !== null
+      ? `${label} (${Math.round(progress * 100)}%)`
+      : label
 
-    // Active loading states
-    let text = message
-    if (detail) text = detail
-    if (progress !== null) text += ` (${Math.round(progress * 100)}%)`
-
-    return { text, isActive: false, showProgress: true, progress }
+    return { text: displayText, isActive: false, showProgress: true, progress }
   }
   
   const statusDisplay = getStatusDisplay()
@@ -261,13 +354,24 @@ function App() {
       <header className="app-header">
         <h1>Latent Lens</h1>
         <div className="status">
-          <span className={`status-dot ${statusDisplay.isActive ? 'active' : loadingStatus.stage === 'error' ? 'error' : 'loading'}`} />
+          <span
+            className={`status-dot ${!statusStreamConnected
+              ? 'error'
+              : statusDisplay.isActive
+                ? 'active'
+                : loadingStatus.stage === 'error'
+                  ? 'error'
+                  : 'loading'
+            }`}
+          />
           <span className="status-text">{statusDisplay.text}</span>
-          {statusDisplay.showProgress && statusDisplay.progress !== null && (
+          {statusDisplay.showProgress && (
             <div className="status-progress">
               <div
-                className="status-progress-bar"
-                style={{ width: `${Math.round((statusDisplay.progress ?? 0) * 100)}%` }}
+                className={`status-progress-bar${statusDisplay.progress === null ? ' indeterminate' : ''}`}
+                style={statusDisplay.progress !== null
+                  ? { width: `${Math.round(statusDisplay.progress * 100)}%` }
+                  : undefined}
               />
             </div>
           )}

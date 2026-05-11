@@ -82,8 +82,8 @@ class StatusTracker:
                 started_at=datetime.now(),
             )
     
-    def set_model_progress(self, progress: float, detail: str = "") -> None:
-        """Update model loading progress."""
+    def set_model_progress(self, progress: Optional[float] = None, detail: str = "") -> None:
+        """Update model loading progress or an indeterminate detail message."""
         with self._state_lock:
             self._state.progress = progress
             if detail:

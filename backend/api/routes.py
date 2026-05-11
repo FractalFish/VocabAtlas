@@ -30,7 +30,7 @@ import logging
 import json
 import asyncio
 import threading
-from typing import Optional, AsyncGenerator
+from typing import Optional, AsyncGenerator, Callable
 
 
 router = APIRouter()
@@ -91,6 +91,33 @@ def _ensure_provider_loaded(provider_name: str, provider: ModelProvider) -> None
 
     if provider_name == DEFAULT_PROVIDER and DEFAULT_MODEL_PATH:
         provider.load_model(DEFAULT_MODEL_PATH)
+
+
+async def _load_model_with_feedback(display_name: str, load_callable: Callable[[], None]) -> None:
+    """Load a model without blocking the event loop and emit progress updates."""
+    status = get_status_tracker()
+    status.set_loading_model(display_name)
+    status.set_model_progress(None, "Starting model load...")
+
+    logger.info("Loading model %s", display_name)
+
+    loop = asyncio.get_running_loop()
+    load_future = loop.run_in_executor(None, load_callable)
+    start_time = loop.time()
+    last_logged_bucket = -1
+
+    while not load_future.done():
+        await asyncio.sleep(5)
+        elapsed = int(loop.time() - start_time)
+        status.set_model_progress(None, f"Loading model files... ({elapsed}s elapsed)")
+
+        logged_bucket = elapsed // 30
+        if logged_bucket != last_logged_bucket:
+            logger.info("Model %s still loading (%ss elapsed)", display_name, elapsed)
+            last_logged_bucket = logged_bucket
+
+    await load_future
+    logger.info("Model %s loaded", display_name)
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -414,21 +441,25 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
         provider = get_provider(provider_name)
 
         if provider_name != "mock":
-            provider.load_model(model_path)
+            await _load_model_with_feedback(model_path, lambda: provider.load_model(model_path))
         else:
-            provider.load_model()
+            await _load_model_with_feedback("mock", provider.load_model)
         with _registry_lock:
             _model_registry[provider_name] = provider
+        get_status_tracker().set_ready()
         
         return {"status": "loaded", "provider": provider_name, "model": provider.model_name}
     except ValueError as e:
         logger.exception("Failed to load model due to invalid input")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
     except RuntimeError as e:
         logger.exception("Failed to load model because the provider is unavailable")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
     except Exception as e:
         logger.exception("Failed to load model")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=500, detail=f"Failed to load model: {str(e)}")
 
 
@@ -523,8 +554,7 @@ async def get_vocabulary_positions(
                 detail="model_name is required. Use /api/models to browse available models."
             )
         
-        status.set_loading_model(model_name)
-        provider.load_model(model_name)
+        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name))
         
         # Use model_name for cache key
         cache_model_name = model_name
@@ -555,7 +585,7 @@ async def get_vocabulary_positions(
             # Get all vocabulary embeddings from provider
             # Use numpy-efficient path if available (saves ~3GB for 150K+ token models)
             status.set_extracting_embeddings(vocab_size)
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             
             if hasattr(provider, 'get_vocab_embeddings_numpy'):
                 vocab_embeddings = await loop.run_in_executor(
@@ -602,9 +632,11 @@ async def get_vocabulary_positions(
         
     except RuntimeError as e:
         logger.exception("Failed to get vocabulary positions")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=503, detail=f"Model not available: {str(e)}")
     except Exception as e:
         logger.exception("Failed to get vocabulary positions")
+        get_status_tracker().set_error(str(e))
         raise HTTPException(status_code=500, detail=f"Failed to get vocabulary positions: {str(e)}")
 
 
