@@ -43,6 +43,7 @@ class ModelInfo:
     description: str
     downloads: Optional[int] = None
     likes: Optional[int] = None
+    used_storage: Optional[int] = None
 
 
 @dataclass
@@ -61,6 +62,7 @@ class ModelMeta:
     architecture: Optional[str] = None
     hidden_size: Optional[int] = None
     num_parameters: Optional[int] = None
+    used_storage: Optional[int] = None
     max_position_embeddings: Optional[int] = None
     gated: bool = False
     compatible: bool = True

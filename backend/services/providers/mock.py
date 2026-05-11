@@ -16,6 +16,7 @@ class MockProvider(ModelProvider):
     """
 
     PROVIDER_LABEL = "Mock (Testing)"
+    MOCK_STORAGE_BYTES = 117_000_000 * 4
 
     @classmethod
     def model_meta(cls, model_id: str) -> ModelMeta:
@@ -26,6 +27,7 @@ class MockProvider(ModelProvider):
             architecture="MockCausalLM",
             hidden_size=768,
             num_parameters=117_000_000,
+            used_storage=cls.MOCK_STORAGE_BYTES,
             max_position_embeddings=1024,
             gated=False,
             compatible=True,
@@ -36,7 +38,12 @@ class MockProvider(ModelProvider):
     def list_models(cls, offset: int = 0, limit: int = 20, search: str = None) -> List[ModelInfo]:
         """Mock provider has one option - generate random embeddings."""
         return [
-            ModelInfo(value="mock", label="Mock", description="Random embeddings for testing"),
+            ModelInfo(
+                value="mock",
+                label="Mock",
+                description="Random embeddings for testing",
+                used_storage=cls.MOCK_STORAGE_BYTES,
+            ),
         ]
 
     def __init__(
