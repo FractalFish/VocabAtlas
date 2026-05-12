@@ -172,7 +172,7 @@ export const api = {
   },
 
   getCachedModels: async (): Promise<{ repos: Array<{ repo_id: string; repo_type: string; size_bytes: number; last_accessed: string | null; revision_count: number }>; total_size_bytes: number }> => {
-    const { data } = await client.get('/models/cache')
+    const { data } = await client.get<{ repos: Array<{ repo_id: string; repo_type: string; size_bytes: number; last_accessed: string | null; revision_count: number }>; total_size_bytes: number }>('/models/cache')
     return data
   },
 

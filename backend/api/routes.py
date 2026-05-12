@@ -224,7 +224,12 @@ async def list_cached_models():
         if last_accessed and not isinstance(last_accessed, str):
             from datetime import datetime
             try:
-                last_accessed = datetime.fromtimestamp(float(last_accessed)).isoformat()
+                if isinstance(last_accessed, datetime):
+                    last_accessed = last_accessed.isoformat()
+                elif isinstance(last_accessed, (int, float)):
+                    last_accessed = datetime.fromtimestamp(float(last_accessed)).isoformat()
+                else:
+                    last_accessed = str(last_accessed)
             except (TypeError, ValueError, OSError):
                 last_accessed = str(last_accessed)
         repos.append({
