@@ -27,6 +27,7 @@ interface ModelOption {
   downloads: number | null
   likes: number | null
   used_storage: number | null
+  num_parameters: number | null
 }
 
 interface ProviderOption {
@@ -34,7 +35,7 @@ interface ProviderOption {
   label: string
 }
 
-type SortKey = 'name' | 'downloads' | 'storage' | 'vocab_size'
+type SortKey = 'name' | 'downloads' | 'params' | 'vocab_size'
 type SortDir = 'asc' | 'desc'
 interface SortEntry { key: SortKey; dir: SortDir }
 
@@ -42,19 +43,11 @@ interface SortEntry { key: SortKey; dir: SortDir }
 const FETCH_LIMIT = 100
 const PAGE_SIZE = 15
 
-function formatStorageSize(bytes: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let value = bytes
-  let unitIndex = 0
-
-  while (value >= 1000 && unitIndex < units.length - 1) {
-    value /= 1000
-    unitIndex += 1
-  }
-
-  const precision = value >= 100 ? 0 : 1
-  const formatted = value.toFixed(precision).replace(/\.0$/, '')
-  return `${formatted} ${units[unitIndex]}`
+function formatParamCount(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`
+  if (n >= 1e6) return `${(n / 1e6).toFixed(0)}M`
+  if (n >= 1e3) return `${(n / 1e3).toFixed(0)}K`
+  return n.toLocaleString()
 }
 
 /**
@@ -180,9 +173,11 @@ export default function ControlPanel({
   const [modelMetas, setModelMetas] = useState<Map<string, ModelMeta | null>>(new Map())
   const [sortStack, setSortStack] = useState<SortEntry[]>([])
   const [hideIncompatible, setHideIncompatible] = useState(false)
+  const [hideUncached, setHideUncached] = useState(false)
   const [page, setPage] = useState(0)
   const [search, setSearch] = useState('')
   const [searchInput, setSearchInput] = useState('')
+  const [cachedRepos, setCachedRepos] = useState<Array<{ repo_id: string; size_bytes: number; last_accessed: string | null }>>([])
   const fetchedKeysRef = useRef<Set<string>>(new Set())
 
   // Reset everything when provider changes
@@ -198,12 +193,24 @@ export default function ControlPanel({
     api.listProvidersWithInfo().then(setProviders).catch(console.error)
   }, [])
 
+  // Fetch cached models
+  useEffect(() => {
+    api.getCachedModels().then(data => {
+      setCachedRepos(data.repos)
+    }).catch(console.error)
+  }, [provider]) // re-fetch when provider changes
+
+  const cachedRepoIds = useMemo(
+    () => new Set(cachedRepos.map(r => r.repo_id)),
+    [cachedRepos]
+  )
+
   // Fetch the full batch of models (client handles pagination)
   const fetchModels = (newSearch: string = search) => {
     if (!provider) return
     setIsLoadingModels(true)
     api.listModels(provider, 0, FETCH_LIMIT, newSearch || undefined).then((modelList) => {
-      setAllModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description, downloads: m.downloads, likes: m.likes, used_storage: m.used_storage })))
+      setAllModels(modelList.map(m => ({ value: m.value, label: m.label, description: m.description, downloads: m.downloads, likes: m.likes, used_storage: m.used_storage, num_parameters: m.num_parameters })))
       setPage(0)
       setSearch(newSearch)
     }).catch(console.error).finally(() => setIsLoadingModels(false))
@@ -249,9 +256,15 @@ export default function ControlPanel({
 
   // Apply filter + sort to the full set, then paginate
   const sortedFiltered = useMemo(() => {
-    let list = hideIncompatible
-      ? allModels.filter(m => modelMetas.get(m.value)?.compatible !== false)
-      : allModels
+    let list = allModels
+
+    if (hideIncompatible) {
+      list = list.filter(m => modelMetas.get(m.value)?.compatible !== false)
+    }
+
+    if (hideUncached) {
+      list = list.filter(m => cachedRepoIds.has(m.value))
+    }
 
     if (sortStack.length === 0) return list
 
@@ -262,8 +275,8 @@ export default function ControlPanel({
           cmp = a.label.localeCompare(b.label)
         } else if (key === 'downloads') {
           cmp = (a.downloads ?? -1) - (b.downloads ?? -1)
-        } else if (key === 'storage') {
-          cmp = (a.used_storage ?? modelMetas.get(a.value)?.used_storage ?? -1) - (b.used_storage ?? modelMetas.get(b.value)?.used_storage ?? -1)
+        } else if (key === 'params') {
+          cmp = (a.num_parameters ?? modelMetas.get(a.value)?.num_parameters ?? -1) - (b.num_parameters ?? modelMetas.get(b.value)?.num_parameters ?? -1)
         } else if (key === 'vocab_size') {
           const va = modelMetas.get(a.value)?.vocab_size ?? -1
           const vb = modelMetas.get(b.value)?.vocab_size ?? -1
@@ -273,7 +286,7 @@ export default function ControlPanel({
       }
       return 0
     })
-  }, [allModels, modelMetas, sortStack, hideIncompatible])
+  }, [allModels, modelMetas, sortStack, hideIncompatible, hideUncached, cachedRepoIds])
 
   const totalPages = Math.ceil(sortedFiltered.length / PAGE_SIZE)
   const displayModels = useMemo(
@@ -281,7 +294,7 @@ export default function ControlPanel({
     [sortedFiltered, page]
   )
 
-  const shouldHydrateAllMetadata = hideIncompatible || sortStack.some(({ key }) => key === 'storage' || key === 'vocab_size')
+  const shouldHydrateAllMetadata = hideIncompatible || sortStack.some(({ key }) => key === 'params' || key === 'vocab_size')
   const metadataModels = useMemo(
     () => (shouldHydrateAllMetadata ? allModels : displayModels),
     [shouldHydrateAllMetadata, allModels, displayModels]
@@ -309,8 +322,8 @@ export default function ControlPanel({
 
   const selectedModelLabel = allModels.find(m => m.value === modelName)?.label ?? modelName
   const selectedModelOption = allModels.find(m => m.value === modelName)
-  const selectedStorageBytes = selectedMeta?.used_storage ?? selectedModelOption?.used_storage ?? null
-  const selectedStorageLabel = selectedStorageBytes != null ? formatStorageSize(selectedStorageBytes) : null
+  const selectedParams = selectedMeta?.num_parameters ?? selectedModelOption?.num_parameters ?? null
+  const selectedParamsLabel = selectedParams != null ? formatParamCount(selectedParams) : null
   const selectedVocabLabel = selectedMeta?.vocab_size != null ? selectedMeta.vocab_size.toLocaleString() : null
 
   const handleProviderChange = (newProvider: string) => {
@@ -339,10 +352,10 @@ export default function ControlPanel({
         <div className="selected-display selected-display--spaced">
           <span className="selected-label">Selected:</span>
           <span className="selected-model">{selectedModelLabel || 'None'}</span>
-          {(selectedStorageLabel != null || selectedVocabLabel != null) && (
+          {(selectedParamsLabel != null || selectedVocabLabel != null) && (
             <span className="selected-metrics">
-              {selectedStorageLabel != null && (
-                <span className="meta-badge">{selectedStorageLabel}</span>
+              {selectedParamsLabel != null && (
+                <span className="meta-badge">{selectedParamsLabel} params</span>
               )}
               {selectedVocabLabel != null && (
                 <span className="meta-badge">{selectedVocabLabel} tokens</span>
@@ -414,6 +427,15 @@ export default function ControlPanel({
           Hide incompatible
         </label>
 
+        <label className="filter-toggle">
+          <input
+            type="checkbox"
+            checked={hideUncached}
+            onChange={(e) => { setHideUncached(e.target.checked); setPage(0) }}
+          />
+          Cached only
+        </label>
+
         {/* Model list */}
         <div className="model-list-container">
           <table className="model-list">
@@ -430,8 +452,8 @@ export default function ControlPanel({
                   </button>
                 </th>
                 <th>
-                  <button type="button" className="sort-btn" onClick={() => toggleSort('storage')}>
-                    Storage <span className="sort-indicator">{getSortIndicator('storage')}</span>
+                  <button type="button" className="sort-btn" onClick={() => toggleSort('params')}>
+                    Params <span className="sort-indicator">{getSortIndicator('params')}</span>
                   </button>
                 </th>
                 <th>
@@ -451,7 +473,7 @@ export default function ControlPanel({
               ) : (
                 displayModels.map(m => {
                   const meta = modelMetas.get(m.value)
-                  const storageBytes = m.used_storage ?? meta?.used_storage ?? null
+                  const params = m.num_parameters ?? meta?.num_parameters ?? null
                   return (
                     <tr
                       key={m.value}
@@ -465,13 +487,20 @@ export default function ControlPanel({
                             {meta.compatible ? '✓' : '⚠'}
                           </span>
                         )}
+                        {m.value && cachedRepoIds.has(m.value) && (
+                          <span className="cached-indicator" title="Cached on disk">●</span>
+                        )}
                       </td>
                       <td className="model-desc">
-                        {m.downloads != null ? m.downloads.toLocaleString() : '—'}
+                        {m.downloads != null
+                          ? m.downloads >= 1_000_000
+                            ? `${(m.downloads / 1_000_000).toFixed(1)}M`
+                            : `${(m.downloads / 1_000).toFixed(0)}K`
+                          : '—'}
                       </td>
                       <td className="model-storage">
-                        {storageBytes != null
-                          ? formatStorageSize(storageBytes)
+                        {params != null
+                          ? formatParamCount(params)
                           : meta === undefined
                             ? '…'
                             : '—'}

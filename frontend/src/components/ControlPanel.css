@@ -360,6 +360,13 @@
 .compat-ok { color: #4ade80; }
 .compat-warn { color: #f59e0b; }
 
+.cached-indicator {
+  color: #4ade80;
+  font-size: 0.55rem;
+  margin-left: 0.25rem;
+  vertical-align: middle;
+}
+
 .model-list .loading {
   text-align: center;
   color: #666;
