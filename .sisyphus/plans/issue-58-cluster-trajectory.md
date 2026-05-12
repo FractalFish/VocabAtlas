@@ -622,7 +622,7 @@ Parallel Speedup: ~60% faster than sequential
 - [ ] F3. **Real Manual QA** — `unspecified-high`
 - [ ] F4. **Scope Fidelity Check** — `deep`
 
-- [ ] 9. **Integration Test — End-to-End SSE `cluster_id` Verification**
+- [x] 9. **Integration Test — End-to-End SSE `cluster_id` Verification**
 
   **What to do**:
   - Run the full stack (backend + frontend) via Docker or local
@@ -708,7 +708,7 @@ Parallel Speedup: ~60% faster than sequential
   - Message: `test(#58): add integration tests for cluster_id in SSE stream`
   - Files: (evidence only, or add to backend tests)
 
-- [ ] 10. **Regression Test — Full Test Suite Run**
+- [x] 10. **Regression Test — Full Test Suite Run**
 
   **What to do**:
   - Run all backend tests: `pytest tests/ -v`
@@ -764,7 +764,7 @@ Parallel Speedup: ~60% faster than sequential
 
   **Commit**: NO (verification only)
 
-- [ ] 11. **Code Review — DRY, Sanity Checks, Scientific Correctness**
+- [x] 11. **Code Review — DRY, Sanity Checks, Scientific Correctness**
 
   **What to do**:
   - Review all changes for DRY violations:
