@@ -161,13 +161,18 @@ export const api = {
     }
   },
 
-  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null; used_storage: number | null }>> => {
+  listModels: async (provider: string, offset?: number, limit?: number, search?: string): Promise<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null; used_storage: number | null; num_parameters: number | null }>> => {
     const params: Record<string, string> = { provider }
     if (offset !== undefined) params.offset = String(offset)
     if (limit !== undefined) params.limit = String(limit)
     if (search) params.search = search
     
-    const { data } = await client.get<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null; used_storage: number | null }>>('/models', { params })
+    const { data } = await client.get<Array<{ value: string; label: string; description: string; downloads: number | null; likes: number | null; used_storage: number | null; num_parameters: number | null }>>('/models', { params })
+    return data
+  },
+
+  getCachedModels: async (): Promise<{ repos: Array<{ repo_id: string; repo_type: string; size_bytes: number; last_accessed: string | null; revision_count: number }>; total_size_bytes: number }> => {
+    const { data } = await client.get('/models/cache')
     return data
   },
 
