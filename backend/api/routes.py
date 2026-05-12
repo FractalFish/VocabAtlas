@@ -42,7 +42,7 @@ _registry_lock = threading.Lock()
 
 # Default model path from environment
 DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
-DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "sentence-transformers")
+DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "huggingface")
 
 
 def create_provider(provider_name: str, model_path: str) -> ModelProvider:
@@ -189,22 +189,73 @@ async def list_models(provider: str, offset: int = 0, limit: int = 20, search: s
     models = ModelRegistry.list_models(provider, offset=offset, limit=limit, search=search)
     return [
         {"value": m.value, "label": m.label, "description": m.description,
-         "downloads": m.downloads, "likes": m.likes, "used_storage": m.used_storage}
+         "downloads": m.downloads, "likes": m.likes, "used_storage": m.used_storage,
+         "num_parameters": m.num_parameters}
         for m in models
     ]
 
 
+@router.get("/models/cache")
+async def list_cached_models():
+    """List HuggingFace models currently cached on disk.
+
+    Uses huggingface_hub.scan_cache_dir() to enumerate cached repositories
+    with their sizes, revisions, and last-access timestamps.
+    Runs in a threadpool to avoid blocking the event loop on filesystem I/O.
+    """
+    try:
+        from huggingface_hub import scan_cache_dir
+    except ImportError:
+        return {"repos": [], "total_size_bytes": 0}
+
+    try:
+        loop = asyncio.get_running_loop()
+        cache_info = await loop.run_in_executor(None, scan_cache_dir)
+    except Exception as e:
+        logger.error("Failed to scan model cache directory: %s", e)
+        return {"repos": [], "total_size_bytes": 0}
+
+    repos = []
+    for repo in cache_info.repos:
+        # Skip repos that only have config files (no weights downloaded)
+        if repo.size_on_disk < 10_000_000:
+            continue
+        last_accessed = repo.last_accessed
+        if last_accessed and not isinstance(last_accessed, str):
+            from datetime import datetime
+            try:
+                if isinstance(last_accessed, datetime):
+                    last_accessed = last_accessed.isoformat()
+                elif isinstance(last_accessed, (int, float)):
+                    last_accessed = datetime.fromtimestamp(float(last_accessed)).isoformat()
+                else:
+                    last_accessed = str(last_accessed)
+            except (TypeError, ValueError, OSError):
+                last_accessed = str(last_accessed)
+        repos.append({
+            "repo_id": repo.repo_id,
+            "repo_type": repo.repo_type,
+            "size_bytes": repo.size_on_disk,
+            "last_accessed": last_accessed,
+            "revision_count": len(repo.revisions),
+        })
+    return {
+        "repos": sorted(repos, key=lambda r: r["size_bytes"], reverse=True),
+        "total_size_bytes": cache_info.size_on_disk,
+    }
+
+
 @router.get("/providers", response_model=list[str])
 async def list_providers():
-    """List available provider types."""
-    return ModelRegistry.list_providers()
+    """List available provider types (excluding internal/testing providers)."""
+    return [p for p in ModelRegistry.list_providers() if p != "mock"]
 
 
 @router.get("/providers/info", response_model=list[dict])
 async def list_providers_with_info():
-    """List available providers with labels."""
+    """List available providers with labels (excluding internal/testing providers)."""
     providers = ModelRegistry.list_providers_with_info()
-    return [{"value": p.value, "label": p.label} for p in providers]
+    return [{"value": p.value, "label": p.label} for p in providers if p.value != "mock"]
 
 
 @router.get("/status", response_model=LoadingStatusResponse)

@@ -5,7 +5,7 @@ from typing import Optional
 class EmbeddingRequest(BaseModel):
     """Request model for generating embeddings."""
     text: str = Field(..., description="Text to embed")
-    model_provider: Optional[str] = Field(default="sentence-transformers", description="Model provider: 'sentence-transformers', 'huggingface', 'llama-cpp', or 'mock'")
+    model_provider: Optional[str] = Field(default="huggingface", description="Model provider: 'huggingface', 'llama-cpp', or 'mock'")
 
 
 class EmbeddingResponse(BaseModel):
