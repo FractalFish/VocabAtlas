@@ -189,9 +189,48 @@ async def list_models(provider: str, offset: int = 0, limit: int = 20, search: s
     models = ModelRegistry.list_models(provider, offset=offset, limit=limit, search=search)
     return [
         {"value": m.value, "label": m.label, "description": m.description,
-         "downloads": m.downloads, "likes": m.likes, "used_storage": m.used_storage}
+         "downloads": m.downloads, "likes": m.likes, "used_storage": m.used_storage,
+         "num_parameters": m.num_parameters}
         for m in models
     ]
+
+
+@router.get("/models/cache")
+async def list_cached_models():
+    """List HuggingFace models currently cached on disk.
+
+    Uses huggingface_hub.scan_cache_dir() to enumerate cached repositories
+    with their sizes, revisions, and last-access timestamps.
+    """
+    try:
+        from huggingface_hub import scan_cache_dir
+    except ImportError:
+        return {"repos": [], "total_size_bytes": 0}
+
+    cache_info = scan_cache_dir()
+    repos = []
+    for repo in cache_info.repos:
+        # Skip repos that only have config files (no weights downloaded)
+        if repo.size_on_disk < 10_000_000:
+            continue
+        last_accessed = repo.last_accessed
+        if last_accessed and not isinstance(last_accessed, str):
+            from datetime import datetime
+            try:
+                last_accessed = datetime.fromtimestamp(float(last_accessed)).isoformat()
+            except (TypeError, ValueError, OSError):
+                last_accessed = str(last_accessed)
+        repos.append({
+            "repo_id": repo.repo_id,
+            "repo_type": repo.repo_type,
+            "size_bytes": repo.size_on_disk,
+            "last_accessed": last_accessed,
+            "revision_count": len(repo.revisions),
+        })
+    return {
+        "repos": sorted(repos, key=lambda r: r["size_bytes"], reverse=True),
+        "total_size_bytes": cache_info.size_on_disk,
+    }
 
 
 @router.get("/providers", response_model=list[str])
