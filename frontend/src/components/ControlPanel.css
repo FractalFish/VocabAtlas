@@ -219,13 +219,18 @@
 
 /* Filter toggle */
 
+.filter-row {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
 .filter-toggle {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   font-size: 0.75rem;
   color: #888;
-  margin-bottom: 0.5rem;
   cursor: pointer;
   user-select: none;
 }
@@ -344,21 +349,26 @@
   position: relative;
   font-weight: 500;
   color: #fff;
-  padding-right: 1.4rem;
 }
 
 .compat-indicator {
-  position: absolute;
-  top: 50%;
-  right: 0.3rem;
-  transform: translateY(-50%);
-  font-size: 0.6rem;
-  line-height: 1;
-  pointer-events: none;
+  line-height: 0;
 }
 
-.compat-ok { color: #4ade80; }
-.compat-warn { color: #f59e0b; }
+.cached-indicator {
+  line-height: 0;
+  margin-right: 0.3rem;
+}
+
+.th-indicators {
+  width: 2rem;
+  min-width: 2rem;
+}
+
+.model-indicators {
+  text-align: right;
+  white-space: nowrap;
+}
 
 .model-list .loading {
   text-align: center;

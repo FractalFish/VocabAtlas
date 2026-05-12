@@ -44,6 +44,7 @@ class ModelInfo:
     downloads: Optional[int] = None
     likes: Optional[int] = None
     used_storage: Optional[int] = None
+    num_parameters: Optional[int] = None
 
 
 @dataclass

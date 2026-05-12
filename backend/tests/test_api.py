@@ -125,18 +125,18 @@ def test_embed_invalid_provider():
 
 
 def test_embed_default_provider():
-    """Test embedding without specifying provider uses sentence-transformers by default."""
+    """Test embedding without specifying provider uses huggingface by default."""
     response = client.post("/api/embed", json={
         "text": "Hello, world!"
     })
     assert response.status_code == 200
     data = response.json()
-    # Default provider is sentence-transformers (set in EmbeddingRequest and DEFAULT_PROVIDER)
-    assert data["provider"] == "sentence-transformers"
+    # Default provider is huggingface (set in EmbeddingRequest and DEFAULT_PROVIDER)
+    assert data["provider"] == "huggingface"
 
 
 def test_embed_batch_default_provider():
-    """Test batch embedding without specifying provider uses sentence-transformers by default."""
+    """Test batch embedding without specifying provider uses huggingface by default."""
     response = client.post("/api/embed/batch", json=[
         {"text": "Hello"},
         {"text": "World"}
@@ -144,9 +144,9 @@ def test_embed_batch_default_provider():
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 2
-    # Default provider is sentence-transformers
-    assert data[0]["provider"] == "sentence-transformers"
-    assert data[1]["provider"] == "sentence-transformers"
+    # Default provider is huggingface
+    assert data[0]["provider"] == "huggingface"
+    assert data[1]["provider"] == "huggingface"
 
 
 def test_model_info_mock():
@@ -240,8 +240,8 @@ def test_status_error_on_invalid_provider_load():
 
 def test_status_error_on_unsupported_vocabulary_load():
     """Test /api/status shows error after vocabulary load failure."""
-    # sentence-transformers provider requires model_name
-    response = client.get("/api/vocabulary/positions?provider_name=sentence-transformers&model_name=all-MiniLM-L6-v2")
+    # Use huggingface with a nonexistent model to trigger load failure
+    response = client.get("/api/vocabulary/positions?provider_name=huggingface&model_name=nonexistent/model")
     # May be 500 or 503 depending on error type
     assert response.status_code in (500, 503)
 
