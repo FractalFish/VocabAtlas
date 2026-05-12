@@ -26,9 +26,16 @@ def _fetch_st_meta(model_id: str) -> Optional[ModelMeta]:
     try:
         from huggingface_hub import HfApi, hf_hub_download
         used_storage = None
+        num_params = None
         try:
-            info = HfApi().model_info(model_id, expand=["usedStorage"])
-            used_storage = getattr(info, "used_storage", None)
+            info = HfApi().model_info(model_id)
+            if info.safetensors:
+                num_params = info.safetensors.total
+            try:
+                info_expanded = HfApi().model_info(model_id, expand=["usedStorage"])
+                used_storage = getattr(info_expanded, "used_storage", None)
+            except Exception:
+                pass
         except Exception:
             pass
 
@@ -41,6 +48,7 @@ def _fetch_st_meta(model_id: str) -> Optional[ModelMeta]:
             vocab_size=config.get("vocab_size"),
             architecture=(config.get("architectures") or [None])[0],
             hidden_size=config.get("hidden_size"),
+            num_parameters=num_params or config.get("num_parameters") or config.get("n_params"),
             used_storage=used_storage,
             max_position_embeddings=config.get("max_position_embeddings"),
             gated=False,
@@ -103,6 +111,7 @@ class SentenceTransformerProvider(ModelProvider):
                 downloads=model.downloads or None,
                 likes=model.likes or None,
                 used_storage=getattr(model, "used_storage", None),
+                num_parameters=None,  # Not available in list API — see /api/model-info
             ))
 
         return filtered[offset:offset + limit]

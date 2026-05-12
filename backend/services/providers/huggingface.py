@@ -57,10 +57,18 @@ def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
 
         used_storage = None
         gated = False
+        num_params = None
         try:
-            info = HfApi().model_info(model_id, expand=["usedStorage"])
+            info = HfApi().model_info(model_id)
             gated = bool(getattr(info, "gated", False))
-            used_storage = getattr(info, "used_storage", None)
+            if info.safetensors:
+                num_params = info.safetensors.total
+            # used_storage requires expand param which strips safetensors
+            try:
+                info_expanded = HfApi().model_info(model_id, expand=["usedStorage"])
+                used_storage = getattr(info_expanded, "used_storage", None)
+            except Exception:
+                pass
         except Exception:
             pass
 
@@ -87,6 +95,10 @@ def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
         compat_warnings = []
         compatible = True
         arch = architecture or ""
+
+        # Extract parameter count — try explicit keys from config
+        num_params = num_params or config.get("num_parameters") or config.get("n_params")
+
         if not any(lm in arch for lm in ["LMHead", "CausalLM", "ForCausalLM"]):
             compatible = False
             compat_warnings.append(
@@ -101,7 +113,7 @@ def _fetch_hf_meta(model_id: str) -> Optional[ModelMeta]:
             vocab_size=config.get("vocab_size"),
             architecture=architecture,
             hidden_size=config.get("hidden_size"),
-            num_parameters=None,
+            num_parameters=num_params,
             used_storage=used_storage,
             max_position_embeddings=config.get("max_position_embeddings"),
             gated=gated,
@@ -169,6 +181,7 @@ class HuggingFaceProvider(ModelProvider):
                 downloads=model.downloads or None,
                 likes=model.likes or None,
                 used_storage=getattr(model, "used_storage", None),
+                num_parameters=None,  # Not available in list API — see /api/model-info
             ))
         
         return filtered[offset:offset + limit]

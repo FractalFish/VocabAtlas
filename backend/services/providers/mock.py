@@ -43,6 +43,7 @@ class MockProvider(ModelProvider):
                 label="Mock",
                 description="Random embeddings for testing",
                 used_storage=cls.MOCK_STORAGE_BYTES,
+                num_parameters=117_000_000,
             ),
         ]
 

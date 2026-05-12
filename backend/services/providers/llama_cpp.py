@@ -85,6 +85,7 @@ class LlamaCppProvider(ModelProvider):
                         label=filename,
                         description=filename,
                         used_storage=_get_storage_size(model_path),
+                        num_parameters=None,  # Requires GGUF header parse — see /api/model-info
                     )
                 )
         
