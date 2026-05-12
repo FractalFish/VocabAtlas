@@ -42,7 +42,7 @@ _registry_lock = threading.Lock()
 
 # Default model path from environment
 DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
-DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "sentence-transformers")
+DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "huggingface")
 
 
 def create_provider(provider_name: str, model_path: str) -> ModelProvider:
@@ -235,15 +235,15 @@ async def list_cached_models():
 
 @router.get("/providers", response_model=list[str])
 async def list_providers():
-    """List available provider types."""
-    return ModelRegistry.list_providers()
+    """List available provider types (excluding internal/testing providers)."""
+    return [p for p in ModelRegistry.list_providers() if p != "mock"]
 
 
 @router.get("/providers/info", response_model=list[dict])
 async def list_providers_with_info():
-    """List available providers with labels."""
+    """List available providers with labels (excluding internal/testing providers)."""
     providers = ModelRegistry.list_providers_with_info()
-    return [{"value": p.value, "label": p.label} for p in providers]
+    return [{"value": p.value, "label": p.label} for p in providers if p.value != "mock"]
 
 
 @router.get("/status", response_model=LoadingStatusResponse)
