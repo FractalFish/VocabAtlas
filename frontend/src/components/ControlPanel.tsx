@@ -50,6 +50,64 @@ function formatParamCount(n: number): string {
   return n.toLocaleString()
 }
 
+// Inline SVG icons (no icon library needed)
+function DownloadIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: 'middle' }}>
+      <path d="M3 12.5h10M8 2v7.5M4.5 7L8 10.5 11.5 7" />
+    </svg>
+  )
+}
+
+function ParamsIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: 'middle' }}>
+      <circle cx="8" cy="8" r="2" />
+      <path d="M8 1.5v1.5M8 13v1.5M14.5 8H13M3 8H1.5M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1M12.3 12.3l-1.1-1.1M4.8 4.8l-1.1-1.1" />
+    </svg>
+  )
+}
+
+function VocabIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: 'middle' }}>
+      <path d="M3 2h5v12H3a1 1 0 01-1-1V3a1 1 0 011-1z" />
+      <path d="M8 2h5a1 1 0 011 1v10a1 1 0 01-1 1H8V2z" />
+      <line x1="4" y1="5.5" x2="7" y2="5.5" />
+      <line x1="4" y1="8.5" x2="7" y2="8.5" />
+    </svg>
+  )
+}
+
+function CacheIcon({ size = 10 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="#4ade80" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: 'middle' }}>
+      <ellipse cx="8" cy="4" rx="6" ry="2.5" />
+      <path d="M2 8c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
+      <path d="M2 12c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
+      <path d="M2 4v4M14 4v4M2 8v4M14 8v4" opacity=".3" />
+    </svg>
+  )
+}
+
+function CheckIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="#4ade80" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: 'middle' }}>
+      <path d="M3 8l3.5 3.5L13 5" />
+    </svg>
+  )
+}
+
+function WarnIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ verticalAlign: 'middle' }}>
+      <path d="M8 2L1 14h14L8 2z" />
+      <line x1="8" y1="7" x2="8" y2="10" />
+      <circle cx="8" cy="12" r="0.5" fill="#f59e0b" stroke="none" />
+    </svg>
+  )
+}
+
 /**
  * Sub-component for trajectory generation token limit controls.
  * Reads/writes directly to the Zustand store's generationParams.
@@ -418,24 +476,26 @@ export default function ControlPanel({
           </button>
         </div>
 
-        <label className="filter-toggle">
-          <input
-            type="checkbox"
-            checked={hideIncompatible}
-            onChange={(e) => { setHideIncompatible(e.target.checked); setPage(0) }}
-          />
-          Hide incompatible
-        </label>
+        <div className="filter-row">
+          <label className="filter-toggle">
+            <input
+              type="checkbox"
+              checked={hideIncompatible}
+              onChange={(e) => { setHideIncompatible(e.target.checked); setPage(0) }}
+            />
+            Hide incompatible
+          </label>
 
-        <label className="filter-toggle">
-          <input
-            type="checkbox"
-            checked={hideUncached}
-            disabled={provider !== 'huggingface'}
-            onChange={(e) => { setHideUncached(e.target.checked); setPage(0) }}
-          />
-          Cached only
-        </label>
+          <label className="filter-toggle">
+            <input
+              type="checkbox"
+              checked={hideUncached}
+              disabled={provider !== 'huggingface'}
+              onChange={(e) => { setHideUncached(e.target.checked); setPage(0) }}
+            />
+            Cached only
+          </label>
+        </div>
 
         {/* Model list */}
         <div className="model-list-container">
@@ -447,19 +507,20 @@ export default function ControlPanel({
                     Name <span className="sort-indicator">{getSortIndicator('name')}</span>
                   </button>
                 </th>
+                <th className="th-indicators"></th>
                 <th>
-                  <button type="button" className="sort-btn" onClick={() => toggleSort('downloads')}>
-                    Downloads <span className="sort-indicator">{getSortIndicator('downloads')}</span>
+                  <button type="button" className="sort-btn" title="Downloads" onClick={() => toggleSort('downloads')}>
+                    <DownloadIcon /> <span className="sort-indicator">{getSortIndicator('downloads')}</span>
                   </button>
                 </th>
                 <th>
-                  <button type="button" className="sort-btn" onClick={() => toggleSort('params')}>
-                    Params <span className="sort-indicator">{getSortIndicator('params')}</span>
+                  <button type="button" className="sort-btn" title="Parameters" onClick={() => toggleSort('params')}>
+                    <ParamsIcon /> <span className="sort-indicator">{getSortIndicator('params')}</span>
                   </button>
                 </th>
                 <th>
-                  <button type="button" className="sort-btn" onClick={() => toggleSort('vocab_size')}>
-                    Vocab <span className="sort-indicator">{getSortIndicator('vocab_size')}</span>
+                  <button type="button" className="sort-btn" title="Vocabulary size" onClick={() => toggleSort('vocab_size')}>
+                    <VocabIcon /> <span className="sort-indicator">{getSortIndicator('vocab_size')}</span>
                   </button>
                 </th>
               </tr>
@@ -467,7 +528,7 @@ export default function ControlPanel({
             <tbody>
               {displayModels.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="loading">
+                  <td colSpan={5} className="loading">
                     {!provider ? 'Select a provider first' : isLoadingModels ? 'Loading...' : 'No results'}
                   </td>
                 </tr>
@@ -483,13 +544,20 @@ export default function ControlPanel({
                     >
                       <td className="model-name">
                         {m.label}
-                        {meta != null && (
-                          <span className={`compat-indicator ${meta.compatible ? 'compat-ok' : 'compat-warn'}`}>
-                            {meta.compatible ? '✓' : '⚠'}
+                      </td>
+                      <td className="model-indicators">
+                        {m.value && cachedRepoIds.has(m.value) && (
+                          <span className="cached-indicator" title="Cached on disk">
+                            <CacheIcon />
                           </span>
                         )}
-                        {m.value && cachedRepoIds.has(m.value) && (
-                          <span className="cached-indicator" title="Cached on disk">●</span>
+                        {meta != null && (
+                          <span
+                            className={`compat-indicator`}
+                            title={meta.compatible ? 'Compatible' : meta.compat_warnings[0] || 'Incompatible'}
+                          >
+                            {meta.compatible ? <CheckIcon /> : <WarnIcon />}
+                          </span>
                         )}
                       </td>
                       <td className="model-desc">
