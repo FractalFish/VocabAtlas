@@ -1,0 +1,193 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.15, pytest-9.0.2, pluggy-1.6.0 -- /usr/local/bin/python
+cachedir: .pytest_cache
+rootdir: /app
+plugins: anyio-4.13.0
+collecting ... collected 111 items
+
+tests/test_annotation_providers.py::test_mock_provider_implements_abc PASSED [  0%]
+tests/test_annotation_providers.py::test_mock_provider_annotator_label PASSED [  1%]
+tests/test_annotation_providers.py::test_mock_provider_annotate_returns_parallel_lists PASSED [  2%]
+tests/test_annotation_providers.py::test_mock_provider_skips_non_alpha PASSED [  3%]
+tests/test_annotation_providers.py::test_mock_provider_deterministic PASSED [  4%]
+tests/test_annotation_providers.py::test_registry_lists_wordnet_and_mock PASSED [  5%]
+tests/test_annotation_providers.py::test_registry_create_mock_returns_instance PASSED [  6%]
+tests/test_annotation_providers.py::test_registry_create_unknown_raises_value_error PASSED [  7%]
+tests/test_annotation_providers.py::test_registry_create_case_insensitive PASSED [  8%]
+tests/test_annotation_providers.py::test_annotate_without_clusters_returns_400 PASSED [  9%]
+tests/test_annotation_providers.py::test_annotate_unknown_annotator_returns_400 PASSED [  9%]
+tests/test_annotation_providers.py::test_annotate_stale_cluster_returns_400 PASSED [ 10%]
+tests/test_annotation_providers.py::test_annotate_mock_returns_200 PASSED [ 11%]
+tests/test_annotation_providers.py::test_annotate_mock_response_schema PASSED [ 12%]
+tests/test_annotation_providers.py::test_annotate_mock_total_tokens_matches_vocab PASSED [ 13%]
+tests/test_annotation_providers.py::test_annotate_mock_annotations_count_matches_clusters PASSED [ 14%]
+tests/test_annotation_providers.py::test_annotate_mock_annotation_schema PASSED [ 15%]
+tests/test_annotation_providers.py::test_annotate_default_annotator_is_wordnet PASSED [ 16%]
+tests/test_api.py::test_root_endpoint PASSED                             [ 17%]
+tests/test_api.py::test_health_endpoint PASSED                           [ 18%]
+tests/test_api.py::test_embed_endpoint PASSED                            [ 18%]
+tests/test_api.py::test_embed_batch_endpoint PASSED                      [ 19%]
+tests/test_api.py::test_cluster_endpoint PASSED                          [ 20%]
+tests/test_api.py::test_reduce_endpoint PASSED                           [ 21%]
+tests/test_api.py::test_load_model_endpoint PASSED                       [ 22%]
+tests/test_api.py::test_embed_invalid_provider PASSED                    [ 23%]
+tests/test_api.py::test_embed_default_provider FAILED                    [ 24%]
+tests/test_api.py::test_embed_batch_default_provider FAILED              [ 25%]
+tests/test_api.py::test_model_info_mock PASSED                           [ 26%]
+tests/test_api.py::test_model_info_does_not_touch_model_registry PASSED  [ 27%]
+tests/test_api.py::test_model_info_unknown_provider PASSED               [ 27%]
+tests/test_api.py::test_model_info_response_shape PASSED                 [ 28%]
+tests/test_api.py::test_list_models_includes_used_storage PASSED         [ 29%]
+tests/test_api.py::test_status_endpoint_initial_state PASSED             [ 30%]
+tests/test_api.py::test_status_after_mock_model_load PASSED              [ 31%]
+tests/test_api.py::test_status_error_on_invalid_provider_load PASSED     [ 32%]
+tests/test_api.py::test_status_error_on_unsupported_vocabulary_load PASSED [ 33%]
+tests/test_api.py::test_status_stream_endpoint SKIPPED (SSE streamin...) [ 34%]
+tests/test_api.py::test_status_response_shape PASSED                     [ 35%]
+tests/test_api.py::test_status_progress_null_for_indeterminate_loading PASSED [ 36%]
+tests/test_clustering.py::test_clustering_service_initialization PASSED  [ 36%]
+tests/test_clustering.py::test_clustering_service_fit_predict PASSED     [ 37%]
+tests/test_clustering.py::test_cluster_embeddings_function PASSED        [ 38%]
+tests/test_clustering.py::test_cluster_embeddings_returns_real_probabilities PASSED [ 39%]
+tests/test_clustering.py::test_probabilities_property PASSED             [ 40%]
+tests/test_clustering.py::test_centroids_property PASSED                 [ 41%]
+tests/test_clustering.py::test_clustering_with_insufficient_data PASSED  [ 42%]
+tests/test_clustering.py::test_clustering_stats PASSED                   [ 43%]
+tests/test_clustering.py::test_predict_new_points PASSED                 [ 44%]
+tests/test_clustering.py::test_predict_marks_far_points_as_noise PASSED  [ 45%]
+tests/test_clustering.py::test_empty_embeddings_raises PASSED            [ 45%]
+tests/test_dimensionality_reduction.py::test_dim_reduction_service_initialization PASSED [ 46%]
+tests/test_dimensionality_reduction.py::test_dim_reduction_service_fit_transform PASSED [ 47%]
+tests/test_dimensionality_reduction.py::test_reduce_dimensions_function PASSED [ 48%]
+tests/test_dimensionality_reduction.py::test_dim_reduction_2d PASSED     [ 49%]
+tests/test_dimensionality_reduction.py::test_dim_reduction_preserves_structure PASSED [ 50%]
+tests/test_dimensionality_reduction.py::test_dim_reduction_small_dataset_fallback PASSED [ 51%]
+tests/test_dimensionality_reduction.py::test_reduce_dimensions_list_input PASSED [ 52%]
+tests/test_evaluation.py::test_evaluate_clustering_perfect_match PASSED  [ 53%]
+tests/test_evaluation.py::test_evaluate_clustering_random_like_labels_low_scores PASSED [ 54%]
+tests/test_evaluation.py::test_evaluate_clustering_mismatched_lengths_raises_value_error PASSED [ 54%]
+tests/test_evaluation.py::test_evaluate_clustering_known_example_matches_sklearn PASSED [ 55%]
+tests/test_generation_cluster.py::TestGetClusterIdForToken::test_normal_token_returns_cluster_id PASSED [ 56%]
+tests/test_generation_cluster.py::TestGetClusterIdForToken::test_noise_token_returns_negative_one PASSED [ 57%]
+tests/test_generation_cluster.py::TestGetClusterIdForToken::test_missing_state_returns_none PASSED [ 58%]
+tests/test_generation_cluster.py::TestGetClusterIdForToken::test_out_of_bounds_returns_none PASSED [ 59%]
+tests/test_generation_cluster.py::TestGetClusterIdForToken::test_negative_token_id_returns_none PASSED [ 60%]
+tests/test_huggingface.py::test_huggingface_provider_initialization_without_model_loaded PASSED [ 61%]
+tests/test_huggingface.py::test_huggingface_provider_model_name_property PASSED [ 62%]
+tests/test_huggingface.py::test_huggingface_embed_raises_runtime_error_when_model_not_loaded PASSED [ 63%]
+tests/test_huggingface.py::test_huggingface_get_vocab_embeddings_raises_runtime_error_when_model_not_loaded PASSED [ 63%]
+tests/test_huggingface.py::test_huggingface_generate_raises_runtime_error_when_model_not_loaded PASSED [ 64%]
+tests/test_llama_cpp.py::test_llama_cpp_provider_initialization_without_model_loaded PASSED [ 65%]
+tests/test_llama_cpp.py::test_llama_cpp_provider_model_name_property PASSED [ 66%]
+tests/test_llama_cpp.py::test_llama_cpp_list_models_survives_unreadable_files PASSED [ 67%]
+tests/test_llama_cpp.py::test_llama_cpp_embed_raises_runtime_error_when_model_not_loaded PASSED [ 68%]
+tests/test_llama_cpp.py::test_llama_cpp_generate_raises_runtime_error_when_model_not_loaded PASSED [ 69%]
+tests/test_llama_cpp.py::test_llama_cpp_placeholder_documentation_mentions_limitations PASSED [ 70%]
+tests/test_mock_provider.py::test_mock_provider_initialization PASSED    [ 71%]
+tests/test_mock_provider.py::test_mock_provider_embed PASSED             [ 72%]
+tests/test_mock_provider.py::test_mock_provider_embed_deterministic PASSED [ 72%]
+tests/test_mock_provider.py::test_mock_provider_embed_different_texts PASSED [ 73%]
+tests/test_mock_provider.py::test_mock_provider_vocab_embeddings PASSED  [ 74%]
+tests/test_mock_provider.py::test_mock_provider_tokenizer PASSED         [ 75%]
+tests/test_registry.py::test_model_registry_create_returns_expected_provider_type[llama-cpp-kwargs0-LlamaCppProvider] PASSED [ 76%]
+tests/test_registry.py::test_model_registry_create_returns_expected_provider_type[huggingface-kwargs1-HuggingFaceProvider] PASSED [ 77%]
+tests/test_registry.py::test_model_registry_create_returns_expected_provider_type[mock-kwargs2-MockProvider] PASSED [ 78%]
+tests/test_registry.py::test_model_registry_create_returns_expected_provider_type[sentence-transformers-kwargs3-SentenceTransformerProvider] PASSED [ 79%]
+tests/test_registry.py::test_model_registry_list_providers_contains_canonical_provider_names PASSED [ 80%]
+tests/test_registry.py::test_get_provider_factory_returns_provider_instance PASSED [ 81%]
+tests/test_registry.py::test_get_model_provider_uses_config_dict_for_llama_cpp PASSED [ 81%]
+tests/test_registry.py::test_model_registry_create_unknown_provider_raises_value_error PASSED [ 82%]
+tests/test_registry.py::test_get_provider_unknown_provider_raises_value_error PASSED [ 83%]
+tests/test_vocabulary_cluster.py::test_cluster_requires_vocabulary_fitted PASSED [ 84%]
+tests/test_vocabulary_cluster.py::test_cluster_returns_200_with_vocab PASSED [ 85%]
+tests/test_vocabulary_cluster.py::test_cluster_response_schema PASSED    [ 86%]
+tests/test_vocabulary_cluster.py::test_cluster_total_tokens_matches_vocab PASSED [ 87%]
+tests/test_vocabulary_cluster.py::test_cluster_token_cluster_ids_length PASSED [ 88%]
+tests/test_vocabulary_cluster.py::test_cluster_finds_clusters_in_separable_data PASSED [ 89%]
+tests/test_vocabulary_cluster.py::test_cluster_noise_fraction_is_valid PASSED [ 90%]
+tests/test_vocabulary_cluster.py::test_cluster_info_has_required_fields PASSED [ 90%]
+tests/test_vocabulary_cluster.py::test_cluster_params_reflected_in_response PASSED [ 91%]
+tests/test_vocabulary_cluster.py::test_validate_requires_clusters_computed PASSED [ 92%]
+tests/test_vocabulary_cluster.py::test_validate_returns_400_on_stale_cluster_state PASSED [ 93%]
+tests/test_vocabulary_cluster.py::test_validate_after_cluster_returns_200 PASSED [ 94%]
+tests/test_vocabulary_cluster.py::test_validate_response_schema PASSED   [ 95%]
+tests/test_vocabulary_cluster.py::test_validate_metrics_schema PASSED    [ 96%]
+tests/test_vocabulary_cluster.py::test_validate_cluster_annotations_present PASSED [ 97%]
+tests/test_vocabulary_cluster.py::test_validate_cluster_annotation_schema PASSED [ 98%]
+tests/test_vocabulary_cluster.py::test_validate_silhouette_present_when_enough_clusters PASSED [ 99%]
+tests/test_vocabulary_cluster.py::test_validate_uses_stored_cluster_state_without_recluster PASSED [100%]
+
+=================================== FAILURES ===================================
+_________________________ test_embed_default_provider __________________________
+
+    def test_embed_default_provider():
+        """Test embedding without specifying provider uses sentence-transformers by default."""
+        response = client.post("/api/embed", json={
+            "text": "Hello, world!"
+        })
+>       assert response.status_code == 200
+E       assert 500 == 200
+E        +  where 500 = <Response [500 Internal Server Error]>.status_code
+
+tests/test_api.py:132: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    api.routes:routes.py:322 Embedding generation failed because the model is unavailable
+Traceback (most recent call last):
+  File "/app/api/routes.py", line 309, in generate_embedding
+    embedding = provider.embed(request.text)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/services/providers/sentence_transformers.py", line 150, in embed
+    raise RuntimeError("Model not loaded. Call load_model() first.")
+RuntimeError: Model not loaded. Call load_model() first.
+______________________ test_embed_batch_default_provider _______________________
+
+    def test_embed_batch_default_provider():
+        """Test batch embedding without specifying provider uses sentence-transformers by default."""
+        response = client.post("/api/embed/batch", json=[
+            {"text": "Hello"},
+            {"text": "World"}
+        ])
+>       assert response.status_code == 200
+E       assert 500 == 200
+E        +  where 500 = <Response [500 Internal Server Error]>.status_code
+
+tests/test_api.py:144: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    api.routes:routes.py:347 Batch embedding failed because the model is unavailable
+Traceback (most recent call last):
+  File "/app/api/routes.py", line 340, in generate_embeddings_batch
+    embedding = provider.embed(req.text)
+                ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/services/providers/sentence_transformers.py", line 150, in embed
+    raise RuntimeError("Model not loaded. Call load_model() first.")
+RuntimeError: Model not loaded. Call load_model() first.
+=============================== warnings summary ===============================
+tests/test_annotation_providers.py: 7 warnings
+tests/test_api.py: 1 warning
+tests/test_clustering.py: 9 warnings
+tests/test_vocabulary_cluster.py: 15 warnings
+  /usr/local/lib/python3.11/site-packages/sklearn/cluster/_hdbscan/hdbscan.py:722: FutureWarning: The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.
+    warn(
+
+tests/test_api.py::test_reduce_endpoint
+tests/test_dimensionality_reduction.py::test_dim_reduction_service_fit_transform
+tests/test_dimensionality_reduction.py::test_reduce_dimensions_function
+tests/test_dimensionality_reduction.py::test_dim_reduction_2d
+tests/test_dimensionality_reduction.py::test_dim_reduction_preserves_structure
+tests/test_dimensionality_reduction.py::test_reduce_dimensions_list_input
+  /usr/local/lib/python3.11/site-packages/umap/umap_.py:1952: UserWarning: n_jobs value 1 overridden to 1 by setting random_state. Use no seed for parallelism.
+    warn(
+
+tests/test_dimensionality_reduction.py::test_reduce_dimensions_list_input
+  /usr/local/lib/python3.11/site-packages/umap/spectral.py:548: UserWarning: Spectral initialisation failed! The eigenvector solver
+  failed. This is likely due to too small an eigengap. Consider
+  adding some noise or jitter to your data.
+  
+  Falling back to random initialisation!
+    warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_api.py::test_embed_default_provider - assert 500 == 200
+FAILED tests/test_api.py::test_embed_batch_default_provider - assert 500 == 200
+============ 2 failed, 108 passed, 1 skipped, 39 warnings in 43.70s ============

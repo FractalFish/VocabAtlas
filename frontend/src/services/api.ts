@@ -93,6 +93,7 @@ export const streamGenerate = (
                 embedding: data.embedding,
                 position3d: data.position_3d,
                 entropy: data.entropy ?? undefined,
+                clusterId: data.cluster_id ?? null,
               }
               onStep(step)
             } else if (eventType === 'done') {
