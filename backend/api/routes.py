@@ -927,6 +927,25 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet"):
 
 # ==================== Generation Trajectory ====================
 
+def _get_cluster_id_for_token(token_id: int) -> int | None:
+    """Return the vocabulary cluster ID for a given token ID.
+
+    Looks up the token in the globally-stored VocabularyClusterState.
+    Preserves noise labels (-1). Returns None if clustering has not been
+    performed, the token_id is out of bounds, or any error occurs.
+    """
+    try:
+        state = get_cluster_state()
+        if state is None:
+            return None
+        labels = state.labels
+        if token_id < 0 or token_id >= len(labels):
+            return None
+        return int(labels[token_id])
+    except Exception:
+        return None
+
+
 def _compute_trajectory_positions(
     steps: list,
     n_neighbors: int = 5,
@@ -1065,6 +1084,7 @@ async def generate_trajectory_stream(
                 embedding=step.embedding,
                 position_3d=positions_3d[i],
                 entropy=step.entropy,
+                cluster_id=_get_cluster_id_for_token(step.token.id),
             )
             
             # Format as SSE
