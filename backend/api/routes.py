@@ -994,6 +994,7 @@ def _get_cluster_id_for_token(token_id: int) -> int | None:
             return None
         return int(labels[token_id])
     except Exception:
+        logger.exception("Cluster ID lookup failed for token_id=%s", token_id)
         return None
 
 
