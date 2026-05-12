@@ -30,6 +30,7 @@ import logging
 import json
 import asyncio
 import threading
+from pathlib import Path
 from typing import Optional, AsyncGenerator, Callable
 
 
@@ -93,13 +94,37 @@ def _ensure_provider_loaded(provider_name: str, provider: ModelProvider) -> None
         provider.load_model(DEFAULT_MODEL_PATH)
 
 
-async def _load_model_with_feedback(display_name: str, load_callable: Callable[[], None]) -> None:
+def _is_model_cached(model_id: str) -> bool:
+    """Check whether model weights exist in the HuggingFace cache.
+
+    Checks the HF cache directory for blobs > 1 MB (config-only
+    repos are ~1 KB, weight files are always 10+ MB).
+    """
+    hf_home = os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
+    cache_dir = Path(hf_home) / "hub" / f"models--{model_id.replace('/', '--')}" / "blobs"
+    if not cache_dir.is_dir():
+        return False
+    try:
+        for entry in cache_dir.iterdir():
+            if entry.is_file() and entry.stat().st_size > 1_000_000:
+                return True
+    except OSError:
+        pass
+    return False
+
+
+async def _load_model_with_feedback(
+    display_name: str,
+    load_callable: Callable[[], None],
+    is_cached: bool = False,
+    model_size_bytes: Optional[int] = None,
+) -> None:
     """Load a model without blocking the event loop and emit progress updates."""
     status = get_status_tracker()
-    status.set_loading_model(display_name)
-    status.set_model_progress(None, "Starting model load...")
+    status.set_loading_model(display_name, cached=is_cached)
+    status.set_model_progress(None, "Loading into memory..." if is_cached else "Downloading model weights...")
 
-    logger.info("Loading model %s", display_name)
+    logger.info("Loading model %s (cached=%s)", display_name, is_cached)
 
     loop = asyncio.get_running_loop()
     load_future = loop.run_in_executor(None, load_callable)
@@ -109,7 +134,14 @@ async def _load_model_with_feedback(display_name: str, load_callable: Callable[[
     while not load_future.done():
         await asyncio.sleep(5)
         elapsed = int(loop.time() - start_time)
-        status.set_model_progress(None, f"Loading model files... ({elapsed}s elapsed)")
+        if is_cached:
+            detail = f"Loading into memory... ({elapsed}s)"
+        elif model_size_bytes is not None and elapsed > 0:
+            speed_mb_per_s = (model_size_bytes / 1_000_000) / elapsed
+            detail = f"Downloading model weights... {elapsed}s (~{speed_mb_per_s:.1f} MB/s)"
+        else:
+            detail = f"Downloading model weights... ({elapsed}s)"
+        status.set_model_progress(None, detail)
 
         logged_bucket = elapsed // 30
         if logged_bucket != last_logged_bucket:
@@ -492,9 +524,24 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
         provider = get_provider(provider_name)
 
         if provider_name != "mock":
-            await _load_model_with_feedback(model_path, lambda: provider.load_model(model_path))
+            is_cached = _is_model_cached(model_path)
+            model_size_bytes = None
+            if not is_cached:
+                try:
+                    from huggingface_hub import HfApi
+                    info = HfApi().model_info(model_path)
+                    if info.safetensors and info.safetensors.total:
+                        model_size_bytes = info.safetensors.total * 2
+                except Exception:
+                    pass
+            await _load_model_with_feedback(
+                model_path,
+                lambda: provider.load_model(model_path),
+                is_cached=is_cached,
+                model_size_bytes=model_size_bytes,
+            )
         else:
-            await _load_model_with_feedback("mock", provider.load_model)
+            await _load_model_with_feedback("mock", provider.load_model, is_cached=True, model_size_bytes=0)
         with _registry_lock:
             _model_registry[provider_name] = provider
         get_status_tracker().set_ready()
@@ -605,7 +652,8 @@ async def get_vocabulary_positions(
                 detail="model_name is required. Use /api/models to browse available models."
             )
         
-        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name))
+        is_cached = _is_model_cached(model_name)
+        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name), is_cached=is_cached, model_size_bytes=None)
         
         # Use model_name for cache key
         cache_model_name = model_name
@@ -657,7 +705,8 @@ async def get_vocabulary_positions(
             status.set_fitting_umap(vocab_size)
             cache = await loop.run_in_executor(
                 None,
-                lambda: service.fit(vocab_embeddings, model_name)
+                lambda: service.fit(vocab_embeddings, model_name,
+                    progress_callback=lambda e, t: status.set_umap_progress(f"Epoch {e}/{t}", e/t))
             )
             is_cached = False  # Just fitted, not from cache
             # Cluster labels from a previous UMAP are no longer valid
@@ -793,6 +842,7 @@ def _get_cluster_annotations(
     cluster_labels,
     token_texts: list[str],
     annotator: str,
+    progress_callback: Optional[Callable[[float, str], None]] = None,
 ) -> tuple[list[ClusterAnnotation], list[int], list[str]]:
     """Run an annotation provider and build per-cluster annotations.
 
@@ -806,6 +856,9 @@ def _get_cluster_annotations(
     provider = AnnotationRegistry.create(annotator)
     valid_indices, labels = provider.annotate(token_texts)
 
+    if progress_callback:
+        progress_callback(0.5, "Annotation complete, building cluster summaries...")
+
     label_by_idx: dict[int, str] = {valid_indices[i]: labels[i] for i in range(len(valid_indices))}
     labels_list = cluster_labels.tolist()
     unique_clusters = sorted(c for c in set(labels_list) if c != -1)
@@ -814,7 +867,7 @@ def _get_cluster_annotations(
         if lbl != -1:
             cluster_to_indices[lbl].append(i)
     annotations: list[ClusterAnnotation] = []
-    for cid in unique_clusters:
+    for idx, cid in enumerate(unique_clusters):
         member_indices = cluster_to_indices[cid]
         supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
         dominant = None
@@ -828,6 +881,10 @@ def _get_cluster_annotations(
             dominant_supersense=dominant,
             dominant_supersense_pct=dominant_pct,
         ))
+        if progress_callback and idx == len(unique_clusters) // 2:
+            progress_callback(0.75, f"Summarizing cluster {cid}...")
+    if progress_callback:
+        progress_callback(1.0, "Annotation complete")
     return annotations, valid_indices, labels
 
 
@@ -882,7 +939,8 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
         annotations, valid_indices, _labels = await loop.run_in_executor(
             None,
             lambda: _get_cluster_annotations(
-                cluster_state.labels, cache.token_texts, annotator
+                cluster_state.labels, cache.token_texts, annotator,
+                progress_callback=lambda pct, msg: tracker.set_model_progress(pct, msg),
             ),
         )
     except RuntimeError as e:

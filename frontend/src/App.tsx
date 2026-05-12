@@ -330,10 +330,7 @@ function App() {
 
     // Active loading states — show clean label + animated indeterminate bar
     const STAGE_LABELS: Record<string, string> = {
-      loading_model: 'Loading model...',
       extracting_embeddings: 'Extracting token embeddings...',
-      fitting_umap: 'Computing 3D positions...',
-      annotating_vocabulary: 'Annotating vocabulary...',
     }
     const label = STAGE_LABELS[stage] || message
     const displayText = progress !== null
