@@ -383,3 +383,28 @@
 .trajectory-cluster-badge.active {
   background: #1a1a2a;
 }
+
+/* Step-level cluster ID badges */
+.trajectory-cluster-id-badge {
+  background: #1a1a2a;
+  color: #8888ff;
+  border: 1px solid #4444aa;
+  border-radius: 3px;
+  font-size: 0.62rem;
+  padding: 0.05rem 0.3rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.trajectory-noise-badge {
+  background: #2a2a2a;
+  color: #666;
+  border: 1px solid #444;
+  border-radius: 3px;
+  font-size: 0.62rem;
+  padding: 0.05rem 0.3rem;
+  font-style: italic;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

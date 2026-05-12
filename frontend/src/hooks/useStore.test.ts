@@ -157,7 +157,8 @@ describe('useStore', () => {
       token: { id: 1, text: 'hello', logit: 0.9, probability: 0.9 },
       topKTokens: [],
       embedding: [0.1, 0.2],
-      position3d: [0, 0, 0]
+      position3d: [0, 0, 0],
+      clusterId: 0,
     }
 
     act(() => {
@@ -170,6 +171,101 @@ describe('useStore', () => {
     expect(result.current.trajectory.currentStep).toBe(0)
   })
 
+  it('addTrajectoryStep preserves clusterId: 0', () => {
+    const { result } = renderHook(() => useStore())
+    const step: TrajectoryStep = {
+      step: 0,
+      token: { id: 1, text: 'hello', logit: 0.9, probability: 0.9 },
+      topKTokens: [],
+      embedding: [0.1, 0.2],
+      position3d: [0, 0, 0],
+      clusterId: 0,
+    }
+
+    act(() => {
+      result.current.startGeneration('test prompt')
+      result.current.addTrajectoryStep(step)
+    })
+
+    expect(result.current.trajectory.steps[0].clusterId).toBe(0)
+  })
+
+  it('addTrajectoryStep preserves clusterId: -1 (noise)', () => {
+    const { result } = renderHook(() => useStore())
+    const step: TrajectoryStep = {
+      step: 0,
+      token: { id: 1, text: 'hello', logit: 0.9, probability: 0.9 },
+      topKTokens: [],
+      embedding: [0.1, 0.2],
+      position3d: [0, 0, 0],
+      clusterId: -1,
+    }
+
+    act(() => {
+      result.current.startGeneration('test prompt')
+      result.current.addTrajectoryStep(step)
+    })
+
+    expect(result.current.trajectory.steps[0].clusterId).toBe(-1)
+  })
+
+  it('addTrajectoryStep preserves clusterId: null', () => {
+    const { result } = renderHook(() => useStore())
+    const step: TrajectoryStep = {
+      step: 0,
+      token: { id: 1, text: 'hello', logit: 0.9, probability: 0.9 },
+      topKTokens: [],
+      embedding: [0.1, 0.2],
+      position3d: [0, 0, 0],
+      clusterId: null,
+    }
+
+    act(() => {
+      result.current.startGeneration('test prompt')
+      result.current.addTrajectoryStep(step)
+    })
+
+    expect(result.current.trajectory.steps[0].clusterId).toBeNull()
+  })
+
+  it('trajectory steps include clusterId in state shape', () => {
+    const { result } = renderHook(() => useStore())
+    const steps: TrajectoryStep[] = [
+      {
+        step: 0,
+        token: { id: 1, text: 'hello', logit: 0.9, probability: 0.9 },
+        topKTokens: [],
+        embedding: [0.1, 0.2],
+        position3d: [0, 0, 0],
+        clusterId: 0,
+      },
+      {
+        step: 1,
+        token: { id: 2, text: 'world', logit: 0.8, probability: 0.8 },
+        topKTokens: [],
+        embedding: [0.3, 0.4],
+        position3d: [1, 1, 1],
+        clusterId: -1,
+      },
+      {
+        step: 2,
+        token: { id: 3, text: 'foo', logit: 0.7, probability: 0.7 },
+        topKTokens: [],
+        embedding: [0.5, 0.6],
+        position3d: [2, 2, 2],
+        clusterId: null,
+      },
+    ]
+
+    act(() => {
+      result.current.startGeneration('test prompt')
+      steps.forEach((s) => result.current.addTrajectoryStep(s))
+    })
+
+    expect(result.current.trajectory.steps).toHaveLength(3)
+    expect(result.current.trajectory.steps.map((s) => s.clusterId)).toEqual([0, -1, null])
+  })
+
   it('should reset trajectory state with clearTrajectory', () => {
     const { result } = renderHook(() => useStore())
     const mockStep: TrajectoryStep = {
@@ -177,7 +273,8 @@ describe('useStore', () => {
       token: { id: 1, text: 'hello', logit: 0.9, probability: 0.9 },
       topKTokens: [],
       embedding: [0.1, 0.2],
-      position3d: [0, 0, 0]
+      position3d: [0, 0, 0],
+      clusterId: 0,
     }
 
     act(() => {
