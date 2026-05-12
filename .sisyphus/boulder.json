@@ -14,7 +14,11 @@
     "ses_1e314acbfffeXiYrrykh1qPwl7",
     "ses_1e2f8c8e0ffeaV8LjxGtU9QePW",
     "ses_1e2f66774ffeaRF0X4gJihA64f",
-    "ses_1e2f67154ffegJJoaqDh3gaBAh"
+    "ses_1e2f67154ffegJJoaqDh3gaBAh",
+    "ses_1e2d917c3ffelqzCCJHuKcsoCf",
+    "ses_1e2d8f128ffe11369TmHacuUeD",
+    "ses_1e2d903a7ffeS5W3av1163OGl3",
+    "ses_1e2d8dae9ffejb6u15q38aKx5i"
   ],
   "plan_name": "issue-58-cluster-trajectory",
   "agent": "atlas",
@@ -45,6 +49,15 @@
       "agent": "Sisyphus-Junior",
       "category": "quick",
       "updated_at": "2026-05-12T16:32:42.988Z"
+    },
+    "final-wave:f1": {
+      "task_key": "final-wave:f1",
+      "task_label": "F1",
+      "task_title": "**Plan Compliance Audit** — `oracle`",
+      "session_id": "ses_1e2d917c3ffelqzCCJHuKcsoCf",
+      "agent": "Sisyphus-Junior",
+      "category": "unspecified-high",
+      "updated_at": "2026-05-12T17:07:56.233Z"
     }
   }
 }
