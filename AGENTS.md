@@ -97,6 +97,22 @@ cd backend && uvicorn main:app --reload
 cd frontend && npm run dev
 ```
 
+## USER PREFERENCES (Atlas Memory)
+
+### Git Workflow
+- **Merge strategy**: Always use `git merge` (never rebase)
+- **Before merging PR**: Always merge latest `main` into feature branch first — branch must not lag behind main
+- **Merge commit style**: Use "Create a merge commit" on GitHub (not squash, not rebase)
+- **Branch naming**: `feature/<issue-number>-<description>`
+- **No direct commits to main**: All work on feature branches
+
+### Project Workflow
+- Continue working via GitHub issues (assigned to user)
+- Create branch per issue or related group
+- Momus review for plans if requested
+- Trial-and-error acceptable for minor QA syntax issues
+- DRY code, sanity checks, scientific correctness required
+
 ## NOTES
 
 - Vocab UMAP cached at `%LOCALAPPDATA%/latent_lens` (Windows)
