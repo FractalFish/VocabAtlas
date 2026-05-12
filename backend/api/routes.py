@@ -201,13 +201,20 @@ async def list_cached_models():
 
     Uses huggingface_hub.scan_cache_dir() to enumerate cached repositories
     with their sizes, revisions, and last-access timestamps.
+    Runs in a threadpool to avoid blocking the event loop on filesystem I/O.
     """
     try:
         from huggingface_hub import scan_cache_dir
     except ImportError:
         return {"repos": [], "total_size_bytes": 0}
 
-    cache_info = scan_cache_dir()
+    try:
+        loop = asyncio.get_running_loop()
+        cache_info = await loop.run_in_executor(None, scan_cache_dir)
+    except Exception as e:
+        logger.error("Failed to scan model cache directory: %s", e)
+        return {"repos": [], "total_size_bytes": 0}
+
     repos = []
     for repo in cache_info.repos:
         # Skip repos that only have config files (no weights downloaded)

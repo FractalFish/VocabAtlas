@@ -193,12 +193,12 @@ export default function ControlPanel({
     api.listProvidersWithInfo().then(setProviders).catch(console.error)
   }, [])
 
-  // Fetch cached models
+  // Fetch cached models once on mount (HF cache is shared across providers)
   useEffect(() => {
     api.getCachedModels().then(data => {
       setCachedRepos(data.repos)
     }).catch(console.error)
-  }, [provider]) // re-fetch when provider changes
+  }, [])
 
   const cachedRepoIds = useMemo(
     () => new Set(cachedRepos.map(r => r.repo_id)),
@@ -262,7 +262,7 @@ export default function ControlPanel({
       list = list.filter(m => modelMetas.get(m.value)?.compatible !== false)
     }
 
-    if (hideUncached) {
+    if (hideUncached && provider === 'huggingface') {
       list = list.filter(m => cachedRepoIds.has(m.value))
     }
 
@@ -431,6 +431,7 @@ export default function ControlPanel({
           <input
             type="checkbox"
             checked={hideUncached}
+            disabled={provider !== 'huggingface'}
             onChange={(e) => { setHideUncached(e.target.checked); setPage(0) }}
           />
           Cached only
@@ -495,7 +496,9 @@ export default function ControlPanel({
                         {m.downloads != null
                           ? m.downloads >= 1_000_000
                             ? `${(m.downloads / 1_000_000).toFixed(1)}M`
-                            : `${(m.downloads / 1_000).toFixed(0)}K`
+                            : m.downloads >= 1_000
+                              ? `${(m.downloads / 1_000).toFixed(0)}K`
+                              : m.downloads.toLocaleString()
                           : '—'}
                       </td>
                       <td className="model-storage">
