@@ -220,17 +220,20 @@ class VocabularyUMAPService:
                 self._original.flush()
 
         proxy = None
+        success = False
         if progress_callback is not None:
             proxy = _StdoutProxy(_original_stdout, progress_callback, _epoch_re)
             sys.stdout = proxy
 
         try:
             positions_3d = self._reducer.fit_transform(scaled_embeddings)
+            success = True
         finally:
             if proxy is not None:
                 # tqdm output is buffered — the final "completed N/N epochs"
-                # line may never appear. Fire the final callback manually.
-                if proxy._last_total > 0 and proxy._last_epoch < proxy._last_total:
+                # line may never appear. Fire the final callback manually
+                # only if fit_transform completed successfully.
+                if success and proxy._last_total > 0 and proxy._last_epoch < proxy._last_total:
                     progress_callback(proxy._last_total, proxy._last_total)
                 sys.stdout = _original_stdout
         

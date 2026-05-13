@@ -331,7 +331,6 @@ async def get_loading_status():
         stage=state.stage.value,
         message=state.message,
         progress=state.progress,
-        detail=None,
         error=state.error,
         model_name=state.model_name,
         vocab_size=state.vocab_size,
