@@ -1,8 +1,8 @@
 """
 Tests for GET /vocabulary/cluster and GET /vocabulary/validate endpoints.
 
-These endpoints require a fitted vocabulary UMAP in memory. Tests inject a
-synthetic VocabularyCache directly into the global service instance so no model
+These endpoints require a fitted vocabulary projection in memory. Tests inject a
+synthetic projection state directly into api.routes._projection_state so no model
 weights are needed.
 """
 import sys
@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from services.vocabulary_umap import VocabularyUMAPService, VocabularyCache, get_vocabulary_umap_service
+from api import routes as _routes_module
 from services.vocabulary_clustering import (
     clear_cluster_state,
     get_cluster_state,
@@ -22,8 +22,6 @@ from services.vocabulary_clustering import (
     _get_state_path,
     _load_state_from_disk,
 )
-
-import services.vocabulary_umap as _umap_module
 
 client = TestClient(app)
 
@@ -42,16 +40,17 @@ def _make_clustered_positions(n_per_cluster: int = 20, n_clusters: int = 3, nois
     return np.vstack(pts)
 
 
-def _make_cache(positions: np.ndarray, token_texts: list[str] | None = None) -> VocabularyCache:
+def _make_projection_state(positions: np.ndarray, token_texts: list[str] | None = None) -> dict:
     n = len(positions)
     texts = token_texts or [f"tok_{i}" for i in range(n)]
-    return VocabularyCache(
-        model_hash="test1234abcd",
-        model_name="test-model",
-        token_ids=list(range(n)),
-        token_texts=texts,
-        positions_3d=positions,
-    )
+    return {
+        "positions": positions,
+        "token_texts": texts,
+        "token_ids": list(range(n)),
+        "model_name": "test-model",
+        "projection_method": "umap",
+        "cache_key": "test-model:60:umap",
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -64,41 +63,27 @@ def reset_cluster_state():
 
 @pytest.fixture()
 def injected_vocab(monkeypatch):
-    """Inject a synthetic VocabularyCache into the global UMAP service."""
+    """Inject a synthetic projection state into the global route module."""
     positions = _make_clustered_positions(n_per_cluster=20, n_clusters=3)
-    cache = _make_cache(positions)
-
-    svc = VocabularyUMAPService.__new__(VocabularyUMAPService)
-    svc._cache = cache
-    svc._model_hash = cache.model_hash
-
-    monkeypatch.setattr(_umap_module, "_vocabulary_umap_service", svc)
-    return cache
+    state = _make_projection_state(positions)
+    monkeypatch.setattr(_routes_module, "_projection_state", state)
+    return state
 
 
 @pytest.fixture()
 def injected_vocab_words(monkeypatch):
-    """Inject a cache with real English words so WordNet can label some of them."""
-    # 3 tight clusters × 20 pts each
+    """Inject a projection state with real English words so WordNet can label some of them."""
     positions = _make_clustered_positions(n_per_cluster=20, n_clusters=3)
     n = len(positions)
-    # Mix of real words and synthetic tokens
     real_words = [
         "cat", "dog", "bird", "fish", "horse", "cow", "pig", "fox",
         "run", "jump", "walk", "swim", "fly", "eat", "sleep", "talk",
         "big", "small", "fast", "slow",
     ]
-    texts = []
-    for i in range(n):
-        texts.append(real_words[i % len(real_words)])
-
-    cache = _make_cache(positions, token_texts=texts)
-    svc = VocabularyUMAPService.__new__(VocabularyUMAPService)
-    svc._cache = cache
-    svc._model_hash = cache.model_hash
-
-    monkeypatch.setattr(_umap_module, "_vocabulary_umap_service", svc)
-    return cache
+    texts = [real_words[i % len(real_words)] for i in range(n)]
+    state = _make_projection_state(positions, token_texts=texts)
+    monkeypatch.setattr(_routes_module, "_projection_state", state)
+    return state
 
 
 # ---------------------------------------------------------------------------
@@ -106,15 +91,13 @@ def injected_vocab_words(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_cluster_requires_vocabulary_fitted():
-    """Returns 400 if no vocabulary UMAP is fitted."""
-    import services.vocabulary_umap as mod
-    original = mod._vocabulary_umap_service
-    # Ensure no service is set
-    mod._vocabulary_umap_service = None
+    """Returns 400 if no vocabulary projection is fitted."""
+    original = _routes_module._projection_state
+    _routes_module._projection_state = None
     try:
         response = client.get("/api/vocabulary/cluster")
     finally:
-        mod._vocabulary_umap_service = original
+        _routes_module._projection_state = original
     assert response.status_code == 400
     assert "not fitted" in response.json()["detail"].lower()
 
@@ -143,17 +126,17 @@ def test_cluster_response_schema(injected_vocab):
 def test_cluster_total_tokens_matches_vocab(injected_vocab):
     response = client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
     data = response.json()
-    assert data["total_tokens"] == len(injected_vocab.token_ids)
+    assert data["total_tokens"] == len(injected_vocab["token_ids"])
 
 
 def test_cluster_token_cluster_ids_length(injected_vocab):
     response = client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
     data = response.json()
-    assert len(data["token_cluster_ids"]) == len(injected_vocab.token_ids)
+    assert len(data["token_cluster_ids"]) == len(injected_vocab["token_ids"])
 
 
 def test_cluster_finds_clusters_in_separable_data(injected_vocab):
-    """Three tightly packed, well-separated groups should form ≥1 cluster."""
+    """Three tightly packed, well-separated groups should form >=1 cluster."""
     response = client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
     data = response.json()
     assert data["n_clusters"] >= 1
@@ -194,10 +177,10 @@ def test_validate_requires_clusters_computed():
 
 
 def test_validate_returns_400_on_stale_cluster_state(injected_vocab, monkeypatch):
-    """Returns 400 if cluster state model_hash doesn't match the current vocab."""
+    """Returns 400 if cluster state model_hash doesn't match the current projection."""
     from services.vocabulary_clustering import set_cluster_state, VocabularyClusterState
 
-    stale_labels = np.zeros(len(injected_vocab.token_ids), dtype=int)
+    stale_labels = np.zeros(len(injected_vocab["token_ids"]), dtype=int)
     set_cluster_state(VocabularyClusterState(
         labels=stale_labels,
         model_hash="completely_different_hash",
@@ -214,7 +197,7 @@ def test_validate_returns_400_on_stale_cluster_state(injected_vocab, monkeypatch
 
 
 # ---------------------------------------------------------------------------
-# /vocabulary/validate — happy path (cluster → validate round-trip)
+# /vocabulary/validate — happy path (cluster -> validate round-trip)
 # ---------------------------------------------------------------------------
 
 def test_validate_after_cluster_returns_200(injected_vocab_words):
@@ -242,7 +225,6 @@ def test_validate_metrics_schema(injected_vocab_words):
 def test_validate_cluster_annotations_present(injected_vocab_words):
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
     data = client.get("/api/vocabulary/validate?annotator=mock").json()
-    # One annotation per non-noise cluster
     n_clusters = data["metrics"]["n_clusters"]
     assert len(data["cluster_annotations"]) == n_clusters
 
@@ -259,7 +241,7 @@ def test_validate_cluster_annotation_schema(injected_vocab_words):
 
 
 def test_validate_silhouette_present_when_enough_clusters(injected_vocab_words):
-    """Silhouette and CH scores should be computed when ≥2 clusters exist."""
+    """Silhouette and CH scores should be computed when >=2 clusters exist."""
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
     metrics = client.get("/api/vocabulary/validate?annotator=mock").json()["metrics"]
     n = metrics["n_clusters"]
@@ -290,14 +272,13 @@ def test_cluster_state_persists_to_disk():
         noise_fraction=0.25,
         min_cluster_size=5,
         min_samples=2,
-        embedding_space="positions_3d",
+        embedding_space="umap",
     )
     set_cluster_state(state)
 
     path = _get_state_path()
     assert path.exists(), "Cluster state should be saved to disk"
 
-    # Clean up
     clear_cluster_state()
 
 
@@ -311,23 +292,20 @@ def test_cluster_state_loads_from_disk_when_memory_empty():
         noise_fraction=0.25,
         min_cluster_size=5,
         min_samples=2,
-        embedding_space="positions_3d",
+        embedding_space="umap",
     )
     set_cluster_state(state)
 
-    # Simulate worker restart: clear in-memory state only
     import services.vocabulary_clustering as _vc
     with _vc._cluster_lock:
         _vc._cluster_state = None
 
-    # get_cluster_state should load from disk
     loaded = get_cluster_state()
     assert loaded is not None
     assert loaded.model_hash == "test_hash_5678"
     assert loaded.n_clusters == 2
     np.testing.assert_array_equal(loaded.labels, labels)
 
-    # Clean up
     clear_cluster_state()
 
 
@@ -366,7 +344,6 @@ def test_cluster_state_round_trip_preserves_all_fields():
 
     set_cluster_state(original)
 
-    # Simulate worker restart
     import services.vocabulary_clustering as _vc
     with _vc._cluster_lock:
         _vc._cluster_state = None
@@ -384,20 +361,16 @@ def test_cluster_state_round_trip_preserves_all_fields():
     clear_cluster_state()
 
 
-def test_cluster_state_invalidation_on_umap_refit(injected_vocab):
-    """UMAP refit clears cluster state, requiring re-clustering."""
-    # First cluster
+def test_cluster_state_invalidation_on_projection_refit(injected_vocab):
+    """Projection refit clears cluster state, requiring re-clustering."""
     r1 = client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
     assert r1.status_code == 200
 
-    # Validate should work
     r2 = client.get("/api/vocabulary/validate?annotator=mock")
     assert r2.status_code == 200
 
-    # Simulate UMAP refit (this calls clear_cluster_state)
     clear_cluster_state()
 
-    # Validate should now fail with stale state
     r3 = client.get("/api/vocabulary/validate?annotator=mock")
     assert r3.status_code == 400
     assert "cluster" in r3.json()["detail"].lower()

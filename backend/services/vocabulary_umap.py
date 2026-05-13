@@ -91,12 +91,19 @@ class VocabularyUMAPService:
         self._cache: Optional[VocabularyCache] = None
         self._model_hash: Optional[str] = None
     
-    def _compute_model_hash(self, model_name: str, vocab_size: int) -> str:
+    def _compute_model_hash(
+        self,
+        model_name: str,
+        vocab_size: int,
+        embedding_space: str = "input_embeddings",
+        projection_method: str = "umap",
+    ) -> str:
         """Compute hash for cache invalidation."""
         # Include all layout-affecting parameters so cache is invalidated whenever
-        # the UMAP configuration changes (e.g., random_state/seed experiments).
+        # any configuration changes.
         key = (
             f"{model_name}:{vocab_size}:"
+            f"{embedding_space}:{projection_method}:"
             f"{self.n_components}:{self.n_neighbors}:{self.min_dist}:"
             f"{self.metric}:{self.random_state}"
         )
