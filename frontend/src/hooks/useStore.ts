@@ -38,7 +38,6 @@ export interface LoadingStatus {
   stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'annotating_vocabulary' | 'ready' | 'error'
   message: string
   progress: number | null
-  detail: string | null
   error: string | null
   modelName: string | null
   vocabSize: number | null

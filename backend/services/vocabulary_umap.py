@@ -206,6 +206,8 @@ class VocabularyUMAPService:
                 self._callback = callback
                 self._pattern = pattern
                 self._buf = ""
+                self._last_epoch = 0
+                self._last_total = 0
 
             def write(self, text):
                 self._original.write(text)
@@ -217,18 +219,29 @@ class VocabularyUMAPService:
                         line, self._buf = self._buf.split("\n", 1)
                         m = self._pattern.search(line)
                         if m:
-                            self._callback(int(m.group(1)), int(m.group(2)))
+                            self._last_epoch = int(m.group(1))
+                            self._last_total = int(m.group(2))
+                            self._callback(self._last_epoch, self._last_total)
 
             def flush(self):
                 self._original.flush()
 
+        proxy = None
+        success = False
         if progress_callback is not None:
-            sys.stdout = _StdoutProxy(_original_stdout, progress_callback, _epoch_re)
+            proxy = _StdoutProxy(_original_stdout, progress_callback, _epoch_re)
+            sys.stdout = proxy
 
         try:
             positions_3d = self._reducer.fit_transform(scaled_embeddings)
+            success = True
         finally:
-            if progress_callback is not None:
+            if proxy is not None:
+                # tqdm output is buffered — the final "completed N/N epochs"
+                # line may never appear. Fire the final callback manually
+                # only if fit_transform completed successfully.
+                if success and proxy._last_total > 0 and proxy._last_epoch < proxy._last_total:
+                    progress_callback(proxy._last_total, proxy._last_total)
                 sys.stdout = _original_stdout
         
         # Free scaled embeddings
