@@ -28,7 +28,6 @@ class StatusState:
     stage: LoadingStage = LoadingStage.IDLE
     message: str = "Initializing..."
     progress: Optional[float] = None  # 0.0 to 1.0, None if indeterminate
-    detail: Optional[str] = None  # Additional detail like "Loading weights: 80%"
     error: Optional[str] = None
     started_at: Optional[datetime] = None
     model_name: Optional[str] = None
@@ -57,7 +56,6 @@ class StatusTracker:
                 stage=self._state.stage,
                 message=self._state.message,
                 progress=self._state.progress,
-                detail=self._state.detail,
                 error=self._state.error,
                 started_at=self._state.started_at,
                 model_name=self._state.model_name,
@@ -73,11 +71,11 @@ class StatusTracker:
             )
     
     def set_loading_model(self, model_name: str, cached: bool = False) -> None:
-        """Set status to loading model.
+        """Set status to loading model (compact single message).
         
         Args:
-            model_name: Display name of the model
-            cached: True if model weights already on disk, False if downloading
+            model_name: Short display name (last segment of model ID)
+            cached: True if model weights already on disk
         """
         with self._state_lock:
             prefix = "Loading" if cached else "Downloading"
@@ -88,59 +86,55 @@ class StatusTracker:
                 started_at=datetime.now(),
             )
     
-    def set_model_progress(self, progress: Optional[float] = None, detail: str = "") -> None:
-        """Update model loading progress or an indeterminate detail message."""
+    def set_model_progress(self, message: str, progress: Optional[float] = None) -> None:
+        """Update the full status message and optional progress bar value."""
         with self._state_lock:
-            self._state.progress = progress
-            if detail:
-                self._state.detail = detail
-    
-    def set_extracting_embeddings(self, vocab_size: int) -> None:
-        """Set status to extracting vocabulary embeddings."""
-        with self._state_lock:
-            self._state.stage = LoadingStage.EXTRACTING_EMBEDDINGS
-            self._state.message = f"Extracting embeddings for {vocab_size:,} tokens"
-            self._state.vocab_size = vocab_size
-            self._state.progress = 0.0  # Start at 0%
-            self._state.detail = "Starting extraction..."
-    
-    def set_extraction_progress(self, processed: int, total: int) -> None:
-        """Update embedding extraction progress."""
-        with self._state_lock:
-            if total > 0:
-                self._state.progress = processed / total
-                self._state.detail = f"Processed {processed:,} / {total:,} tokens"
-    
-    def set_fitting_umap(self, n_tokens: int) -> None:
-        """Set status to fitting UMAP."""
-        with self._state_lock:
-            self._state.stage = LoadingStage.FITTING_UMAP
-            self._state.message = f"Computing UMAP positions for {n_tokens:,} tokens"
-            self._state.progress = None
-            self._state.detail = "This may take several minutes..."
-    
-    def set_umap_progress(self, phase: str, progress: Optional[float] = None) -> None:
-        """Update UMAP fitting progress."""
-        with self._state_lock:
-            self._state.detail = phase
+            self._state.message = message
             if progress is not None:
                 self._state.progress = progress
     
+    def set_extracting_embeddings(self, vocab_size: int) -> None:
+        """Set status to extracting vocabulary embeddings (compact)."""
+        with self._state_lock:
+            self._state.stage = LoadingStage.EXTRACTING_EMBEDDINGS
+            self._state.message = "Extracting embeddings..."
+            self._state.progress = 0.0
+            self._state.vocab_size = vocab_size
+    
+    def set_extraction_progress(self, processed: int, total: int) -> None:
+        """Update embedding extraction progress (compact: percentage only)."""
+        with self._state_lock:
+            if total > 0:
+                pct = round(processed / total * 100)
+                self._state.message = f"Extracting embeddings... {pct}%"
+                self._state.progress = processed / total
+    
+    def set_fitting_umap(self, n_tokens: int) -> None:
+        """Set status to fitting UMAP (compact)."""
+        with self._state_lock:
+            self._state.stage = LoadingStage.FITTING_UMAP
+            self._state.message = "Fitting UMAP..."
+            self._state.progress = None
+    
+    def set_umap_progress(self, epoch: int, total: int) -> None:
+        """Update UMAP fitting progress (compact: epoch count)."""
+        with self._state_lock:
+            self._state.message = f"Fitting UMAP... Epoch {epoch}/{total}"
+            self._state.progress = epoch / total
+    
     def set_annotating_vocabulary(self, n_tokens: int) -> None:
-        """Set status to annotating vocabulary tokens."""
+        """Set status to annotating vocabulary tokens (compact)."""
         with self._state_lock:
             self._state.stage = LoadingStage.ANNOTATING_VOCABULARY
-            self._state.message = f"Annotating {n_tokens:,} tokens"
+            self._state.message = "Annotating vocabulary..."
             self._state.progress = None
-            self._state.detail = "Looking up labels…"
-
+    
     def set_ready(self) -> None:
         """Set status to ready."""
         with self._state_lock:
             self._state.stage = LoadingStage.READY
             self._state.message = "Ready"
             self._state.progress = 1.0
-            self._state.detail = None
             self._state.error = None
     
     def set_error(self, error: str) -> None:
@@ -148,7 +142,7 @@ class StatusTracker:
         with self._state_lock:
             self._state.stage = LoadingStage.ERROR
             self._state.error = error
-            self._state.message = "Error occurred"
+            self._state.message = f"Error: {error}"
 
 
 def get_status_tracker() -> StatusTracker:

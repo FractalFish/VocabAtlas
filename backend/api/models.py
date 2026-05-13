@@ -341,7 +341,6 @@ class LoadingStatusResponse(BaseModel):
     stage: str = Field(..., description="Current loading stage: idle, loading_model, extracting_embeddings, fitting_umap, ready, error")
     message: str = Field(..., description="Human-readable status message")
     progress: Optional[float] = Field(default=None, description="Progress 0.0-1.0, null if indeterminate")
-    detail: Optional[str] = Field(default=None, description="Additional detail like current sub-task")
     error: Optional[str] = Field(default=None, description="Error message if stage is 'error'")
     model_name: Optional[str] = Field(default=None, description="Name of model being loaded")
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if known")

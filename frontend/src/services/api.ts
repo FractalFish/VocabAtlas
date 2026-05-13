@@ -128,7 +128,6 @@ export interface LoadingStatus {
   stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'annotating_vocabulary' | 'ready' | 'error'
   message: string
   progress: number | null
-  detail: string | null
   error: string | null
   modelName: string | null
   vocabSize: number | null
@@ -183,7 +182,6 @@ export const api = {
       stage: data.stage,
       message: data.message,
       progress: data.progress,
-      detail: data.detail,
       error: data.error,
       modelName: data.model_name,
       vocabSize: data.vocab_size,
@@ -211,7 +209,6 @@ export const api = {
           stage: data.stage,
           message: data.message,
           progress: data.progress,
-          detail: data.detail,
           error: data.error,
           modelName: data.model_name,
           vocabSize: data.vocab_size,
