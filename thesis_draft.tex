@@ -1,0 +1,766 @@
+
+
+\documentclass[12pt,english]{report}
+\usepackage[a4paper, margin=1in, top=1.2in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{xspace}
+\usepackage{fancyhdr}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[colorlinks=true, linkcolor=blue, urlcolor=blue, citecolor=blue]{hyperref}
+\usepackage{enumitem}
+\usepackage{parskip}
+\usepackage{setspace}
+\onehalfspacing
+
+% -------- page style ----------------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textit{Thesis Draft --- Chapters 1--3}}
+\rhead{\small\textit{Abdullahi \& Khalil, KTH VT26}}
+\cfoot{\thepage}
+\setlength{\headheight}{15pt}
+
+% -------- convenience macros --------------------------------
+\newcommand{\eg}{e.g.,\xspace}
+\newcommand{\ie}{i.e.,\xspace}
+\newcommand{\etc}{etc.\xspace}
+
+% ============================================================
+\begin{document}
+% ============================================================
+
+% ---- title page (informal draft) ---------------------------
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+{\LARGE\bfseries A 3D Visualization System for\\[0.3em]
+LLM Generation Trajectories in Latent Space\par}
+\vspace{0.8cm}
+{\large\itshape Bachelor's Degree Project Thesis Draft\\[0.2em]
+KTH Royal Institute of Technology\\[0.2em]
+Course II142X, VT26\par}
+\vspace{1.2cm}
+{\large
+\textsc{Ante Abdullahi} \quad \texttt{anteab@kth.se}\\[0.3em]
+\textsc{Khalil Khalil} \quad \texttt{kkhalil@kth.se}\par}
+\vspace{0.6cm}
+{\normalsize
+Supervisor: Zhenyu Li\\[0.2em]
+Examiner: Ki Won Sung\par}
+\vspace{0.6cm}
+{\normalsize 2026-04-16 (draft)\par}
+\vfill
+{\small\itshape
+Keywords: Large Language Models, Latent Space Visualization,\\
+Generation Trajectory, Dimensionality Reduction,\\
+Level-of-Detail Rendering, Mechanistic Interpretability\par}
+\end{titlepage}
+
+% ---- table of contents -------------------------------------
+\tableofcontents
+\cleardoublepage
+
+% ---- list of acronyms (placeholder for kththesis glossary) -
+\chapter*{List of Acronyms and Abbreviations}
+\addcontentsline{toc}{chapter}{List of Acronyms and Abbreviations}
+\markboth{List of Acronyms and Abbreviations}{}
+
+\begin{tabular}{@{}lp{0.75\textwidth}@{}}
+\toprule
+\textbf{Acronym} & \textbf{Meaning} \\
+\midrule
+ARI     & Adjusted Rand Index \\
+BERT    & Bidirectional Encoder Representations from Transformers \\
+BoW     & Bag-of-Words \\
+CBOW    & Continuous Bag-of-Words \\
+DSR     & Design Science Research \\
+ELMo    & Embeddings from Language Models \\
+GPT     & Generative Pre-trained Transformer \\
+HDBSCAN & Hierarchical Density-Based Spatial Clustering of Applications with Noise \\
+JSD     & Jensen-Shannon Divergence \\
+LLM     & Large Language Model \\
+LOD     & Level of Detail \\
+LSTM    & Long Short-Term Memory \\
+NLP     & Natural Language Processing \\
+NMI     & Normalised Mutual Information \\
+ONNX    & Open Neural Network Exchange \\
+PCA     & Principal Component Analysis \\
+TF-IDF  & Term Frequency--Inverse Document Frequency \\
+t-SNE   & t-distributed Stochastic Neighbour Embedding \\
+UMAP    & Uniform Manifold Approximation and Projection \\
+WebGL   & Web Graphics Library \\
+\bottomrule
+\end{tabular}
+
+\cleardoublepage
+
+% ============================================================
+%  CHAPTER 1: INTRODUCTION
+% ============================================================
+\chapter{Introduction}
+\label{ch:introduction}
+
+This chapter introduces the problem that this thesis addresses, establishes the context and motivation for the work, states the research question and goals, and outlines the structure of the thesis.
+
+\section{Background}
+\label{sec:background}
+
+Natural language processing (NLP) has become deeply embedded in everyday technology. Search engines have been powered by transformer-based models since Google deployed BERT to improve its search results in 2019~\cite{nayak2019bert}. Virtual assistants, content moderation systems, and clinical decision-support tools all rely on NLP to process and generate natural language.
+
+
+At the core of these applications are Large Language Models (LLMs) built on the Transformer architecture~\cite{vaswani2017attention}. The LLMs represent language as dense vectors in high-dimensional spaces. These internal representations, collectively referred to as the model's \textit{latent space} (the continuous vector space in which a model encodes its learned knowledge), determine which words cluster together semantically, how the model navigates between conceptual regions during text generation, and why one word is ultimately chosen over another. Yet users only ever see the model's linear text output. The internal structure remains hidden.
+
+% Several visualization tools have explored different facets of this opacity, from tools that let users explore word-level relationships in a model's vocabulary~\cite{smilkov2016embedding} to interactive walkthroughs of model architecture~\cite{bbycroft2023llm, cho2024transformer} and analysis of how models organize information in their internal representations~\cite{ning2025visualizing}. However, no existing tool combines a navigable map of an LLM's vocabulary embedding space with visual tracking of the model's generation trajectory through it. This thesis addresses that gap.
+
+Several visualization tools have explored different facets of this opacity. Some let users explore word-level relationships in a model's vocabulary~\cite{smilkov2016embedding}, revealing how the model groups similar words together, but only for older, non-generative models. Others provide interactive walkthroughs of model architecture~\cite{bbycroft2023llm, cho2024transformer}, showing how data flows through the network's layers, but without revealing how the model's vocabulary is organized. Still others analyse how models structure information in their internal representations~\cite{ning2025visualizing}, but as static research outputs rather than interactive tools.
+ 
+Being able to see how a model organizes its vocabulary, which words it considers related, which domains it separates, and how it navigates between them during text generation, would give researchers and developers a way to inspect whether the model's internal structure matches expectations and to diagnose unexpected behaviour. The sequence of vocabulary positions the model visits as it produces text, one token at a time, is what we call the \textit{generation trajectory}. No existing tool, however, combines a navigable map of an LLM's vocabulary embedding space with visual tracking of the generation trajectory through it. This thesis addresses that gap.
+
+\section{Problem}
+\label{sec:problem}
+
+
+The core problem is one of transparency. Modern LLMs encode language into high-dimensional spaces that are inaccessible to direct human inspection. This opacity has practical consequences: biases embedded in model representations are difficult to detect without interpretability tools~\cite{bolukbasi2016debiasing}, and regulatory frameworks such as the EU AI Act~\cite{euaiact2024} increasingly require that AI systems be sufficiently transparent for human oversight. While several visualization tools exist (see Chapter~\ref{ch:background}), each addresses only an isolated aspect of this challenge. None shows both the spatial organization of the model's vocabulary and the path the model takes through that vocabulary during generation, in a single interactive visualization.
+
+
+
+
+\subsection{Research Question}
+\label{sec:researchQuestion}
+
+How can a dynamic Level-of-Detail architecture be used to construct a 3D web-based visualization of LLM generation trajectories, and do the resulting visualizations produce interpretable representations of the model's latent space structure?
+
+\noindent A 3D projection is chosen over 2D because it preserves more of the structure lost during dimensionality reduction, and it enables spatial navigation (zooming into clusters and rotating to reveal occluded regions) that flat scatter plots cannot offer.
+
+
+\subsection{Hypotheses}
+
+\begin{enumerate}
+    \item Vocabulary embeddings can be reduced via density-based clustering to a lightweight 3D macro-node landscape that visually exposes the model's internal semantic organization, for example, grouping programming-related tokens separately from medical terminology.
+    \item The cluster-level visualization will produce visually separable trajectories for topically distinct prompts, and macro-node clusters will be labelable with coherent semantic topics based on their constituent vocabulary. This is operationalised quantitatively via Jensen-Shannon divergence of cluster-distribution histograms (Section~\ref{sec:trajectorySeparabilityMethod}) and assessed qualitatively through visual inspection.
+\end{enumerate}
+
+
+\section{Purpose}
+\label{sec:purpose}
+
+The purpose of this thesis is twofold. First, it aims to improve the transparency of LLM generation behaviour by providing a tool that makes the model's internal knowledge structure and generation trajectory visually accessible. Second, it contributes to the NLP interpretability research community by introducing a new visualization class, a dynamic clustered vocabulary map with trajectory tracking, that complements existing approaches reviewed in Chapter~\ref{ch:background}. Only publicly available open-source LLMs and vocabulary data are used; no personal data or human subjects are involved. Energy consumption is mitigated by preferring smaller models where feasible.
+
+
+
+
+\section{Goals}
+\label{sec:goals}
+
+The goal of this project is to design, implement, and evaluate a web-based 3D visualization system that renders a compressed map of an LLM's vocabulary embedding space and animates the model's generation trajectory through it using a dynamic Level-of-Detail (LOD) architecture. This has been divided into the following sub-goals:
+
+\begin{enumerate}
+    \item \textbf{Data pipeline:} Build a backend that extracts vocabulary embeddings from an open-source LLM, reduces them to 3D via UMAP~\cite{mcinnes2018umap} (a dimensionality reduction algorithm), identifies semantic groupings using HDBSCAN~\cite{campello2013hdbscan} (a density-based clustering algorithm), and records the model's generation trajectory, including top candidate tokens at each step.
+    \item \textbf{3D frontend:} Develop an interactive web-based 3D visualization that renders the vocabulary landscape as a navigable scene and draws the generation trajectory through it, with a Level-of-Detail (LOD) mechanism that adapts rendering detail based on the user's viewpoint.
+    \item \textbf{Evaluation:} Assess semantic fidelity quantitatively using Normalized Mutual Information (NMI) and Adjusted Rand Index (ARI) (standard clustering quality metrics) against ground-truth topic labels. Assess trajectory interpretability both quantitatively, via Jensen-Shannon divergence of per-trajectory cluster distributions, and qualitatively through visual separability and cluster labelability.
+\end{enumerate}
+
+
+\section{Research Methodology}
+\label{sec:researchMethodology}
+
+This thesis follows Design Science Research (DSR)~\cite{hevner2004design}, a methodology appropriate when the primary contribution is a software artifact rather than a theorem or empirical study. DSR frames the project as iterative artifact construction and evaluation, aligning with the two-phase structure of this work: system development followed by structured evaluation. The full methodological details are presented in Chapter~\ref{ch:methods}.
+
+
+\section{Delimitations}
+\label{sec:delimitations}
+
+\begin{itemize}[nosep]
+    \item The system is evaluated on one or two open-source LLMs only; generalizability to proprietary models is not claimed.
+    \item The visualization captures how words are organized in the model's vocabulary, not the model's internal computational steps.
+    \item No formal user study is conducted; qualitative interpretability analysis is author-conducted, introducing self-assessment bias.
+    \item The pipeline may operate in batch mode; real-time streaming is not a hard requirement.
+\end{itemize}
+
+
+
+
+\section{Structure of the Thesis}
+\label{sec:structure}
+
+Chapter~\ref{ch:background} presents the technical background on text encoding, embedding representations, and the interpretability challenge, along with a review of related visualization tools and the identification of the research gap. Chapter~\ref{ch:methods} describes the Design Science Research methodology, the data collection and processing pipeline, the experimental design, and the evaluation framework.
+
+
+% ============================================================
+%  CHAPTER 2: BACKGROUND
+% ============================================================
+\chapter{Background}
+\label{ch:background}
+
+This chapter provides the technical background necessary to understand the thesis. Section~\ref{sec:textEncoding} traces the evolution of text encoding in NLP, from sparse symbolic representations to the dense contextual embeddings used by modern LLMs. Section~\ref{sec:dimReductionClustering} introduces the dimensionality reduction and clustering methods used to make high-dimensional embeddings visually accessible. Section~\ref{sec:interpretability} examines why interpretability has become a pressing concern. Section~\ref{sec:relatedWork} reviews existing visualization tools that have addressed different aspects of LLM transparency. Section~\ref{sec:bgSummary} summarizes the landscape and identifies the research gap that this thesis addresses.
+
+
+\section{Text Encoding in Natural Language Processing}
+\label{sec:textEncoding}
+
+To understand why the internal representations of modern language models are difficult to interpret, it is useful to trace how NLP systems have historically encoded text, and how each successive approach introduced new capabilities alongside new forms of opacity.
+
+
+\subsection{Sparse Representations}
+\label{sec:sparseRepresentations}
+
+Early NLP relied on sparse, high-dimensional representations that sacrificed semantic richness for computational simplicity. \textit{Bag-of-words} (BoW)~\cite{salton1975vector} represents a document as a vector where each element counts how often a word appears. BoW captures word frequency but discards word order: ``dog bites man'' and ``man bites dog'' produce identical representations. \textit{TF-IDF} (term frequency--inverse document frequency)~\cite{sparckjones1972idf} improved on BoW by weighting words according to how common they are across the whole corpus, amplifying rare discriminative terms while down-weighting ubiquitous words like ``the.'' \textit{One-hot encoding} assigns each word a binary vector with a single 1 at that word's index. Under this scheme the \textit{cosine similarity} (a standard measure of how close two vectors point in the same direction) between any two distinct words is exactly zero, meaning ``king'' and ``queen'' are treated as no more related than ``king'' and ``banana.'' None of these representations capture semantic meaning; they operate on surface-level statistics.
+
+
+\subsection{Static Embeddings}
+\label{sec:staticEmbeddings}
+
+A fundamental shift occurred with the introduction of \textit{distributed representations}, also called \textit{static embeddings}. These methods learn dense, low-dimensional vectors where geometric proximity encodes semantic similarity.
+
+Word2Vec~\cite{mikolov2013word2vec} trains a simple neural network on a word-prediction task. The \textit{Skip-gram} variant takes a target word and predicts its surrounding context words, while \textit{CBOW} (Continuous Bag-of-Words) does the reverse, predicting a centre word from its context. The learned internal weights become dense vectors, arrays of typically 100--300 numbers, that serve as each word's representation. The resulting geometry famously encodes semantic relationships as linear directions, for example, $\vec{\text{king}} - \vec{\text{man}} + \vec{\text{woman}} \approx \vec{\text{queen}}$, demonstrating that the vector space captures meaningful analogical structure.
+
+GloVe~\cite{pennington2014glove} takes a complementary approach by first counting how often every pair of words appears near each other across the entire corpus, then learning vectors that capture these co-occurrence patterns. Despite the different training strategies, GloVe and Word2Vec produce similar-quality embeddings.
+
+Both Word2Vec and GloVe are called \textit{static} embeddings because they produce a fixed lookup table: each word type maps to exactly one vector regardless of context. A word like ``bank'' receives the same vector whether it refers to a financial institution or a riverbank, effectively averaging all of its meanings into a single point. This is a fundamental limitation, but it also makes the embedding space straightforward to visualize: the vocabulary forms a fixed point cloud where every word has a stable location.
+
+
+\subsection{Contextual Embeddings}
+\label{sec:contextualEmbeddings}
+
+The static embedding limitation, one vector per word type, was overcome by models that generate representations as a function of the full input sentence, known as \textit{contextual embeddings}.
+
+ELMo~\cite{peters2018elmo} was the first major contextual model, using a bidirectional LSTM (Long Short-Term Memory), a type of recurrent neural network that processes text both left-to-right and right-to-left, trained as a language model. For each token, ELMo produces representations at different depths of the network and combines them with task-specific learned weights, allowing the same word to receive different vectors depending on its sentence context.
+
+BERT~\cite{devlin2019bert} replaced LSTMs with the Transformer architecture~\cite{vaswani2017attention}. Its key innovation is \textit{masked language modelling}: a fraction of input tokens are randomly masked, and the model predicts them using both left and right context simultaneously. Through \textit{self-attention}, a mechanism in which every token computes how relevant every other token is to its own meaning, each token's representation becomes a weighted combination of all other tokens in the input. After multiple layers, the word ``bank'' in ``I deposited money at the bank'' attends heavily to ``deposited'' and ``money,'' producing a representation entirely different from its vector in ``the river bank was muddy.''
+
+GPT~\cite{radford2019gpt2} uses \textit{autoregressive}, left-to-right Transformer decoding: each token can only attend to the tokens that came before it (a restriction called \textit{causal masking}), making GPT naturally suited for text generation. During generation, the model produces a vector of raw scores called \textit{logits}, one score per token in the vocabulary, which are converted into probabilities via a softmax function. The model then selects the next token according to these probabilities. Each selected token corresponds to a position in the embedding space, and the sequence of these positions across generation steps forms what we call the \textit{generation trajectory}: the path the model traces through its vocabulary as it writes.
+
+This trajectory is the central object that our visualization system renders. The logit lens technique~\cite{nostalgebraist2020logitlens} provides additional motivation: it showed that even intermediate layers of a transformer produce meaningful word-level predictions, suggesting that the vocabulary embedding space carries interpretable structure throughout the network rather than only at the final output.
+
+The distinction between static and contextual embeddings is critical for visualization. A static embedding space is a fixed point cloud that can be plotted once and explored interactively, ``king'' always occupies the same location. A contextual embedding space is dynamic: each occurrence of a word occupies a different position depending on its context, layer depth, and the full input sequence. This makes contextual models far more powerful but also far harder to visualize and interpret, and it is the core challenge that motivates the present thesis.
+
+
+\section{Dimensionality Reduction and Clustering}
+\label{sec:dimReductionClustering}
+
+The visualization system proposed in this thesis relies on two core algorithmic steps: reducing high-dimensional embedding vectors to three dimensions for spatial rendering, and grouping the resulting points into semantically coherent clusters to reveal structure in the vocabulary landscape. This section provides the technical background on both.
+
+\subsection{Dimensionality Reduction: PCA, t-SNE, and UMAP}
+\label{sec:dimReduction}
+
+Vocabulary embeddings typically have hundreds of dimensions (e.g., 768 for GPT-2 small). To render them in a 3D scene, a dimensionality reduction algorithm must project these vectors into three dimensions while preserving as much meaningful structure as possible. Three methods are widely used.
+
+\textit{Principal Component Analysis} (PCA) is a linear method that identifies the directions along which the data varies most and projects onto those directions. PCA is fast, deterministic, and preserves large-scale structure, but it cannot capture curved or nonlinear relationships between data points~\cite{mcinnes2018umap}. For embedding spaces where semantic clusters form complex shapes, PCA may flatten important distinctions.
+
+\textit{t-distributed Stochastic Neighbour Embedding} (t-SNE)~\cite{vandermaaten2008tsne} is a nonlinear method that arranges points so that nearby points in the original high-dimensional space remain nearby in the low-dimensional output. t-SNE excels at revealing local cluster structure, producing visually compelling groupings. However, it has significant drawbacks: it is computationally expensive ($O(n^2)$ in its exact form), does not preserve the distances \textit{between} clusters (two clusters may appear close or far apart regardless of their true relationship), and produces different layouts across runs due to random initialization.
+
+\textit{Uniform Manifold Approximation and Projection} (UMAP)~\cite{mcinnes2018umap} builds a mathematical model of the data's shape in high-dimensional space and then finds a low-dimensional layout that preserves that shape as faithfully as possible. UMAP shares t-SNE's ability to reveal local clusters but additionally preserves more of the global structure, the relative positions of clusters in the output more faithfully reflect their true distances. UMAP is also significantly faster than t-SNE, with near-linear scaling in practice, making it feasible for vocabularies of 50,000+ tokens. Key hyperparameters include \texttt{n\_neighbors} (controlling the balance between local and global structure) and \texttt{min\_dist} (controlling how tightly points are packed together).
+
+This thesis uses UMAP as the primary dimensionality reduction method because it offers the best combination of local cluster quality, global structure preservation, and computational scalability for vocabulary-sized datasets. PCA is retained as a deterministic fallback in case UMAP clustering proves uninterpretable.
+
+\subsection{Density-Based Clustering: HDBSCAN}
+\label{sec:hdbscan}
+
+After projection to 3D, the vocabulary points must be grouped into semantically coherent clusters to reveal structure in the embedding landscape. \textit{HDBSCAN} (Hierarchical Density-Based Spatial Clustering of Applications with Noise)~\cite{campello2013hdbscan} is a clustering algorithm that finds groups of densely packed points at multiple scales and extracts the most stable groupings. Unlike methods such as $k$-means, HDBSCAN does not require the number of clusters to be specified in advance and can discover clusters of varying density and irregular shape. It also explicitly identifies noise points, in this case tokens, that do not belong to any dense cluster, rather than forcing every point into a group.
+
+These properties make HDBSCAN well-suited for vocabulary embedding spaces, where the distribution of tokens is highly non-uniform: common function words (e.g., ``the,'' ``of''), domain-specific terms (e.g., ``mitochondria,'' ``recursive''), and subword fragments which are partial word pieces that arise from tokenization (e.g., ``un,'' ``\#\#ing''), occupy regions of very different density. A method like $k$-means would impose equally sized spherical clusters on this irregular landscape, distorting the natural semantic structure. HDBSCAN's key parameter, \texttt{min\_cluster\_size}, defines the minimum number of tokens required to form a cluster and will be tuned during early development (see Section~\ref{sec:risks}).
+
+
+\section{The Interpretability Challenge}
+\label{sec:interpretability}
+
+The need for interpretability in NLP systems is grounded in practical, theoretical, and regulatory concerns.
+
+On the practical side, Bolukbasi et al.~\cite{bolukbasi2016debiasing} demonstrated that Word2Vec embeddings trained on Google News encode systematic gender stereotypes: the analogy ``man:computer\_programmer :: woman:?'' yielded ``homemaker.'' The bias occupied a specific geometric direction in the embedding space, and could only be detected and mitigated because the static embedding structure was accessible to inspection. In modern contextual models, where representations are dynamic and context-dependent, such biases are far harder to locate without dedicated interpretability tools.
+
+On the theoretical side, Doshi-Velez and Kim~\cite{doshivelez2017interpretability} argued that interpretability is needed precisely when a model's formal optimization objective (minimizing loss) diverges from what we actually care about in practice, such as fairness, safety, and trust. Lipton~\cite{lipton2018mythos} further clarified that ``interpretability'' is underspecified as a concept, encompassing both \textit{transparency} (understanding the model's internal mechanisms) and \textit{post-hoc explanation} (explaining individual predictions after the fact), and that these serve diverse, sometimes conflicting goals including trust, causality, transferability, and ethical decision-making.
+
+Regulatory pressure has made interpretability an emerging legal requirement. The EU AI Act~\cite{euaiact2024} (Regulation 2024/1689), which entered into force on 1 August 2024, requires that high-risk AI systems be sufficiently transparent to enable deployers to interpret their output (Article~13) and mandates human oversight capabilities (Article~14). High-risk system rules take effect in August 2026, directly affecting NLP deployments in healthcare, employment, and law enforcement across the EU market.
+
+These three strands: practical harm; theoretical necessity; and legal mandate, converge on a shared conclusion: tools that make model internals visible are not optional. They are a precondition for responsible deployment of NLP systems in consequential domains.
+
+
+\section{Related Work}
+\label{sec:relatedWork}
+
+Interactive visualization has been the primary approach for making model internals accessible to human inspection. This section reviews five tools that have addressed different facets of the LLM transparency challenge.
+
+
+\subsection{Embedding Projector}
+\label{sec:embeddingProjector}
+
+Smilkov et al.~\cite{smilkov2016embedding} built a web-based interactive tool for exploring high-dimensional embeddings, integrated into TensorBoard and available as a standalone application. The tool supports three dimensionality reduction methods, PCA, t-SNE, and custom linear projections where users define semantic axes by entering word pairs (e.g., ``man'' vs.\ ``woman'') and provides interactive 3D navigation with features such as nearest-neighbour lookup and text search.
+
+The Embedding Projector was designed for \textit{static embeddings} such as Word2Vec~\cite{mikolov2013word2vec} and GloVe~\cite{pennington2014glove}. It cannot visualize how a word's representation changes across contexts, cannot show transformer internals, and is limited to vocabulary-level point-cloud exploration.
+
+
+\subsection{Bycroft's LLM Visualization}
+\label{sec:bycroft}
+
+Bycroft~\cite{bbycroft2023llm} published in 2023 a comprehensive 3D interactive visualization of a GPT-style transformer running actual inference, built in TypeScript with a custom WebGL2 renderer. The visualization traces data flow through every stage of the transformer pipeline, from tokenization and embedding through self-attention and feed-forward layers to the final output probabilities, allowing users to hover over individual values and see how data transforms at each step. The primary model is a nano-GPT with 48-dimensional embeddings trained to sort lists of letters; users can also view the architecture of GPT-2 and GPT-3 at scale, though without actual inference weights.
+
+The novelty lies in making the entire forward pass spatially navigable in 3D, giving users an intuitive geometric sense of how data flows through the architecture. However, the tool functions as a guided educational walkthrough rather than a free-form analytical tool: the inference pass is pre-computed on a fixed input, users cannot enter their own text, and there is no support for loading arbitrary models. Critically, it visualizes the \textit{computational pipeline}, how data transforms through layers, but does not visualize the \textit{representational geometry} of the embedding space. It shows architecture, not knowledge structure.
+
+
+\subsection{Transformer Explainer}
+\label{sec:transformerExplainer}
+
+Cho et al.~\cite{cho2024transformer} built an interactive web-based tool that runs a live GPT-2 (small, 124M parameters) entirely in the browser using ONNX Runtime Web (a framework for running machine learning models client-side in JavaScript), requiring no installation or special hardware. The key advance over Bycroft's visualization is true interactivity: users can type their own text and watch the model process it in real time. Components start collapsed at a high-level overview and can be expanded to reveal detailed mathematical operations, making transformer internals accessible to non-experts. The tool was presented at IEEE VIS 2024. Its main limitations are restriction to a single model with no support for custom models, no visualization of embedding geometry or vocabulary structure, and an educational rather than analytical focus.
+
+
+\subsection{Latent Space Geometry}
+\label{sec:latentGeometry}
+
+Ning et al.~\cite{ning2025visualizing} developed a systematic pipeline to extract and visualize the geometric structure of internal representations within transformer blocks, studying both GPT-2 Large (774M parameters) and LLaMA-7B (Meta's open-source 7-billion-parameter model). They capture activations at multiple points within each transformer block and apply PCA and UMAP for dimensionality reduction.
+
+Their most striking finding is a clear geometric separation between attention and feed-forward component outputs across intermediate layers, a pattern not previously documented. This work demonstrates that meaningful geometric patterns exist in LLM internal representations and can be revealed through dimensionality reduction. However, it operates as a research analysis pipeline rather than an interactive tool, and it does not track generation trajectories.
+
+
+\subsection{Circuit Tracing}
+\label{sec:circuitTracing}
+
+Amiesen et al.~\cite{amiesen2025circuit} at Anthropic approached interpretability from a fundamentally different direction: rather than visualizing \textit{what} representations look like, circuit tracing reveals \textit{how} the model computes. They decompose a model's internal layers into millions of interpretable features, individual units that respond to specific concepts or patterns and trace how these features causally influence each other across layers to produce the final output. Their findings include multi-step reasoning pathways (e.g., ``Dallas'' $\to$ Texas features $\to$ ``Austin''), poetry planning mechanisms where the model activates rhyming candidates before writing a line, and the computational roots of hallucinations.
+
+Circuit tracing operates at the level of internal features and causal pathways, complementing vocabulary-level visualization. It is the deepest existing probe into LLM internals, moving from ``what the space looks like'' to ``what computations happen within it.'' However, analysis takes hours of human effort for even short prompts, the method requires specialized sparse autoencoders trained per model, and it is not designed for real-time interactive exploration of the kind this thesis targets.
+
+
+\section{Summary}
+\label{sec:bgSummary}
+
+Table~\ref{tab:relatedWorkComparison} summarizes the five visualization tools reviewed in this chapter along the dimensions most relevant to the present thesis.
+
+\begin{table}[ht]
+\centering
+\caption{Comparison of existing LLM visualization tools.}
+\label{tab:relatedWorkComparison}
+\small
+\begin{tabular}{@{}p{2.6cm}p{1.8cm}p{1.8cm}p{1.6cm}p{1.6cm}p{2.2cm}@{}}
+\toprule
+\textbf{Tool} & \textbf{Shows embedding space} & \textbf{Tracks generation trajectory} & \textbf{User input} & \textbf{Interactive 3D} & \textbf{Primary focus} \\
+\midrule
+Embedding Projector~\cite{smilkov2016embedding} & Yes (static only) & No & No & Yes & Vocabulary exploration \\[4pt]
+Bycroft~\cite{bbycroft2023llm} & No & No & No & Yes & Architecture walkthrough \\[4pt]
+Transformer Explainer~\cite{cho2024transformer} & No & No & Yes & No & Pipeline interaction \\[4pt]
+Ning et al.~\cite{ning2025visualizing} & Yes (latent activations) & No & No & No & Geometry analysis \\[4pt]
+Circuit Tracing~\cite{amiesen2025circuit} & No & No & No & No & Causal mechanisms \\[4pt]
+\midrule
+\textbf{This thesis} & \textbf{Yes (vocabulary)} & \textbf{Yes} & \textbf{Yes} & \textbf{Yes} & \textbf{Knowledge structure + generation behaviour} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The table reveals a clear gap: no existing tool combines a view of the vocabulary embedding space with tracking of the generation trajectory through it. This thesis addresses that gap by constructing a navigable 3D map of an LLM's vocabulary embedding space, projected through UMAP and grouped by HDBSCAN to reveal semantic structure, combined with \textit{trajectory tracking}, a visual representation of the model's generation trajectory drawn through that space. A Level-of-Detail mechanism adapts rendering fidelity based on the user's viewpoint, maintaining interactive performance across large vocabularies. This combination allows users to see both \textit{where} words live in the model's knowledge structure and \textit{how} the model navigates that structure when producing text, a perspective that static point clouds, architectural walkthroughs, and circuit analysis cannot individually offer.
+
+
+% ============================================================
+%  CHAPTER 3: METHOD
+% ============================================================
+\chapter{Method}
+\label{ch:methods}
+
+This chapter describes the research methodology, data collection approach, experimental design, and evaluation framework used in this thesis. Section~\ref{sec:researchProcess} describes the overall research process. Section~\ref{sec:researchParadigm} details the research paradigm. Section~\ref{sec:dataCollection} describes data collection. Section~\ref{sec:experimentalDesign} presents the experimental design and system architecture. Section~\ref{sec:assessingReliability} discusses reliability and validity. Section~\ref{sec:plannedDataAnalysis} describes the planned data analysis. Section~\ref{sec:evaluationFramework} presents the evaluation framework. Section~\ref{sec:risks} identifies project risks and mitigation strategies.
+
+
+\section{Research Process}
+\label{sec:researchProcess}
+
+The thesis follows a two-phase process aligned with Design Science Research. The first phase (\textit{construction}) involves iterative development of the visualization artifact: building the embedding extraction and clustering pipeline, developing the 3D frontend, and integrating the LOD mechanism. The second phase (\textit{evaluation}) assesses the artifact against defined quality criteria using both quantitative metrics and qualitative analysis. Throughout both phases, supervisor check-ins occur biweekly with written progress updates, and feedback is sought at the pipeline-complete and frontend-complete milestones.
+
+
+\section{Research Paradigm}
+\label{sec:researchParadigm}
+
+This thesis adopts \textit{Design Science Research} (DSR)~\cite{hevner2004design} as its research paradigm. DSR is appropriate when the primary contribution is a purposeful artifact, a system, method, or tool, rather than a theorem, empirical observation, or statistical model. The paradigm frames research as an iterative cycle of artifact construction and evaluation, where knowledge is generated through the act of building and assessing the artifact against defined objectives.
+
+DSR was chosen over alternative paradigms for the following reasons. A purely \textit{empirical} approach (e.g., a controlled experiment or survey) would require a pre-existing visualization tool as a stimulus, which does not yet exist. A purely \textit{analytical} approach (e.g., mathematical proof of embedding properties) would not address the engineering challenge of building an interactive system. DSR naturally accommodates both: the artifact is the primary deliverable, and its evaluation generates empirical knowledge about whether the visualization achieves interpretable representations.
+
+Within DSR, we follow the seven guidelines proposed by Hevner et al.~\cite{hevner2004design}: produce a viable artifact, address a relevant problem, evaluate rigorously, provide clear contributions, employ rigorous construction methods, search the design space iteratively, and communicate results effectively. Each guideline maps directly onto the structure of this project, from the visualization system as the artifact to the NMI/ARI metrics and qualitative analysis as the evaluation.
+
+
+\section{Data Collection}
+\label{sec:dataCollection}
+
+The data used in this thesis is derived from a small, publicly available open-source LLM. The specific model is selected based on three criteria: it must use autoregressive generation (producing text one token at a time, which is what creates the generation trajectory), its weights must be publicly available, and its inference requirements should be modest enough for local execution during iterative development. No human subjects, personal data, or proprietary resources are involved.
+
+The data consists of two types. The first is the model's \textit{embedding matrix}, where each row represents a single token's learned position in the high-dimensional embedding space. This matrix is extracted directly from the model's published weights and constitutes the static vocabulary map that the visualization renders. UMAP projects this matrix into 3D coordinates, and HDBSCAN identifies cluster structure within the projection (see Section~\ref{sec:experimentalDesign}).
+
+The second type is a set of \textit{generation trajectories}, step-by-step records of the model's path through the vocabulary embedding space during text generation. At each autoregressive decoding step, the model produces logits over the full vocabulary, which are converted into probabilities. The selected token identifies a row in the embedding matrix, and that row's UMAP-projected 3D coordinates become the next point on the trajectory. Simultaneously, the top-$k$ candidate tokens (those with the highest probabilities at that step) are recorded to capture the model's decision neighbourhood. The value of $k$ is configurable. Multiple trajectories are collected across topically distinct prompts (technical, literary, factual) to enable comparative analysis. Inference uses greedy decoding with temperature-scaled logits (temperature = 0.7, top-$k$ = 10, top-$p$ = 0.9) and a fixed random seed to ensure reproducibility.
+
+
+% The data consists of two types:
+
+% \subsection{Vocabulary Embeddings}
+
+% The primary dataset is the model's \textit{embedding matrix}, where each row represents a single token's learned position in the high-dimensional embedding space. This matrix is extracted directly from the model's published weights and constitutes the static vocabulary map that the visualization renders. UMAP projects this matrix into 3D coordinates, and HDBSCAN identifies cluster structure within the projection (see Section~\ref{sec:experimentalDesign}).
+
+% \subsection{Generation Trajectories}
+
+% The second dataset is a set of \textit{generation trajectories}---step-by-step records of the model's path through the vocabulary embedding space during text generation. At each autoregressive decoding step, the model produces logits over the full vocabulary, which are converted into probabilities. The selected token identifies a row in the embedding matrix, and that row's UMAP-projected 3D coordinates become the next point on the trajectory. Simultaneously, the top-$k$ candidate tokens (those with the highest probabilities at that step) are recorded to capture the model's decision neighbourhood at each step. The value of $k$ is configurable.
+
+% Multiple trajectories are collected across topically distinct prompts (technical, literary, factual) to enable comparative analysis. Inference is run with a fixed temperature and random seed to ensure reproducibility.
+
+
+\section{Experimental Design}
+\label{sec:experimentalDesign}
+
+The system architecture consists of three components: a backend data pipeline, a 3D web-based frontend, and a Level-of-Detail (LOD) rendering mechanism.
+
+\subsection{Data Pipeline}
+
+The backend performs four operations:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Embedding extraction:} Load the pre-trained LLM and extract its full vocabulary embedding matrix.
+    \item \textbf{Dimensionality reduction:} Apply UMAP~\cite{mcinnes2018umap} to project the high-dimensional embeddings into 3D coordinates, preserving local and global neighbourhood structure. The random seed is fixed across all runs to ensure reproducibility.
+    \item \textbf{Clustering:} Apply HDBSCAN~\cite{campello2013hdbscan} to the 3D-projected embeddings to identify density-based semantic groupings. Each cluster represents a group of semantically related tokens.
+    \item \textbf{Trajectory extraction:} Run autoregressive inference on input prompts using greedy decoding with temperature-scaled logits (temperature = 0.7, top-$k$ = 10, top-$p$ = 0.9), recording the selected token and top-$k$ candidates at each decoding step. These are mapped to 3D coordinates via the embedding projection.
+\end{enumerate}
+
+\subsection{3D Frontend}
+
+The frontend renders the vocabulary embedding space as a navigable 3D scene. Users can zoom, rotate, and pan to explore the vocabulary landscape. Generation trajectories are drawn as complete paths through the space, with each step positioned at the selected token's 3D coordinates. Top-$k$ candidate tokens at each step can be displayed alongside the main path to show what alternatives the model considered.
+
+\subsection{Level-of-Detail Mechanism}
+
+To maintain interactive performance across vocabularies of tens of thousands of tokens, the system employs a Level-of-Detail (LOD) mechanism that adapts rendering fidelity based on the user's viewpoint. Regions close to the camera are rendered at full detail, while distant regions use progressively simplified representations. This allows the system to remain responsive during free navigation while preserving fine-grained detail in the region the user is inspecting.
+
+\subsection{Hardware and Software}
+
+The system is implemented as a web application with a Python backend and a JavaScript/TypeScript frontend. Development and evaluation are performed on consumer-grade hardware; the chosen model's modest inference requirements do not necessitate dedicated GPU resources.
+
+
+\section{Assessing Reliability and Validity}
+\label{sec:assessingReliability}
+
+\subsection{Validity of Method}
+
+DSR validity is assessed through the artifact's ability to satisfy its stated design objectives. The visualization is considered valid if: (1) the HDBSCAN clusters correspond to semantically coherent groupings (measured quantitatively), and (2) the generation trajectories produce separable paths for topically distinct prompts, assessed both quantitatively via Jensen-Shannon divergence of cluster-distribution histograms and qualitatively through visual inspection.
+
+\subsection{Reliability of Method}
+
+Reliability is ensured through two mechanisms. First, the UMAP random seed is fixed across all runs, ensuring that the same embeddings produce the same 3D layout. Second, the evaluation uses multiple prompts across distinct topic categories, reducing the risk that results are artifacts of a single prompt choice.
+
+\subsection{Data Validity}
+
+The embedding data is extracted directly from published model weights, introducing no measurement error. The trajectory data is recorded from deterministic greedy decoding runs with temperature-scaled logits (temperature = 0.7), ensuring that the same prompt produces the same trajectory.
+
+\subsection{Reliability of Data}
+
+The primary threat to data reliability is UMAP's known sensitivity to hyperparameters~\cite{mcinnes2018umap}. Multiple hyperparameter configurations will be tested, and the configuration that produces the most interpretable clusters will be selected and fixed for all subsequent experiments.
+
+
+\section{Planned Data Analysis}
+\label{sec:plannedDataAnalysis}
+
+\subsection{Quantitative Analysis: Semantic Fidelity}
+
+\textbf{Semantic fidelity} is measured by comparing HDBSCAN cluster assignments against ground-truth topic labels drawn from established lexical databases, for example, WordNet supersenses~\cite{miller1995wordnet} (broad semantic categories such as ``noun.food'' or ``verb.motion'') or BabelNet domains~\cite{navigli2012babelnet} (topic labels such as ``Medicine'' or ``Computing''), using two standard clustering metrics:
+
+\begin{itemize}[nosep]
+    \item \textbf{Normalized Mutual Information (NMI):} Measures the mutual dependence between cluster assignments and ground-truth labels, normalized to $[0, 1]$. Higher values indicate that cluster structure aligns with known semantic categories.
+    \item \textbf{Adjusted Rand Index (ARI):} Measures pairwise agreement between cluster assignments and ground-truth labels, adjusted for chance. ARI = 1 indicates perfect agreement; ARI = 0 indicates random assignment.
+\end{itemize}
+
+These metrics validate that the compression pipeline (UMAP + HDBSCAN) preserves meaningful semantic structure rather than producing arbitrary groupings.
+
+\subsection{Quantitative Analysis: Trajectory Separability}
+\label{sec:trajectorySeparabilityMethod}
+
+\textbf{Trajectory separability} is operationalised by comparing the cluster-distribution histograms of generation trajectories across topically distinct prompts. For each trajectory, a normalised histogram is computed over HDBSCAN cluster assignments, with noise points ($-1$ label) excluded. This histogram represents the proportional time the trajectory spends in each semantic cluster. The Jensen-Shannon divergence (JSD)~\cite{lin1991divergence}, a symmetric and bounded variant of the Kullback-Leibler divergence, is then computed between histograms. The square root of JSD satisfies the triangle inequality and forms a true metric~\cite{fuglede2004jensen}.
+
+Two complementary comparisons are performed:
+\begin{itemize}[nosep]
+    \item \textbf{Inter-topic JSD:} JSD between the average histograms of different topic categories (technical, literary, factual). Higher values indicate that trajectories from different topics occupy different regions of the cluster landscape.
+    \item \textbf{Intra-topic JSD:} Mean pairwise JSD between individual trajectories within the same topic category. This captures the natural variance of trajectories that share a topic but differ in prompt phrasing.
+\end{itemize}
+
+If inter-topic JSD substantially exceeds intra-topic JSD (ratio $\gg$ 1), the hypothesis that topic-distinct prompts produce separable trajectories is supported. A ratio near or below 1 indicates that within-topic variance dominates between-topic separation.
+
+\subsection{Qualitative Analysis: Interpretability}
+
+\textbf{Interpretability} is assessed by examining completed generation trajectories across topically distinct prompts (technical, literary, factual), complementing the quantitative JSD analysis (Section~\ref{sec:trajectorySeparabilityMethod}). Two criteria are evaluated:
+
+\begin{itemize}[nosep]
+    \item \textbf{Visual separability:} Do trajectories for different prompt topics follow visually distinct paths through the vocabulary landscape?
+    \item \textbf{Cluster labelability:} Can dominant clusters along a trajectory be coherently labeled based on their constituent vocabulary? For example, does a trajectory for a technical prompt pass primarily through clusters containing programming-related tokens?
+\end{itemize}
+
+This analysis is author-conducted rather than based on a formal user study, which introduces self-assessment bias acknowledged in the delimitations.
+
+\subsection{Software Tools}
+
+Quantitative metrics are computed using \texttt{scikit-learn} (NMI, ARI). Qualitative analysis is performed using the visualization artifact itself, supplemented by manual inspection of cluster membership lists.
+
+
+\section{Evaluation Framework}
+\label{sec:evaluationFramework}
+
+The evaluation framework integrates the quantitative and qualitative analyses into a structured assessment of the two hypotheses stated in Section~\ref{sec:researchQuestion}:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Hypothesis 1} (semantic structure preservation) is assessed primarily through NMI and ARI scores. The hypothesis is supported if scores are substantially above chance (ARI $\gg 0$) and consistent across multiple UMAP configurations with the selected hyperparameters.
+    \item \textbf{Hypothesis 2} (trajectory interpretability) is assessed both quantitatively and qualitatively. Quantitatively, JSD is computed between per-trajectory cluster-distribution histograms (Section~\ref{sec:trajectorySeparabilityMethod}); the hypothesis is supported if inter-topic divergence substantially exceeds intra-topic divergence (ratio $\gg$ 1). Qualitatively, visual separability and cluster labelability are assessed across at least three topically distinct prompt categories.
+\end{enumerate}
+
+If clustering fails to produce meaningful groupings despite hyperparameter tuning, PCA will be used as a reliable deterministic baseline, and the evaluation will pivot to assessing whether the simpler projection still reveals interpretable structure.
+
+\subsection{Quantitative Results: Trajectory Separability}
+\label{sec:h2results}
+
+A quantitative evaluation of Hypothesis~2 was performed on GPT-2 (124M parameters) using the methodology described in Section~\ref{sec:trajectorySeparabilityMethod}. Nine prompts were used---three technical, three literary, and three factual---with a 50-token generation limit per prompt. Trajectories were generated via greedy decoding with temperature-scaled logits (temperature = 0.7, top-$k$ = 10, top-$p$ = 0.9). Each trajectory step was assigned to an HDBSCAN cluster ($k$ = 133 clusters, 37.5\% noise) via nearest-centroid lookup, and a normalised cluster-distribution histogram was computed.
+
+Table~\ref{tab:jsdresults} reports the Jensen-Shannon divergence between topic-category averages (inter-topic) and within-category pairwise means (intra-topic).
+
+\begin{table}[ht]
+\centering
+\caption{Jensen-Shannon divergence between trajectory cluster distributions for GPT-2.}
+\label{tab:jsdresults}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Comparison} & \textbf{Mean JSD} & \textbf{Min JSD} & \textbf{Max JSD} \\
+\midrule
+technical vs.\ literary   & 0.2939 & --- & --- \\
+technical vs.\ factual    & 0.2582 & --- & --- \\
+literary vs.\ factual     & 0.2545 & --- & --- \\
+\midrule
+\textbf{Mean inter-topic} & \textbf{0.2688} & --- & --- \\
+\midrule
+technical (intra)         & 0.3922 & 0.1588 & 0.5118 \\
+literary (intra)          & 0.3835 & 0.3633 & 0.4194 \\
+factual (intra)           & 0.3959 & 0.3700 & 0.4388 \\
+\midrule
+\textbf{Mean intra-topic} & \textbf{0.3905} & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The mean inter-topic JSD ($0.27$) falls below the mean intra-topic JSD ($0.39$), yielding an inter-to-intra ratio of $0.69$. This indicates that trajectories from different topics are, on aggregate, \textit{less} divergent than trajectories within the same topic---the opposite of what strong separability would predict. Hypothesis~2 is therefore \textbf{partially supported}: while measurable structure exists, the hypothesised topical separation is weak. Possible confounding factors include the limited 50-token generation window, prompt-specific phrasing effects, and the current HDBSCAN hyperparameters (min\_cluster\_size = 30, min\_samples = 5).
+
+\section{Risks and Mitigation}
+\label{sec:risks}
+
+Table~\ref{tab:risks} identifies the primary risks to the project and the corresponding mitigation strategies.
+
+\begin{table}[ht]
+\centering
+\caption{Project risks and mitigation strategies.}
+\label{tab:risks}
+\small
+\begin{tabular}{@{}p{0.45\textwidth}p{0.50\textwidth}@{}}
+\toprule
+\textbf{Risk \& Consequence} & \textbf{Mitigation Strategy} \\
+\midrule
+\textbf{Uninterpretable clusters:} The clustering algorithm fails to produce meaningful semantic groupings from the projected embeddings, preventing evaluation of the core research question. & Multiple hyperparameter configurations will be tested early in development. If density-based clustering fails, PCA with manual thematic grouping will be used as a deterministic baseline. \\[6pt]
+\textbf{Non-deterministic projections:} The dimensionality reduction algorithm produces different layouts across runs, compromising reproducibility. & Random seeds are fixed throughout all experiments and all configuration parameters are logged. \\[6pt]
+\textbf{Pipeline processing too slow:} Embedding extraction or inference is too slow for iterative development, delaying frontend integration. & A small model is chosen for its modest compute requirements. If needed, embeddings and trajectories can be pre-computed offline. \\[6pt]
+\textbf{Timeline overrun:} Integration of all planned features takes longer than the allocated timeline, risking non-completion. & Features will be prioritized so that the core visualization (vocabulary map with trajectory) is completed first. The LOD mechanism and other refinements can be descoped without affecting the core research question. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\chapter{Implementation and Construction}
+\label{ch:whatYouDid}
+
+This chapter describes what has been implemented so far in the project and how the system has been constructed. The implementation follows the scope defined in Chapters 1--3: a web-based system for visualizing LLM latent space and generation trajectories in 3D, with dynamic level-of-detail rendering, clustering support, and evaluation utilities.
+
+\section{Software Design and System Structure}
+
+The implemented system is split into a backend and a frontend.
+
+The backend is implemented in Python using FastAPI. It exposes HTTP and Server-Sent Events (SSE) endpoints for model operations, dimensionality reduction, clustering, evaluation, and streaming of generation trajectories. The backend also includes model-provider abstractions and a status-tracking mechanism for long-running loading stages.
+
+The frontend is implemented in React with React Three Fiber/Three.js for interactive 3D visualization. It contains components for point-cloud rendering, trajectory rendering, interaction controls, and side-panel inspection of generated tokens and alternatives. Application state is centralized in a Zustand store.
+
+\section{Backend Implementation}
+
+\subsection{API Endpoints and Service Integration}
+
+The backend currently provides endpoints for:
+\begin{itemize}
+  \item health/status reporting (\texttt{/api/health}, \texttt{/api/status}),
+  \item status streaming via SSE (\texttt{/api/status/stream}),
+  \item embedding operations (\texttt{/api/embed}, \texttt{/api/embed/batch}),
+  \item clustering (\texttt{/api/cluster}),
+  \item dimensionality reduction (\texttt{/api/reduce}),
+  \item model loading (\texttt{/api/load-model}),
+  \item LOD configuration (\texttt{/api/lod/config}),
+  \item vocabulary position/status retrieval (\texttt{/api/vocabulary/status}, \texttt{/api/vocabulary/positions}),
+  \item trajectory generation streaming (\texttt{/api/generate}),
+  \item clustering evaluation metrics (\texttt{/api/evaluate}).
+\end{itemize}
+
+Model providers are managed through a global registry with locking, so provider initialization is handled in a thread-safe way.
+
+\subsection{Status Tracking and Streaming}
+
+A status tracker is implemented with explicit stages:
+\texttt{idle}, \texttt{loading\_model}, \texttt{extracting\_embeddings}, \texttt{fitting\_umap}, \texttt{ready}, and \texttt{error}.
+These stages are exposed both as polling status and as SSE updates, allowing the frontend to visualize progress during model and vocabulary preparation.
+
+\subsection{Trajectory Generation Pipeline}
+
+Trajectory generation is implemented as a streamed SSE flow. The stream emits \texttt{trajectory\_step}, \texttt{done}, and \texttt{error} events. Generation requests support both \texttt{top\_k} and \texttt{top\_p} parameters, which are forwarded to the selected model provider.
+
+For trajectory coordinates, the backend first attempts to use a pre-fitted vocabulary UMAP transform. If vocabulary UMAP is not available, it falls back to trajectory-local reduction.
+
+\subsection{Vocabulary UMAP and Caching}
+
+A dedicated vocabulary UMAP service is implemented to fit on full-vocabulary embeddings and then map new embeddings using \texttt{transform()} in the same coordinate space. This is used to maintain positional consistency between vocabulary cloud and generated trajectory steps.
+
+The fitted reducer, scaler, and vocabulary positions are cached to disk to avoid repeated full fitting. Cache storage is implemented with cross-platform path handling (including Windows local app-data paths).
+
+\subsection{Clustering and Evaluation Services}
+
+Clustering is implemented using native \texttt{sklearn.cluster.HDBSCAN} with centroid storage enabled. The service returns cluster labels, probabilities, and centroids, and includes handling of noise points (\texttt{-1} label).
+
+Prediction for unseen points is implemented through nearest-centroid assignment with distance-threshold rejection for noise.
+
+Evaluation support is implemented for NMI and ARI, including input validation (e.g., equal label lengths).
+
+\section{Frontend Implementation}
+
+\subsection{3D Scene and Visualization Components}
+
+The main viewer component renders the latent-space scene and combines:
+\begin{itemize}
+  \item vocabulary point cloud,
+  \item trajectory path and step nodes,
+  \item camera/orbit interaction,
+  \item status-aware overlays for loading and empty states.
+\end{itemize}
+
+\subsection{LOD Rendering Strategy}
+
+A chunked point-cloud component is implemented for scalable rendering. It combines spatial chunking with multiple detail levels and supports distant cluster-node visualization to reduce rendering cost while preserving global structure cues.
+
+\subsection{Trajectory Rendering and Interaction}
+
+The trajectory component renders connected generation steps and supports:
+\begin{itemize}
+  \item step-node styling based on token probability,
+  \item edge/step interaction with tooltip feedback,
+  \item branch visualization linked to top-\textit{p} mass,
+  \item use of vocabulary UMAP positions when available, with fallback geometry otherwise.
+\end{itemize}
+
+\subsection{Sidebar and Control Interfaces}
+
+The trajectory sidebar is implemented with token-step listing, search/filter behavior, expandable details, alternative-token display, and interaction hooks for hover/selection and camera focus actions.
+
+Visualization controls are implemented for node size, line width, text opacity, label distance/range, scene and camera toggles, presets, and keyboard shortcuts.
+
+\subsection{Frontend API and Data Mapping}
+
+The frontend API layer handles SSE streams for both status and generation. It also maps backend snake\_case fields to frontend camelCase structures used in state and components.
+
+\section{Verification Work Completed So Far}
+
+Implemented automated tests currently cover core backend and frontend state functionality:
+\begin{itemize}
+  \item backend API behavior for major routes and provider/error paths,
+  \item clustering service initialization, fitting/prediction, probability/centroid outputs, and edge cases,
+  \item dimensionality reduction service behavior for 2D/3D and fallback conditions,
+  \item evaluation service behavior (including agreement extremes and invalid input),
+  \item frontend store initialization and major state transitions (embeddings, trajectory lifecycle, LOD config, generation state).
+\end{itemize}
+
+\section{Current Scope Status}
+
+At this stage, the construction of the prototype platform is implemented across backend services, streaming integration, and interactive 3D frontend components. The implemented functionality supports loading models, embedding and reduction workflows, clustering/evaluation service calls, and real-time generation trajectory visualization.
+
+Preliminary quantitative results for trajectory separability are reported in Section~\ref{sec:h2results}. Full clustering-evaluation metrics (NMI/ARI) and extended qualitative analysis are reserved for the Results and Analysis chapter after controlled evaluation runs.
+
+
+% ============================================================
+%  REFERENCES
+% ============================================================
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{00}
+
+\bibitem{nayak2019bert}
+P. Nayak, ``Understanding searches better than ever before,'' \textit{Google Blog}, October 2019. \url{https://blog.google/products/search/search-language-understanding-bert/}
+ 
+\bibitem{vaswani2017attention}
+A. Vaswani et al., ``Attention Is All You Need,'' \textit{NeurIPS}, 2017. \url{https://arxiv.org/abs/1706.03762}
+ 
+\bibitem{smilkov2016embedding}
+D. Smilkov et al., ``Embedding Projector: Interactive Visualization and Interpretation of Embeddings,'' \textit{arXiv:1611.05469}, 2016. \url{https://arxiv.org/abs/1611.05469}
+ 
+\bibitem{bbycroft2023llm}
+B. Bycroft, ``LLM Visualization,'' 2023. \url{https://bbycroft.net/llm}
+ 
+\bibitem{cho2024transformer}
+A. Cho et al., ``Transformer Explainer: Interactive Learning of Text-Generative Models,'' \textit{IEEE VIS}, 2024. \url{https://arxiv.org/abs/2408.04619}
+ 
+\bibitem{ning2025visualizing}
+A. Ning, V. Rangaraju, and Y.-L. Kuo, ``Visualizing LLM Latent Space Geometry Through Dimensionality Reduction,'' \textit{arXiv:2511.21594}, 2025. \url{https://arxiv.org/abs/2511.21594}
+ 
+\bibitem{bolukbasi2016debiasing}
+T. Bolukbasi, K.-W. Chang, J. Zou, V. Saligrama, and A. Kalai, ``Man is to Computer Programmer as Woman is to Homemaker? Debiasing Word Embeddings,'' \textit{NeurIPS}, 2016. \url{https://arxiv.org/abs/1607.06520}
+ 
+\bibitem{euaiact2024}
+European Parliament and Council of the European Union, ``Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence (AI Act),'' \textit{Official Journal of the European Union}, L series, 12 July 2024. \url{https://eur-lex.europa.eu/eli/reg/2024/1689/oj}
+ 
+\bibitem{mcinnes2018umap}
+L. McInnes, J. Healy, and J. Melville, ``UMAP: Uniform Manifold Approximation and Projection,'' \textit{arXiv:1802.03426}, 2018. \url{https://arxiv.org/abs/1802.03426}
+ 
+\bibitem{campello2013hdbscan}
+R. J. G. B. Campello, D. Moulavi, and J. Sander, ``Density-Based Clustering Based on Hierarchical Density Estimates,'' \textit{PAKDD}, 2013, pp. 160--172. \url{https://link.springer.com/chapter/10.1007/978-3-642-37456-2_14}
+ 
+\bibitem{hevner2004design}
+A. R. Hevner, S. T. March, J. Park, and S. Ram, ``Design Science in Information Systems Research,'' \textit{MIS Quarterly}, vol. 28, no. 1, pp. 75--105, 2004. \url{https://wise.vub.ac.be/sites/default/files/thesis_info/design_science.pdf}
+ 
+\bibitem{salton1975vector}
+G. Salton, A. Wong, and C. S. Yang, ``A vector space model for automatic indexing,'' \textit{Communications of the ACM}, vol. 18, no. 11, pp. 613--620, 1975. \url{https://dl.acm.org/doi/pdf/10.1145/361219.361220}
+ 
+\bibitem{sparckjones1972idf}
+K. Sp\"{a}rck Jones, ``A statistical interpretation of term specificity and its application in retrieval,'' \textit{Journal of Documentation}, vol. 28, no. 1, pp. 11--21, 1972. \url{https://www.staff.city.ac.uk/~sbrp622/idfpapers/ksj_orig.pdf}
+ 
+\bibitem{mikolov2013word2vec}
+T. Mikolov, K. Chen, G. Corrado, and J. Dean, ``Efficient Estimation of Word Representations in Vector Space,'' \textit{arXiv:1301.3781}, 2013. \url{https://arxiv.org/abs/1301.3781}
+ 
+\bibitem{pennington2014glove}
+J. Pennington, R. Socher, and C. D. Manning, ``GloVe: Global Vectors for Word Representation,'' \textit{EMNLP}, 2014, pp. 1532--1543. \url{https://nlp.stanford.edu/projects/glove/}
+ 
+\bibitem{peters2018elmo}
+M. E. Peters et al., ``Deep Contextualized Word Representations,'' \textit{NAACL-HLT}, 2018, pp. 2227--2237. \url{https://arxiv.org/abs/1802.05365}
+ 
+\bibitem{devlin2019bert}
+J. Devlin, M.-W. Chang, K. Lee, and K. Toutanova, ``BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding,'' \textit{NAACL-HLT}, 2019, pp. 4171--4186. \url{https://arxiv.org/abs/1810.04805}
+ 
+\bibitem{radford2019gpt2}
+A. Radford et al., ``Language Models are Unsupervised Multitask Learners,'' \textit{OpenAI Blog}, 2019. \url{https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf}
+ 
+\bibitem{nostalgebraist2020logitlens}
+nostalgebraist, ``Interpreting GPT: The Logit Lens,'' \textit{LessWrong}, 2020. \url{https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens}
+ 
+\bibitem{vandermaaten2008tsne}
+L. van der Maaten and G. Hinton, ``Visualizing Data using t-SNE,'' \textit{Journal of Machine Learning Research}, vol. 9, pp. 2579--2605, 2008. \url{https://jmlr.org/papers/v9/vandermaaten08a.html}
+ 
+\bibitem{doshivelez2017interpretability}
+F. Doshi-Velez and B. Kim, ``Towards A Rigorous Science of Interpretable Machine Learning,'' \textit{arXiv:1702.08608}, 2017. \url{https://arxiv.org/abs/1702.08608}
+ 
+\bibitem{lipton2018mythos}
+Z. C. Lipton, ``The Mythos of Model Interpretability,'' \textit{Communications of the ACM}, vol. 61, no. 10, pp. 36--43, 2018. \url{https://arxiv.org/abs/1606.03490}
+ 
+\bibitem{amiesen2025circuit}
+E. Amiesen et al., ``Circuit Tracing: Revealing Computational Graphs in Language Models,'' \textit{Transformer Circuits Thread}, 2025. \url{https://transformer-circuits.pub/2025/attribution-graphs/methods.html}
+ 
+\bibitem{miller1995wordnet}
+G. A. Miller, ``WordNet: A Lexical Database for English,'' \textit{Communications of the ACM}, vol. 38, no. 11, pp. 39--41, 1995. \url{https://dl.acm.org/doi/10.1145/219717.219748}
+ 
+\bibitem{navigli2012babelnet}
+R. Navigli and S. P. Ponzetto, ``BabelNet: The automatic construction, evaluation and application of a wide-coverage multilingual semantic network,'' \textit{Artificial Intelligence}, vol. 193, pp. 217--250, 2012. \url{https://doi.org/10.1016/j.artint.2012.07.001}
+  
+\bibitem{lin1991divergence}
+J. Lin, ``Divergence measures based on the {S}hannon entropy,'' \textit{IEEE Transactions on Information Theory}, vol. 37, no. 1, pp. 145--151, 1991. \url{https://doi.org/10.1109/18.61115}
+  
+\bibitem{fuglede2004jensen}
+B. Fuglede and F. Tops{\o}e, ``Jensen-{S}hannon divergence and {H}ilbert space embedding,'' in \textit{Proc. International Symposium on Information Theory}, 2004, p. 30. \url{https://doi.org/10.1109/ISIT.2004.1365067}
+  
+\end{thebibliography}
+
+\end{document}
