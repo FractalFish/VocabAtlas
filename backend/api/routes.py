@@ -51,6 +51,15 @@ DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
 DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", DEFAULT_PROVIDER_NAME)
 
 
+def _short_model_name(model_id: str) -> str:
+    """Extract the last segment of a model ID.
+    
+    e.g. 'google/gemma-4-500m-it' → 'gemma-4-500m-it'
+         'community/openai/gpt2' → 'gpt2'
+    """
+    return model_id.rsplit("/", 1)[-1]
+
+
 def create_provider(provider_name: str, model_path: str) -> ModelProvider:
     """Create a model provider instance with the specified model.
     
@@ -125,36 +134,41 @@ async def _load_model_with_feedback(
     model_size_bytes: Optional[int] = None,
 ) -> None:
     """Load a model without blocking the event loop and emit progress updates."""
+    short = _short_model_name(display_name)
     status = get_status_tracker()
-    status.set_loading_model(display_name, cached=is_cached)
-    status.set_model_progress(None, "Loading into memory..." if is_cached else "Downloading model weights...")
+    status.set_loading_model(short, cached=is_cached)
 
     logger.info("Loading model %s (cached=%s)", display_name, is_cached)
 
     loop = asyncio.get_running_loop()
     load_future = loop.run_in_executor(None, load_callable)
     start_time = loop.time()
-    last_logged_bucket = -1
 
-    while not load_future.done():
-        await asyncio.sleep(5)
+    if is_cached:
+        status.set_model_progress(f"Loading {short} from cache...")
+        await load_future
+        logger.info("Model %s loaded in %.1fs", display_name, loop.time() - start_time)
+        return
+
+    last_logged_bucket = -1
+    while True:
+        done, _pending = await asyncio.wait([load_future], timeout=1.0)
+        if done:
+            break
         elapsed = int(loop.time() - start_time)
-        if is_cached:
-            detail = f"Loading into memory... ({elapsed}s)"
-        elif model_size_bytes is not None and elapsed > 0:
+        if model_size_bytes is not None and elapsed > 0:
             speed_mb_per_s = (model_size_bytes / 1_000_000) / elapsed
-            detail = f"Downloading model weights... {elapsed}s (~{speed_mb_per_s:.1f} MB/s)"
+            status.set_model_progress(f"Downloading {short}... ({elapsed}s, ~{speed_mb_per_s:.1f} MB/s)")
         else:
-            detail = f"Downloading model weights... ({elapsed}s)"
-        status.set_model_progress(None, detail)
+            status.set_model_progress(f"Downloading {short}... ({elapsed}s)")
 
         logged_bucket = elapsed // 30
         if logged_bucket != last_logged_bucket:
             logger.info("Model %s still loading (%ss elapsed)", display_name, elapsed)
             last_logged_bucket = logged_bucket
 
-    await load_future
-    logger.info("Model %s loaded", display_name)
+    await load_future  # re-raise any exception
+    logger.info("Model %s loaded in %.1fs", display_name, loop.time() - start_time)
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -317,7 +331,6 @@ async def get_loading_status():
         stage=state.stage.value,
         message=state.message,
         progress=state.progress,
-        detail=state.detail,
         error=state.error,
         model_name=state.model_name,
         vocab_size=state.vocab_size,
@@ -335,7 +348,7 @@ async def status_stream_generator() -> AsyncGenerator[str, None]:
     
     while True:
         state = status.get_state()
-        current_state = f"{state.stage.value}:{state.message}:{state.progress}:{state.detail}:{state.error}:{state.model_name}:{state.vocab_size}"
+        current_state = f"{state.stage.value}:{state.message}:{state.progress}:{state.error}:{state.model_name}:{state.vocab_size}"
         
         # Only send if state changed
         if current_state != last_state:
@@ -345,7 +358,6 @@ async def status_stream_generator() -> AsyncGenerator[str, None]:
                 "stage": state.stage.value,
                 "message": state.message,
                 "progress": state.progress,
-                "detail": state.detail,
                 "error": state.error,
                 "model_name": state.model_name,
                 "vocab_size": state.vocab_size,
@@ -658,7 +670,16 @@ async def get_vocabulary_positions(
             )
         
         is_cached = _is_model_cached(model_name)
-        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name), is_cached=is_cached, model_size_bytes=None)
+        model_size_bytes = None
+        if not is_cached:
+            try:
+                from huggingface_hub import HfApi
+                info = HfApi().model_info(model_name)
+                if info.safetensors and info.safetensors.total:
+                    model_size_bytes = info.safetensors.total * 2
+            except Exception:
+                pass
+        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name), is_cached=is_cached, model_size_bytes=model_size_bytes)
         
         # Use model_name for cache key
         cache_model_name = model_name
@@ -711,7 +732,7 @@ async def get_vocabulary_positions(
             cache = await loop.run_in_executor(
                 None,
                 lambda: service.fit(vocab_embeddings, model_name,
-                    progress_callback=lambda e, t: status.set_umap_progress(f"Epoch {e}/{t}", e/t))
+                    progress_callback=lambda e, t: status.set_umap_progress(e, t))
             )
             is_cached = False  # Just fitted, not from cache
             # Cluster labels from a previous UMAP are no longer valid
@@ -945,7 +966,7 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
             None,
             lambda: _get_cluster_annotations(
                 cluster_state.labels, cache.token_texts, annotator,
-                progress_callback=lambda pct, msg: tracker.set_model_progress(pct, msg),
+                progress_callback=lambda pct, msg: tracker.set_model_progress(f"Annotating... {msg}", pct),
             ),
         )
     except RuntimeError as e:

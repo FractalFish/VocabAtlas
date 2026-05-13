@@ -244,17 +244,17 @@ def test_status_response_shape():
 
 def test_status_progress_null_for_indeterminate_loading():
     """Test that loading_model stage can have progress=None (indeterminate)."""
-    from services.status_tracker import get_status_tracker, LoadingStage
+    from services.status_tracker import get_status_tracker
     
     tracker = get_status_tracker()
     tracker.set_loading_model("test-model")
-    tracker.set_model_progress(None, "Loading model files... (10s elapsed)")
+    tracker.set_model_progress("Loading model files... (10s elapsed)")
 
     response = client.get("/api/status")
     data = response.json()
     assert data["stage"] == "loading_model"
     assert data["progress"] is None
-    assert data["detail"] == "Loading model files... (10s elapsed)"
+    assert data["message"] == "Loading model files... (10s elapsed)"
 
     # Clean up
     tracker.set_ready()

@@ -454,7 +454,7 @@ function StatusOverlay() {
       <Html center>
         <div style={{ color: '#888', textAlign: 'center' }}>
           <p>Nothing to show yet</p>
-          <p style={{ fontSize: '0.8em' }}>Generate embeddings or a trajectory using the panel on the left</p>
+          <p style={{ fontSize: '0.8em' }}>Load vocabulary to see things</p>
         </div>
       </Html>
     )
