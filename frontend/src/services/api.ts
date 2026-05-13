@@ -176,6 +176,13 @@ export const api = {
     return data
   },
 
+  loadModel: async (provider: string): Promise<{ status: string; provider: string }> => {
+    const { data } = await client.post('/load-model', null, {
+      params: { provider_name: provider },
+    })
+    return data
+  },
+
   getStatus: async (): Promise<LoadingStatus> => {
     const { data } = await client.get('/status')
     return {
@@ -342,19 +349,18 @@ export const api = {
   getVocabularyPositions: async (
     provider?: string,
     modelName?: string,
-    nNeighbors?: number,
-    minDist?: number,
+    projection?: string,
+    projectionParams?: Record<string, unknown>,
   ): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
     if (modelName) params.model_name = modelName
-    if (nNeighbors !== undefined) params.n_neighbors = String(nNeighbors)
-    if (minDist !== undefined) params.min_dist = String(minDist)
+    if (projection) params.projection = projection
+    if (projectionParams) params.projection_params = JSON.stringify(projectionParams)
 
-    // This can take a while for first fit, increase timeout
     const { data } = await client.get('/vocabulary/positions', {
       params,
-      timeout: 0, // No timeout for UMAP fitting
+      timeout: 0,
     })
 
     return {
@@ -366,6 +372,7 @@ export const api = {
         position: t.position as [number, number, number],
       })),
       isCached: data.is_cached,
+      projectionMethod: data.projection_method,
     }
   },
 }

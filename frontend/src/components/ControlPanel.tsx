@@ -2,14 +2,12 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import './ControlPanel.css'
 import { api, type ModelMeta } from '../services/api'
 import { useStore } from '../hooks/useStore'
-import { DEFAULT_UMAP_PARAMS } from '../hooks/useStore'
+import { PipelineWizard } from './pipeline/PipelineWizard'
 
 interface ControlPanelProps {
   onGenerateTrajectory: (prompt: string) => void
-  onLoadVocabulary: () => void
   loading: boolean
   isGeneratingTrajectory: boolean
-  vocabularyLoading: boolean
   provider: string
   modelName: string
   onProviderChange: (provider: string) => void
@@ -276,18 +274,13 @@ function TrajectoryTokenControls() {
 
 export default function ControlPanel({
   onGenerateTrajectory,
-  onLoadVocabulary,
   loading,
   isGeneratingTrajectory,
-  vocabularyLoading,
   provider,
   modelName,
   onProviderChange,
   onModelChange,
 }: ControlPanelProps) {
-  const umapParams = useStore(state => state.umapParams)
-  const setUmapParams = useStore(state => state.setUmapParams)
-
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
   const [providers, setProviders] = useState<ProviderOption[]>([])
   const [allModels, setAllModels] = useState<ModelOption[]>([])
@@ -677,65 +670,9 @@ export default function ControlPanel({
           </button>
         </div>
 
-        {/* UMAP parameters */}
+        {/* Pipeline Wizard — replaces monolithic Load Vocabulary */}
         <hr className="section-divider" />
-        <div className="section-sublabel">UMAP Parameters</div>
-        <div className="umap-params">
-          <div className="umap-param-row">
-            <label className="umap-param-label" htmlFor="umap-n-neighbors">
-              n_neighbors
-              <span className="umap-param-value">{umapParams.nNeighbors}</span>
-            </label>
-            <input
-              id="umap-n-neighbors"
-              type="range"
-              min={5}
-              max={100}
-              step={1}
-              value={umapParams.nNeighbors}
-              onChange={(e) => setUmapParams({ nNeighbors: parseInt(e.target.value, 10) })}
-              className="slider-input"
-            />
-            <div className="slider-range-labels"><span>5</span><span>100</span></div>
-            <p className="hint">Local vs global structure balance</p>
-          </div>
-          <div className="umap-param-row">
-            <label className="umap-param-label" htmlFor="umap-min-dist">
-              min_dist
-              <span className="umap-param-value">{umapParams.minDist.toFixed(2)}</span>
-            </label>
-            <input
-              id="umap-min-dist"
-              type="range"
-              min={0.0}
-              max={0.99}
-              step={0.01}
-              value={umapParams.minDist}
-              onChange={(e) => setUmapParams({ minDist: parseFloat(e.target.value) })}
-              className="slider-input"
-            />
-            <div className="slider-range-labels"><span>0.00</span><span>0.99</span></div>
-            <p className="hint">Cluster compactness (low = tight)</p>
-          </div>
-          <button
-            type="button"
-            className="reset-btn"
-            onClick={() => setUmapParams({ ...DEFAULT_UMAP_PARAMS })}
-          >
-            Reset to defaults
-          </button>
-        </div>
-
-        {/* Load Vocabulary */}
-        <button
-          type="button"
-          onClick={onLoadVocabulary}
-          disabled={vocabularyLoading || loading || !modelName}
-          className={vocabularyLoading ? 'loading' : ''}
-        >
-          {vocabularyLoading ? 'Loading...' : 'Load Vocabulary'}
-        </button>
-        <p className="hint">Load model and compute UMAP for 3D visualization</p>
+        <PipelineWizard />
       </section>
 
       <section className="control-section">

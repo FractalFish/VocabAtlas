@@ -38,6 +38,25 @@ interface UmapParams {
   minDist: number
 }
 
+export interface PipelineStepConfig {
+  provider?: string
+  modelName?: string
+  embeddingSpace?: 'input_embeddings' | 'last_hidden_states'
+  useBosPrefix?: boolean
+  projectionMethod?: string
+  projectionParams?: Record<string, unknown>
+  runClustering?: boolean
+  minClusterSize?: number
+  minSamples?: number
+}
+
+export type PipelineStepStatus = 'pending' | 'active' | 'complete' | 'error'
+
+export interface PipelineState {
+  currentStep: number
+  steps: Record<number, { status: PipelineStepStatus; config: PipelineStepConfig }>
+}
+
 export interface LoadingStatus {
   stage: 'idle' | 'loading_model' | 'extracting_embeddings' | 'fitting_umap' | 'annotating_vocabulary' | 'ready' | 'error'
   message: string
@@ -74,6 +93,7 @@ interface AppState {
   sceneParams: SceneParams
   generationParams: GenerationParams
   umapParams: UmapParams
+  pipeline: PipelineState
   loadingStatus: LoadingStatus
   statusStreamConnected: boolean
 
@@ -136,6 +156,12 @@ interface AppState {
 
   // UMAP parameters actions
   setUmapParams: (params: Partial<UmapParams>) => void
+
+  // Pipeline wizard actions
+  setPipelineCurrentStep: (step: number) => void
+  setPipelineStepStatus: (step: number, status: PipelineStepStatus) => void
+  setPipelineStepConfig: (step: number, config: Partial<PipelineStepConfig>) => void
+  invalidatePipelineSteps: (fromStep: number) => void
 
   // Scene parameters actions
   setSceneParams: (params: Partial<SceneParams>) => void
@@ -247,6 +273,15 @@ export const useStore = create<AppState>((set) => ({
   sceneParams: { ...DEFAULT_SCENE_PARAMS },
   generationParams: { ...DEFAULT_GENERATION_PARAMS },
   umapParams: { ...DEFAULT_UMAP_PARAMS },
+  pipeline: {
+    currentStep: 0,
+    steps: {
+      0: { status: 'pending', config: {} },
+      1: { status: 'pending', config: {} },
+      2: { status: 'pending', config: {} },
+      3: { status: 'pending', config: {} },
+    },
+  },
   loadingStatus: {
     stage: 'idle',
     message: 'Initializing...',
@@ -411,6 +446,36 @@ export const useStore = create<AppState>((set) => ({
   setUmapParams: (params) => set((state) => ({
     umapParams: { ...state.umapParams, ...params }
   })),
+
+  // Pipeline wizard actions
+  setPipelineCurrentStep: (currentStep) => set((state) => ({
+    pipeline: { ...state.pipeline, currentStep }
+  })),
+  setPipelineStepStatus: (step, status) => set((state) => ({
+    pipeline: {
+      ...state.pipeline,
+      steps: {
+        ...state.pipeline.steps,
+        [step]: { ...state.pipeline.steps[step], status }
+      }
+    }
+  })),
+  setPipelineStepConfig: (step, config) => set((state) => ({
+    pipeline: {
+      ...state.pipeline,
+      steps: {
+        ...state.pipeline.steps,
+        [step]: { ...state.pipeline.steps[step], config: { ...state.pipeline.steps[step].config, ...config } }
+      }
+    }
+  })),
+  invalidatePipelineSteps: (fromStep) => set((state) => {
+    const newSteps = { ...state.pipeline.steps }
+    for (let i = fromStep; i <= 3; i++) {
+      newSteps[i] = { ...newSteps[i], status: 'pending' }
+    }
+    return { pipeline: { ...state.pipeline, steps: newSteps } }
+  }),
 
   // Scene parameters actions
   setSceneParams: (params) => set((state) => ({

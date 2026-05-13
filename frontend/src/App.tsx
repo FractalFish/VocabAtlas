@@ -23,10 +23,6 @@ function App() {
     startGeneration,
     addTrajectoryStep,
     setGenerating,
-    setVocabularyPositions,
-    vocabularyLoading,
-    setVocabularyLoading,
-    setVocabularyError,
     loadingStatus,
     setLoadingStatus,
     statusStreamConnected,
@@ -34,56 +30,14 @@ function App() {
     selectedEmbedding,
     clusterResult,
     generationParams,
-    umapParams,
   } = useStore()
-  const [loading, setLoading] = useState(false)
+  const [loading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const statusPollRef = useRef<number | null>(null)
   const streamRetryTimeoutRef = useRef<number | null>(null)
   const statusWatchdogRef = useRef<number | null>(null)
   const lastStatusAtRef = useRef<number>(Date.now())
-
-  // Handle Load Vocabulary button click
-  const handleLoadVocabulary = async () => {
-    if (!modelName) {
-      toast.error('Please select a model first')
-      return
-    }
-
-    setVocabularyLoading(true)
-    setVocabularyError(null)
-    try {
-      const positions = await api.getVocabularyPositions(
-        modelProvider,
-        modelName,
-        umapParams.nNeighbors,
-        umapParams.minDist,
-      )
-      setVocabularyPositions(positions)
-
-      // Warn if a trajectory from a different model is already in the scene
-      if (trajectory.steps.length > 0 && trajectory.modelName && trajectory.modelName !== positions.modelName) {
-        toast(
-          `Vocabulary is for ${positions.modelName}, but the current trajectory was generated with ${trajectory.modelName}. Trajectory positions are no longer aligned.`,
-          { duration: 8000, id: 'vocab-mismatch' }
-        )
-      }
-
-      toast.success(
-        `Loaded ${positions.vocabSize.toLocaleString()} vocabulary tokens${positions.isCached ? ' (cached)' : ''}`,
-        { id: 'vocabulary' }
-      )
-    } catch (error) {
-      console.error('Failed to load vocabulary positions:', error)
-      const detail = error instanceof Error ? error.message : ''
-      const message = detail ? `Failed to load vocabulary: ${detail}` : 'Failed to load vocabulary'
-      setVocabularyError(detail || 'Failed to load vocabulary')
-      toast.error(message, { id: 'vocabulary' })
-    } finally {
-      setVocabularyLoading(false)
-    }
-  }
 
   // SSE for real-time status updates with polling fallback
   useEffect(() => {
@@ -276,9 +230,6 @@ function App() {
     }
 
     if (stage === 'idle') {
-      if (vocabularyLoading) {
-        return { text: 'Loading vocabulary...', isActive: false, showProgress: true, progress: null }
-      }
       if (!health.model_loaded) {
         return { text: 'Backend Ready (No Model)', isActive: true, showProgress: false, progress: null }
       }
@@ -350,10 +301,8 @@ function App() {
           <div className="sidebar-content" style={{ display: leftSidebarOpen ? 'flex' : 'none' }}>
             <ControlPanel
               onGenerateTrajectory={handleGenerateTrajectory}
-              onLoadVocabulary={handleLoadVocabulary}
               loading={loading}
               isGeneratingTrajectory={trajectory.isGenerating}
-              vocabularyLoading={vocabularyLoading}
               provider={modelProvider}
               modelName={modelName}
               onProviderChange={setModelProvider}

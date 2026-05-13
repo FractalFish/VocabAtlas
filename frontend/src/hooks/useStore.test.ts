@@ -598,4 +598,52 @@ describe('useStore', () => {
     expect(result.current.generationParams.topK).toBe(25)
     expect(result.current.generationParams.topP).toBe(0.85)
   })
+
+  // ── Pipeline Wizard ───────────────────────────────────────────────────────
+
+  it('pipeline defaults to step 0 with all pending', () => {
+    const { result } = renderHook(() => useStore())
+    expect(result.current.pipeline.currentStep).toBe(0)
+    expect(result.current.pipeline.steps[0].status).toBe('pending')
+    expect(result.current.pipeline.steps[1].status).toBe('pending')
+    expect(result.current.pipeline.steps[2].status).toBe('pending')
+    expect(result.current.pipeline.steps[3].status).toBe('pending')
+  })
+
+  it('setPipelineCurrentStep updates current step', () => {
+    const { result } = renderHook(() => useStore())
+    act(() => { result.current.setPipelineCurrentStep(2) })
+    expect(result.current.pipeline.currentStep).toBe(2)
+  })
+
+  it('setPipelineStepStatus updates individual step status', () => {
+    const { result } = renderHook(() => useStore())
+    act(() => { result.current.setPipelineStepStatus(0, 'complete') })
+    expect(result.current.pipeline.steps[0].status).toBe('complete')
+    expect(result.current.pipeline.steps[1].status).toBe('pending')
+  })
+
+  it('setPipelineStepConfig merges config per step', () => {
+    const { result } = renderHook(() => useStore())
+    act(() => { result.current.setPipelineStepConfig(2, { projectionMethod: 'pca' }) })
+    expect(result.current.pipeline.steps[2].config.projectionMethod).toBe('pca')
+    act(() => { result.current.setPipelineStepConfig(2, { projectionParams: { n_components: 3 } }) })
+    expect(result.current.pipeline.steps[2].config.projectionMethod).toBe('pca')
+    expect(result.current.pipeline.steps[2].config.projectionParams).toEqual({ n_components: 3 })
+  })
+
+  it('invalidatePipelineSteps resets downstream steps to pending', () => {
+    const { result } = renderHook(() => useStore())
+    act(() => {
+      result.current.setPipelineStepStatus(0, 'complete')
+      result.current.setPipelineStepStatus(1, 'complete')
+      result.current.setPipelineStepStatus(2, 'complete')
+      result.current.setPipelineStepStatus(3, 'complete')
+    })
+    act(() => { result.current.invalidatePipelineSteps(2) })
+    expect(result.current.pipeline.steps[0].status).toBe('complete')
+    expect(result.current.pipeline.steps[1].status).toBe('complete')
+    expect(result.current.pipeline.steps[2].status).toBe('pending')
+    expect(result.current.pipeline.steps[3].status).toBe('pending')
+  })
 })

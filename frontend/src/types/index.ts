@@ -82,6 +82,7 @@ export interface VocabularyPositions {
   vocabSize: number
   tokens: VocabularyToken[]
   isCached: boolean
+  projectionMethod?: string
 }
 
 export interface VocabularyStatus {
