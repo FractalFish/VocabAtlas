@@ -1,0 +1,308 @@
+{
+  "model": "gpt2",
+  "provider": "huggingface",
+  "vocab_size": 50257,
+  "n_clusters": 133,
+  "noise_fraction": 0.37503233380424617,
+  "min_cluster_size": 30,
+  "min_samples": 5,
+  "metrics": {
+    "mean_inter_topic_jsd": 0.268840608758198,
+    "mean_intra_topic_jsd": 0.39051972818016245,
+    "inter_intra_ratio": 0.6884174840820615
+  },
+  "inter_topic_pairs": [
+    {
+      "category_a": "technical",
+      "category_b": "literary",
+      "jsd": 0.29387975695396373
+    },
+    {
+      "category_a": "technical",
+      "category_b": "factual",
+      "jsd": 0.258186282839091
+    },
+    {
+      "category_a": "literary",
+      "category_b": "factual",
+      "jsd": 0.25445578648153905
+    }
+  ],
+  "intra_topic_stats": {
+    "technical": {
+      "mean": 0.39221681751777576,
+      "min": 0.15882580975012148,
+      "max": 0.5118285376006276
+    },
+    "literary": {
+      "mean": 0.3834729497663974,
+      "min": 0.36329975089490635,
+      "max": 0.41943613582986794
+    },
+    "factual": {
+      "mean": 0.39586941725631425,
+      "min": 0.3700312831575086,
+      "max": 0.4387693883954087
+    }
+  },
+  "category_summaries": {
+    "technical": {
+      "top_clusters": [
+        {
+          "cluster_id": 123,
+          "fraction": 0.17067099567099567,
+          "top_tokens": [
+            "429",
+            "phans",
+            "377",
+            "yg",
+            "231",
+            "272",
+            "ovy",
+            "ibr",
+            "halla",
+            "Â§Â§"
+          ]
+        },
+        {
+          "cluster_id": 121,
+          "fraction": 0.16599025974025974,
+          "top_tokens": [
+            "clipping",
+            "extracted",
+            "ensure",
+            "contribute",
+            "chained",
+            "discredit",
+            "lend",
+            "advises",
+            "dies",
+            "Protect"
+          ]
+        },
+        {
+          "cluster_id": 4,
+          "fraction": 0.12732683982683982,
+          "top_tokens": [
+            "×",
+            "ÙĲ",
+            "ÙĨ",
+            "Û",
+            "Ø§",
+            "×ľ",
+            "Ø§ÙĦ",
+            "×Ĳ",
+            "Ø¯",
+            "Ø©"
+          ]
+        },
+        {
+          "cluster_id": 127,
+          "fraction": 0.11742424242424243,
+          "top_tokens": [
+            "Dear",
+            "until",
+            "Anyway",
+            "Okay",
+            "ever",
+            "whether",
+            "Unfortunately",
+            "Secondly",
+            "particularly",
+            "things"
+          ]
+        },
+        {
+          "cluster_id": 7,
+          "fraction": 0.08712121212121211,
+          "top_tokens": [
+            "hemer",
+            "abet",
+            "ENTS",
+            "ommel",
+            "ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½",
+            "edded",
+            "Å«",
+            "arget",
+            "Ult",
+            "::::::::"
+          ]
+        }
+      ],
+      "trajectory_count": 3,
+      "avg_step_count": 50.0
+    },
+    "literary": {
+      "top_clusters": [
+        {
+          "cluster_id": 121,
+          "fraction": 0.2575105042016807,
+          "top_tokens": [
+            "clipping",
+            "extracted",
+            "ensure",
+            "contribute",
+            "chained",
+            "discredit",
+            "lend",
+            "advises",
+            "dies",
+            "Protect"
+          ]
+        },
+        {
+          "cluster_id": 123,
+          "fraction": 0.13807773109243696,
+          "top_tokens": [
+            "429",
+            "phans",
+            "377",
+            "yg",
+            "231",
+            "272",
+            "ovy",
+            "ibr",
+            "halla",
+            "Â§Â§"
+          ]
+        },
+        {
+          "cluster_id": 110,
+          "fraction": 0.125,
+          "top_tokens": [
+            "innocence",
+            "BIG",
+            "nuisance",
+            "stealing",
+            "wil",
+            "terrified",
+            "plag",
+            "dumb",
+            "barbar",
+            "egregious"
+          ]
+        },
+        {
+          "cluster_id": 127,
+          "fraction": 0.10794817927170869,
+          "top_tokens": [
+            "Dear",
+            "until",
+            "Anyway",
+            "Okay",
+            "ever",
+            "whether",
+            "Unfortunately",
+            "Secondly",
+            "particularly",
+            "things"
+          ]
+        },
+        {
+          "cluster_id": 4,
+          "fraction": 0.06990546218487395,
+          "top_tokens": [
+            "×",
+            "ÙĲ",
+            "ÙĨ",
+            "Û",
+            "Ø§",
+            "×ľ",
+            "Ø§ÙĦ",
+            "×Ĳ",
+            "Ø¯",
+            "Ø©"
+          ]
+        }
+      ],
+      "trajectory_count": 3,
+      "avg_step_count": 50.0
+    },
+    "factual": {
+      "top_clusters": [
+        {
+          "cluster_id": 121,
+          "fraction": 0.4039949722108642,
+          "top_tokens": [
+            "clipping",
+            "extracted",
+            "ensure",
+            "contribute",
+            "chained",
+            "discredit",
+            "lend",
+            "advises",
+            "dies",
+            "Protect"
+          ]
+        },
+        {
+          "cluster_id": 4,
+          "fraction": 0.11536655914467009,
+          "top_tokens": [
+            "×",
+            "ÙĲ",
+            "ÙĨ",
+            "Û",
+            "Ø§",
+            "×ľ",
+            "Ø§ÙĦ",
+            "×Ĳ",
+            "Ø¯",
+            "Ø©"
+          ]
+        },
+        {
+          "cluster_id": 47,
+          "fraction": 0.08095952023988005,
+          "top_tokens": [
+            "pedoph",
+            "folks",
+            "Pride",
+            "sexes",
+            "boys",
+            "ladies",
+            "Guys",
+            "feminine",
+            "transgender",
+            "feminist"
+          ]
+        },
+        {
+          "cluster_id": 75,
+          "fraction": 0.06060606060606061,
+          "top_tokens": [
+            "pregn",
+            "fect",
+            "diabetes",
+            "autistic",
+            "epidem",
+            "HIV",
+            "STD",
+            "Plague",
+            "vaccinations",
+            "influenza"
+          ]
+        },
+        {
+          "cluster_id": 116,
+          "fraction": 0.057971014492753624,
+          "top_tokens": [
+            "aders",
+            "atta",
+            "eely",
+            "ultan",
+            "MSN",
+            "âĨĳ",
+            "462",
+            "458",
+            "489",
+            "808"
+          ]
+        }
+      ],
+      "trajectory_count": 3,
+      "avg_step_count": 50.0
+    }
+  }
+}
