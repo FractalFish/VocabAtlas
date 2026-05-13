@@ -12,12 +12,12 @@ class ProjectionRegistry:
     }
 
     @classmethod
-    def create(cls, method: str) -> ProjectionProvider:
+    def create(cls, method: str, **kwargs) -> ProjectionProvider:
         key = method.lower()
         if key not in cls._providers:
             available = ", ".join(cls._providers)
             raise ValueError(f"Unknown projection method: '{method}'. Available: {available}")
-        return cls._providers[key]()
+        return cls._providers[key](**kwargs)
 
     @classmethod
     def list_projections(cls) -> list[str]:

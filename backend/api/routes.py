@@ -23,7 +23,7 @@ from services.providers.registry import get_provider, ModelRegistry
 from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
 from services.evaluation import evaluate_clustering
-from services.vocabulary_umap import get_vocabulary_umap_service, VocabularyUMAPService
+from services.projection.registry import ProjectionRegistry
 from services.status_tracker import get_status_tracker, LoadingStage
 from core.constants import (
     DEFAULT_PROVIDER_NAME,
@@ -38,6 +38,8 @@ import threading
 from pathlib import Path
 from typing import Optional, AsyncGenerator, Callable
 
+import numpy as np
+
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -45,6 +47,9 @@ logger = logging.getLogger(__name__)
 # Global model registry with thread-safe access
 _model_registry: dict[str, ModelProvider] = {}
 _registry_lock = threading.Lock()
+
+# Current vocabulary projection state (shared with cluster endpoint)
+_projection_state: Optional[dict] = None
 
 # Default model path from environment
 DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
@@ -373,17 +378,21 @@ async def stream_loading_status():
     )
 
 
-async def _get_umap_positions(embeddings: list[list[float]]) -> list[list[float] | None]:
-    """Try to project embeddings into vocabulary UMAP space. Returns None per item on failure."""
-    vocab_service = get_vocabulary_umap_service()
-    if vocab_service.get_positions() is None:
+async def _get_projection_positions(embeddings: list[list[float]]) -> list[list[float] | None]:
+    """Try to project embeddings into fitted vocabulary projection space.
+
+    Returns None per item if no projection is fitted or transform fails.
+    """
+    if _projection_state is None or _projection_state.get("provider") is None:
         return [None] * len(embeddings)
     try:
         loop = asyncio.get_event_loop()
-        positions = await loop.run_in_executor(None, lambda: vocab_service.transform(embeddings))
+        provider = _projection_state["provider"]
+        embeddings_array = np.array(embeddings)
+        positions = await loop.run_in_executor(None, lambda: provider.transform(embeddings_array))
         return [p.tolist() for p in positions]
     except Exception as e:
-        logger.warning("UMAP transform failed for embeddings: %s", e)
+        logger.warning("Projection transform failed for embeddings: %s", e)
         return [None] * len(embeddings)
 
 
@@ -395,7 +404,7 @@ async def generate_embedding(request: EmbeddingRequest):
         provider = get_model(provider_name)
         _ensure_provider_loaded(provider_name, provider)
         embedding = provider.embed(request.text)
-        positions = await _get_umap_positions([embedding])
+        positions = await _get_projection_positions([embedding])
         return EmbeddingResponse(
             embedding=embedding,
             model=provider.model_name,
@@ -438,7 +447,7 @@ async def generate_embeddings_batch(requests: list[EmbeddingRequest]):
             logger.exception("Batch embedding failed")
             raise HTTPException(status_code=500, detail=f"Batch embedding failed for text: {req.text[:50]}... Error: {str(e)}")
 
-    positions = await _get_umap_positions(raw_embeddings)
+    positions = await _get_projection_positions(raw_embeddings)
     return [
         EmbeddingResponse(
             embedding=emb,
@@ -617,13 +626,13 @@ async def get_vocabulary_positions(
     provider_name: Optional[str] = None,
     model_name: Optional[str] = None,
     force_refit: bool = False,
-    n_neighbors: int = 15,
-    min_dist: float = 0.1,
+    projection: Optional[str] = None,
+    projection_params: Optional[str] = None,
 ):
     """Get 3D positions for all vocabulary tokens.
 
-    Returns pre-computed UMAP positions for the full vocabulary.
-    If not cached, will fit UMAP on demand (can take 1-5 minutes for 50K tokens).
+    Returns pre-computed positions for the full vocabulary using the requested
+    projection method. If not cached, will fit on demand (can take 1-5 minutes).
 
     The vocabulary positions create a consistent coordinate space where:
     - Similar tokens cluster together
@@ -631,110 +640,155 @@ async def get_vocabulary_positions(
     - Trajectory tokens map to their vocabulary positions
 
     Args:
-        provider_name: Model provider to use (default: from env or sentence-transformers)
-        model_name: Specific model to load (overrides provider's default)
+        provider_name: Model provider to use
+        model_name: Specific model to load (required)
         force_refit: Force re-fitting even if cached
-        n_neighbors: UMAP n_neighbors — controls local vs global structure (default 15)
-        min_dist: UMAP min_dist — controls cluster compactness (default 0.1)
+        projection: Dimensionality reduction method — available methods from
+            ProjectionRegistry.list_projections() (default: first available)
+        projection_params: JSON-encoded dict of provider-specific parameters
+            (e.g. '{"n_neighbors": 30, "min_dist": 0.2}' for UMAP). Only params
+            accepted by the chosen provider's constructor are applied.
 
     Returns:
         VocabularyPositionsResponse with all token positions
     """
+    global _projection_state
     try:
+        # Parse generic projection params
+        parsed_params: dict = {}
+        if projection_params:
+            try:
+                parsed_params = json.loads(projection_params)
+                if not isinstance(parsed_params, dict):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="projection_params must be a JSON object (dict)."
+                    )
+            except json.JSONDecodeError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid JSON in projection_params: {exc}"
+                )
+
         # Get the model provider
         prov_name = provider_name or DEFAULT_PROVIDER
-        
+
         # Initialize status tracker
         status = get_status_tracker()
-        
+
         # Create provider with specific model if provided
         provider = get_model(prov_name)
-        
+
         # Load the specific model - must be provided
         if not model_name:
             raise HTTPException(
                 status_code=400,
                 detail="model_name is required. Use /api/models to browse available models."
             )
-        
+
         is_cached = _is_model_cached(model_name)
         await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name), is_cached=is_cached, model_size_bytes=None)
-        
+
         # Use model_name for cache key
         cache_model_name = model_name
         vocab_size = provider.vocab_size
-        
-        service = get_vocabulary_umap_service()
 
-        # Apply user-specified UMAP parameters — changing any param changes the
-        # model hash, so service.load() will return None (different cache file)
-        # and a refit is triggered automatically.
-        service.n_neighbors = n_neighbors
-        service.min_dist = min_dist
-
-        # Try to load from cache first
-        is_cached = False
-        if not force_refit:
-            cache = service.load(cache_model_name, vocab_size)
-            if cache is not None:
-                is_cached = True
-                status.set_ready()
-        else:
-            cache = None
-        
-        # Fit if not cached
-        if cache is None:
-            logger.info("Fitting vocabulary UMAP for %s (%d tokens)...", cache_model_name, vocab_size)
-            
-            # Get all vocabulary embeddings from provider
-            # Use numpy-efficient path if available (saves ~3GB for 150K+ token models)
-            status.set_extracting_embeddings(vocab_size)
-            loop = asyncio.get_running_loop()
-            
-            if hasattr(provider, 'get_vocab_embeddings_numpy'):
-                vocab_embeddings = await loop.run_in_executor(
-                    None,
-                    lambda: provider.get_vocab_embeddings_numpy(
-                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
-                    )
-                )
-            else:
-                vocab_embeddings = await loop.run_in_executor(
-                    None,
-                    lambda: provider.get_vocab_embeddings(
-                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
-                    )
-                )
-            
-            # Fit UMAP (this can take a while)
-            status.set_fitting_umap(vocab_size)
-            cache = await loop.run_in_executor(
-                None,
-                lambda: service.fit(vocab_embeddings, model_name,
-                    progress_callback=lambda e, t: status.set_umap_progress(f"Epoch {e}/{t}", e/t))
+        # Validate and resolve projection method
+        available_projections = ProjectionRegistry.list_projections()
+        if projection is None:
+            projection = available_projections[0]
+        projection = projection.lower()
+        if projection not in available_projections:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown projection method: '{projection}'. "
+                       f"Available: {', '.join(available_projections)}"
             )
-            is_cached = False  # Just fitted, not from cache
-            # Cluster labels from a previous UMAP are no longer valid
+
+        # Create projection provider via registry with generic params
+        # Each provider validates its own kwargs in __init__
+        projection_provider = ProjectionRegistry.create(projection, **parsed_params)
+
+        # Build cache key from actual provider configuration
+        cache_key_parts = [cache_model_name, str(vocab_size), projection]
+        for k, v in sorted(parsed_params.items()):
+            cache_key_parts.append(f"{k}={v}")
+        cache_key = ":".join(cache_key_parts)
+
+        # Extract embeddings (needed for both cache hit and miss)
+        status.set_extracting_embeddings(vocab_size)
+        loop = asyncio.get_running_loop()
+
+        if hasattr(provider, 'get_vocab_embeddings_numpy'):
+            vocab_embeddings = await loop.run_in_executor(
+                None,
+                lambda: provider.get_vocab_embeddings_numpy(
+                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                )
+            )
+        else:
+            vocab_embeddings = await loop.run_in_executor(
+                None,
+                lambda: provider.get_vocab_embeddings(
+                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                )
+            )
+
+        token_texts, token_ids, embeddings_array = vocab_embeddings
+
+        # Try to load projection from cache
+        is_cached = False
+        if not force_refit and projection_provider.load(cache_key):
+            is_cached = True
+            status.set_ready()
+        else:
+            logger.info(
+                "Fitting vocabulary projection (%s) for %s (%d tokens)...",
+                projection, cache_model_name, vocab_size
+            )
+            status.set_fitting_umap(vocab_size)
+            await loop.run_in_executor(
+                None,
+                lambda: projection_provider.fit(embeddings_array, cache_key)
+            )
+            is_cached = False
+            # Cluster labels from a previous projection are no longer valid
             clear_cluster_state()
             status.set_ready()
-        
+
+        positions = projection_provider.get_positions()
+        if positions is None:
+            raise HTTPException(status_code=500, detail="Projection failed to produce positions")
+
+        # Store projection state for cluster/annotation endpoints (projection-agnostic)
+        _projection_state = {
+            "positions": positions,
+            "token_texts": token_texts,
+            "token_ids": token_ids,
+            "model_name": cache_model_name,
+            "projection_method": projection,
+            "cache_key": cache_key,
+            "provider": projection_provider,
+        }
+
         # Build response
         tokens = [
             VocabularyToken(
-                id=cache.token_ids[i],
-                text=cache.token_texts[i],
-                position=cache.positions_3d[i].tolist(),
+                id=token_ids[i],
+                text=token_texts[i],
+                position=positions[i].tolist(),
             )
-            for i in range(len(cache.token_ids))
+            for i in range(len(token_ids))
         ]
-        
+
         return VocabularyPositionsResponse(
             model_name=cache_model_name,
             vocab_size=len(tokens),
             tokens=tokens,
             is_cached=is_cached,
+            projection_method=projection,
         )
-        
+
     except RuntimeError as e:
         logger.exception("Failed to get vocabulary positions")
         get_status_tracker().set_error(str(e))
@@ -768,16 +822,14 @@ async def cluster_vocabulary(
     from sklearn.cluster import HDBSCAN
     import numpy as np
 
-    vocab_service = get_vocabulary_umap_service()
-    cache = vocab_service.get_positions()
-    if cache is None:
+    if _projection_state is None:
         raise HTTPException(
             status_code=400,
-            detail="Vocabulary UMAP not fitted. Call GET /vocabulary/positions first."
+            detail="Vocabulary projection not fitted. Call GET /vocabulary/positions first."
         )
 
-    token_texts: list[str] = cache.token_texts
-    positions: np.ndarray = cache.positions_3d
+    token_texts: list[str] = _projection_state["token_texts"]
+    positions: np.ndarray = _projection_state["positions"]
     n_tokens = len(token_texts)
 
     if min_cluster_size < 2:
@@ -820,10 +872,10 @@ async def cluster_vocabulary(
     clusters_out.sort(key=lambda c: c.size, reverse=True)
 
     # Store labels server-side for the subsequent validate call
-    embedding_space = "positions_3d"
+    embedding_space = _projection_state["projection_method"] if _projection_state else "projection"
     set_cluster_state(VocabularyClusterState(
         labels=cluster_labels,
-        model_hash=cache.model_hash,
+        model_hash=_projection_state["cache_key"] if _projection_state else "",
         n_clusters=n_clusters,
         noise_fraction=noise_fraction,
         min_cluster_size=min_cluster_size,
@@ -894,21 +946,19 @@ def _get_cluster_annotations(
 
 
 def _require_fresh_cluster_state():
-    """Return (cluster_state, cache) or raise HTTP 400."""
+    """Return (cluster_state, projection_state) or raise HTTP 400."""
     cluster_state = get_cluster_state()
     if cluster_state is None:
         raise HTTPException(
             status_code=400,
             detail="No clusters computed. Call GET /vocabulary/cluster first."
         )
-    vocab_service = get_vocabulary_umap_service()
-    cache = vocab_service.get_positions()
-    if cache is None or cluster_state.model_hash != cache.model_hash:
+    if _projection_state is None or cluster_state.model_hash != _projection_state["cache_key"]:
         raise HTTPException(
             status_code=400,
-            detail="Cluster state is stale (UMAP has been refitted). Re-run clustering first."
+            detail="Cluster state is stale (projection has been refitted). Re-run clustering first."
         )
-    return cluster_state, cache
+    return cluster_state, _projection_state
 
 
 @router.get("/vocabulary/annotate", response_model=VocabularyAnnotationResponse)
@@ -935,16 +985,16 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
             detail=f"Unknown annotator '{annotator}'. Available: {available}",
         )
 
-    cluster_state, cache = _require_fresh_cluster_state()
+    cluster_state, proj_state = _require_fresh_cluster_state()
 
     tracker = get_status_tracker()
-    tracker.set_annotating_vocabulary(len(cache.token_texts))
+    tracker.set_annotating_vocabulary(len(proj_state["token_texts"]))
     loop = asyncio.get_event_loop()
     try:
         annotations, valid_indices, _labels = await loop.run_in_executor(
             None,
             lambda: _get_cluster_annotations(
-                cluster_state.labels, cache.token_texts, annotator,
+                cluster_state.labels, proj_state["token_texts"], annotator,
                 progress_callback=lambda pct, msg: tracker.set_model_progress(pct, msg),
             ),
         )
@@ -957,7 +1007,7 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
         annotator=annotator,
         cluster_annotations=annotations,
         wn_labelled_tokens=len(valid_indices),
-        total_tokens=len(cache.token_texts),
+        total_tokens=len(proj_state["token_texts"]),
     )
 
 
@@ -982,10 +1032,10 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet"):
     )
     import numpy as np
 
-    cluster_state, cache = _require_fresh_cluster_state()
+    cluster_state, proj_state = _require_fresh_cluster_state()
 
-    token_texts: list[str] = cache.token_texts
-    positions: np.ndarray = cache.positions_3d
+    token_texts: list[str] = proj_state["token_texts"]
+    positions: np.ndarray = proj_state["positions"]
     cluster_labels: np.ndarray = cluster_state.labels
 
     loop = asyncio.get_event_loop()

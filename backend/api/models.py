@@ -227,6 +227,10 @@ class VocabularyPositionsResponse(BaseModel):
             "(richer, consistent with generate() trajectory embeddings)."
         ),
     )
+    projection_method: str = Field(
+        default="umap",
+        description="Dimensionality reduction method used: 'umap' or 'pca'.",
+    )
     
     model_config = ConfigDict(
         json_schema_extra={
