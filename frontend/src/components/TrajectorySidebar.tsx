@@ -186,6 +186,12 @@ const TrajectorySidebar: React.FC = () => {
                     <span className="trajectory-step">Step {step.step + 1}</span>
                     <div className="trajectory-item-meta">
                       <span className="trajectory-probability">{formatProbability(step.token.probability)}</span>
+                      {step.clusterId !== null && step.clusterId !== -1 && (
+                        <span className="trajectory-cluster-id-badge">{step.clusterId}</span>
+                      )}
+                      {step.clusterId === -1 && (
+                        <span className="trajectory-noise-badge">noise</span>
+                      )}
                       {(() => {
                         const info = tokenClusterInfo.get(step.token.id)
                         if (!info) return null

@@ -157,6 +157,10 @@ class TrajectoryStep(BaseModel):
             "more confident (peaked) distribution."
         ),
     )
+    cluster_id: Optional[int] = Field(
+        default=None,
+        description="Vocabulary cluster ID assigned to this token via HDBSCAN clustering (token-based lookup). -1 = noise, null if clustering not performed.",
+    )
 
 
 class GenerateRequest(BaseModel):
