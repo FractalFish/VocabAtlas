@@ -11,11 +11,13 @@ import numpy as np
 import logging
 import hashlib
 import os
+import re
+import sys
 import threading
 import gc
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
 
 import joblib
 import umap
@@ -125,6 +127,7 @@ class VocabularyUMAPService:
         self,
         vocab_embeddings: Dict[str, List[float]] | Tuple[List[str], List[int], np.ndarray],
         model_name: str,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
     ) -> VocabularyCache:
         """Fit UMAP on full vocabulary embeddings.
         
@@ -133,6 +136,7 @@ class VocabularyUMAPService:
                 - Dict[str, List[float]] mapping token text to embedding (legacy)
                 - Tuple of (token_texts, token_ids, np.ndarray) (memory-efficient)
             model_name: Model identifier for cache key
+            progress_callback: Optional callback(epoch, total_epochs) for UMAP fitting progress
             
         Returns:
             VocabularyCache with positions for all tokens
@@ -178,7 +182,40 @@ class VocabularyUMAPService:
             n_jobs=1,  # Single-threaded to prevent parallel memory explosion
         )
 
-        positions_3d = self._reducer.fit_transform(scaled_embeddings)
+        # Capture UMAP verbose output to report epoch progress
+        _original_stdout = sys.stdout
+        _epoch_re = re.compile(r"completed\s+(\d+)\s*/\s*(\d+)\s+epochs")
+
+        class _StdoutProxy:
+            def __init__(self, original, callback, pattern):
+                self._original = original
+                self._callback = callback
+                self._pattern = pattern
+                self._buf = ""
+
+            def write(self, text):
+                self._original.write(text)
+                if self._callback:
+                    self._buf += text
+                    # Process complete lines — UMAP writes epoch info
+                    # in fragmented write() calls (tab, number, etc.)
+                    while "\n" in self._buf:
+                        line, self._buf = self._buf.split("\n", 1)
+                        m = self._pattern.search(line)
+                        if m:
+                            self._callback(int(m.group(1)), int(m.group(2)))
+
+            def flush(self):
+                self._original.flush()
+
+        if progress_callback is not None:
+            sys.stdout = _StdoutProxy(_original_stdout, progress_callback, _epoch_re)
+
+        try:
+            positions_3d = self._reducer.fit_transform(scaled_embeddings)
+        finally:
+            if progress_callback is not None:
+                sys.stdout = _original_stdout
         
         # Free scaled embeddings
         del scaled_embeddings
