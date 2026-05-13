@@ -22,6 +22,13 @@ from typing import Callable, Dict, List, Optional, Tuple
 import joblib
 import umap
 from sklearn.preprocessing import StandardScaler
+from core.constants import (
+    DEFAULT_UMAP_METRIC,
+    DEFAULT_UMAP_MIN_DIST,
+    DEFAULT_UMAP_N_COMPONENTS,
+    DEFAULT_UMAP_N_NEIGHBORS,
+    DEFAULT_UMAP_RANDOM_STATE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,11 +62,11 @@ class VocabularyUMAPService:
     
     def __init__(
         self,
-        n_components: int = 3,
-        n_neighbors: int = 15,
-        min_dist: float = 0.1,
-        metric: str = "euclidean",
-        random_state: int = 55,
+        n_components: int = DEFAULT_UMAP_N_COMPONENTS,
+        n_neighbors: int = DEFAULT_UMAP_N_NEIGHBORS,
+        min_dist: float = DEFAULT_UMAP_MIN_DIST,
+        metric: str = DEFAULT_UMAP_METRIC,
+        random_state: int = DEFAULT_UMAP_RANDOM_STATE,
         cache_dir: Optional[Path] = None,
     ):
         """Initialize the vocabulary UMAP service.

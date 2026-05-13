@@ -14,7 +14,14 @@ from fastapi.testclient import TestClient
 
 from main import app
 from services.vocabulary_umap import VocabularyUMAPService, VocabularyCache, get_vocabulary_umap_service
-from services.vocabulary_clustering import clear_cluster_state
+from services.vocabulary_clustering import (
+    clear_cluster_state,
+    get_cluster_state,
+    set_cluster_state,
+    VocabularyClusterState,
+    _get_state_path,
+    _load_state_from_disk,
+)
 
 import services.vocabulary_umap as _umap_module
 
@@ -267,3 +274,130 @@ def test_validate_uses_stored_cluster_state_without_recluster(injected_vocab_wor
     r1 = client.get("/api/vocabulary/validate?annotator=mock").json()
     r2 = client.get("/api/vocabulary/validate?annotator=mock").json()
     assert r1["metrics"]["n_clusters"] == r2["metrics"]["n_clusters"]
+
+
+# ---------------------------------------------------------------------------
+# Cluster state persistence across workers
+# ---------------------------------------------------------------------------
+
+def test_cluster_state_persists_to_disk():
+    """set_cluster_state writes to disk."""
+    labels = np.array([0, 0, 1, -1], dtype=int)
+    state = VocabularyClusterState(
+        labels=labels,
+        model_hash="test_hash_1234",
+        n_clusters=2,
+        noise_fraction=0.25,
+        min_cluster_size=5,
+        min_samples=2,
+        embedding_space="positions_3d",
+    )
+    set_cluster_state(state)
+
+    path = _get_state_path()
+    assert path.exists(), "Cluster state should be saved to disk"
+
+    # Clean up
+    clear_cluster_state()
+
+
+def test_cluster_state_loads_from_disk_when_memory_empty():
+    """get_cluster_state loads from disk when in-memory state is None."""
+    labels = np.array([0, 0, 1, -1], dtype=int)
+    state = VocabularyClusterState(
+        labels=labels,
+        model_hash="test_hash_5678",
+        n_clusters=2,
+        noise_fraction=0.25,
+        min_cluster_size=5,
+        min_samples=2,
+        embedding_space="positions_3d",
+    )
+    set_cluster_state(state)
+
+    # Simulate worker restart: clear in-memory state only
+    import services.vocabulary_clustering as _vc
+    with _vc._cluster_lock:
+        _vc._cluster_state = None
+
+    # get_cluster_state should load from disk
+    loaded = get_cluster_state()
+    assert loaded is not None
+    assert loaded.model_hash == "test_hash_5678"
+    assert loaded.n_clusters == 2
+    np.testing.assert_array_equal(loaded.labels, labels)
+
+    # Clean up
+    clear_cluster_state()
+
+
+def test_clear_cluster_state_removes_from_disk():
+    """clear_cluster_state removes persisted state from disk."""
+    labels = np.array([0, 1, -1], dtype=int)
+    state = VocabularyClusterState(
+        labels=labels,
+        model_hash="test_hash_9999",
+        n_clusters=2,
+        noise_fraction=0.33,
+        min_cluster_size=5,
+        min_samples=2,
+        embedding_space=None,
+    )
+    set_cluster_state(state)
+    assert _get_state_path().exists()
+
+    clear_cluster_state()
+    assert not _get_state_path().exists(), "Cluster state file should be deleted"
+    assert get_cluster_state() is None
+
+
+def test_cluster_state_round_trip_preserves_all_fields():
+    """Serialization round-trip preserves all VocabularyClusterState fields."""
+    labels = np.array([0, 0, 1, 1, 2, -1, -1], dtype=int)
+    original = VocabularyClusterState(
+        labels=labels,
+        model_hash="round_trip_hash",
+        n_clusters=3,
+        noise_fraction=0.2857,
+        min_cluster_size=10,
+        min_samples=5,
+        embedding_space="last_hidden_states",
+    )
+
+    set_cluster_state(original)
+
+    # Simulate worker restart
+    import services.vocabulary_clustering as _vc
+    with _vc._cluster_lock:
+        _vc._cluster_state = None
+
+    loaded = get_cluster_state()
+    assert loaded is not None
+    np.testing.assert_array_equal(loaded.labels, original.labels)
+    assert loaded.model_hash == original.model_hash
+    assert loaded.n_clusters == original.n_clusters
+    assert loaded.noise_fraction == original.noise_fraction
+    assert loaded.min_cluster_size == original.min_cluster_size
+    assert loaded.min_samples == original.min_samples
+    assert loaded.embedding_space == original.embedding_space
+
+    clear_cluster_state()
+
+
+def test_cluster_state_invalidation_on_umap_refit(injected_vocab):
+    """UMAP refit clears cluster state, requiring re-clustering."""
+    # First cluster
+    r1 = client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
+    assert r1.status_code == 200
+
+    # Validate should work
+    r2 = client.get("/api/vocabulary/validate?annotator=mock")
+    assert r2.status_code == 200
+
+    # Simulate UMAP refit (this calls clear_cluster_state)
+    clear_cluster_state()
+
+    # Validate should now fail with stale state
+    r3 = client.get("/api/vocabulary/validate?annotator=mock")
+    assert r3.status_code == 400
+    assert "cluster" in r3.json()["detail"].lower()

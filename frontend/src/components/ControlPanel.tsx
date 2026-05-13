@@ -6,11 +6,7 @@ import { DEFAULT_UMAP_PARAMS } from '../hooks/useStore'
 
 interface ControlPanelProps {
   onGenerateTrajectory: (prompt: string) => void
-  onCluster: () => void
-  onReduce: () => void
-  onClearEmbeddings: () => void
   onLoadVocabulary: () => void
-  embeddingCount: number
   loading: boolean
   isGeneratingTrajectory: boolean
   vocabularyLoading: boolean
@@ -207,11 +203,7 @@ function TrajectoryTokenControls() {
 
 export default function ControlPanel({
   onGenerateTrajectory,
-  onCluster,
-  onReduce,
-  onClearEmbeddings,
   onLoadVocabulary,
-  embeddingCount,
   loading,
   isGeneratingTrajectory,
   vocabularyLoading,
@@ -700,36 +692,7 @@ export default function ControlPanel({
         <TrajectoryTokenControls />
       </section>
 
-      <section className="control-section">
-        <h3>Analysis</h3>
-        <div className="analysis-buttons">
-          <button
-            type="button"
-            onClick={onReduce}
-            disabled={loading || embeddingCount === 0}
-            title={embeddingCount === 0 ? 'Generate embeddings first' : 'Run UMAP dimensionality reduction'}
-          >
-            UMAP Reduce
-          </button>
-          <button
-            type="button"
-            onClick={onCluster}
-            disabled={loading || embeddingCount === 0}
-            title={embeddingCount === 0 ? 'Generate embeddings first' : 'Run HDBSCAN clustering'}
-          >
-            HDBSCAN Cluster
-          </button>
-        </div>
-        <button
-          type="button"
-          className="clear-btn"
-          onClick={onClearEmbeddings}
-          disabled={embeddingCount === 0}
-          title={embeddingCount === 0 ? 'No embeddings to clear' : `Remove all ${embeddingCount} embedding${embeddingCount === 1 ? '' : 's'} from the scene`}
-        >
-          {embeddingCount > 0 ? `Clear Embeddings (${embeddingCount})` : 'Clear Embeddings'}
-        </button>
-      </section>
+      {/* Analysis section removed — UMAP and clustering are now handled automatically on vocabulary load */}
     </div>
   )
 }
