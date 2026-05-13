@@ -162,6 +162,7 @@ interface AppState {
   setPipelineStepStatus: (step: number, status: PipelineStepStatus) => void
   setPipelineStepConfig: (step: number, config: Partial<PipelineStepConfig>) => void
   invalidatePipelineSteps: (fromStep: number) => void
+  completePipelineStep: (step: number) => void
 
   // Scene parameters actions
   setSceneParams: (params: Partial<SceneParams>) => void
@@ -471,10 +472,26 @@ export const useStore = create<AppState>((set) => ({
   })),
   invalidatePipelineSteps: (fromStep) => set((state) => {
     const newSteps = { ...state.pipeline.steps }
-    for (let i = fromStep; i <= 3; i++) {
-      newSteps[i] = { ...newSteps[i], status: 'pending' }
+    const stepIds = Object.keys(state.pipeline.steps).map(Number).sort((a, b) => a - b)
+    for (const stepId of stepIds) {
+      if (stepId >= fromStep) {
+        newSteps[stepId] = { ...newSteps[stepId], status: 'pending' }
+      }
     }
     return { pipeline: { ...state.pipeline, steps: newSteps } }
+  }),
+  completePipelineStep: (step) => set((state) => {
+    const newSteps = { ...state.pipeline.steps }
+    newSteps[step] = { ...newSteps[step], status: 'complete' }
+    const stepIds = Object.keys(state.pipeline.steps).map(Number).sort((a, b) => a - b)
+    const nextStep = stepIds.find((id) => id > step)
+    return {
+      pipeline: {
+        ...state.pipeline,
+        currentStep: nextStep !== undefined && state.pipeline.currentStep === step ? nextStep : state.pipeline.currentStep,
+        steps: newSteps
+      }
+    }
   }),
 
   // Scene parameters actions

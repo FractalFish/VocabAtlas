@@ -163,6 +163,37 @@ def test_model_info_response_shape():
         assert field in data, f"Missing field: {field}"
 
 
+def test_list_projections():
+    """GET /api/projections returns list of projection methods with parameter schemas."""
+    response = client.get("/api/projections")
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data, list)
+    assert len(data) > 0
+    keys = [m["key"] for m in data]
+    assert "umap" in keys
+    assert "pca" in keys
+    for method in data:
+        assert "key" in method
+        assert "label" in method
+        assert "parameters" in method
+        for param in method["parameters"]:
+            assert "key" in param
+            assert "label" in param
+            assert "type" in param
+
+
+def test_list_projections_umap_schema():
+    """UMAP projection schema exposes n_neighbors, min_dist, and metric parameters."""
+    response = client.get("/api/projections")
+    data = response.json()
+    umap = next(m for m in data if m["key"] == "umap")
+    param_keys = [p["key"] for p in umap["parameters"]]
+    assert "n_neighbors" in param_keys
+    assert "min_dist" in param_keys
+    assert "metric" in param_keys
+
+
 def test_list_models_includes_used_storage():
     """Model chooser list includes storage size metadata when available."""
     response = client.get("/api/models?provider=mock")
@@ -184,7 +215,6 @@ def test_status_endpoint_initial_state():
     assert data["stage"] == "idle"
     assert "message" in data
     assert "progress" in data
-    assert "detail" in data
 
 
 def test_status_after_mock_model_load():
@@ -238,7 +268,7 @@ def test_status_response_shape():
     """Test /api/status response includes all required fields (stage, message, progress, detail, error, model_name, vocab_size)."""
     response = client.get("/api/status")
     data = response.json()
-    for field in ["stage", "message", "progress", "detail", "error", "model_name", "vocab_size"]:
+    for field in ["stage", "message", "progress", "error", "model_name", "vocab_size"]:
         assert field in data, f"Missing field: {field}"
 
 

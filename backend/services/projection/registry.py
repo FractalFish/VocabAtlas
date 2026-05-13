@@ -23,5 +23,18 @@ class ProjectionRegistry:
     def list_projections(cls) -> list[str]:
         return list(cls._providers)
 
+    @classmethod
+    def list_projections_meta(cls) -> list[dict]:
+        """Return projection methods with parameter schemas."""
+        result = []
+        for key, provider_cls in cls._providers.items():
+            schema = getattr(provider_cls, "PARAMETER_SCHEMA", [])
+            result.append({
+                "key": key,
+                "label": getattr(provider_cls, "PROJECTION_LABEL", key.title()),
+                "parameters": schema,
+            })
+        return result
+
 
 __all__ = ["ProjectionRegistry"]

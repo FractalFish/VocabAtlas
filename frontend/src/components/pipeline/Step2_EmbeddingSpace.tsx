@@ -1,21 +1,17 @@
 import { toast } from 'react-hot-toast'
-import { useStore } from '../../hooks/useStore'
+import { usePipelineStep } from '../../hooks/usePipelineStep'
+import { DEFAULT_EMBEDDING_SPACE, EMBEDDING_SPACE_OPTIONS } from '../../constants/pipeline'
 import '../ControlPanel.css'
 
 export function Step2_EmbeddingSpace() {
-  const pipeline = useStore((s) => s.pipeline)
-  const setPipelineStepStatus = useStore((s) => s.setPipelineStepStatus)
-  const setPipelineStepConfig = useStore((s) => s.setPipelineStepConfig)
-  const invalidatePipelineSteps = useStore((s) => s.invalidatePipelineSteps)
+  const { config, updateConfig, complete } = usePipelineStep(1)
 
-  const config = pipeline.steps[1].config
-  const embeddingSpace = config.embeddingSpace ?? 'input_embeddings'
+  const embeddingSpace = config.embeddingSpace ?? DEFAULT_EMBEDDING_SPACE
   const useBosPrefix = config.useBosPrefix ?? false
 
   const handleContinue = () => {
-    setPipelineStepConfig(1, { embeddingSpace, useBosPrefix })
-    setPipelineStepStatus(1, 'complete')
-    invalidatePipelineSteps(2)
+    updateConfig({ embeddingSpace, useBosPrefix })
+    complete()
     toast.success('Embedding space configured')
   }
 
@@ -26,27 +22,19 @@ export function Step2_EmbeddingSpace() {
       <div className="pipeline-field">
         <label>Embedding Source</label>
         <div className="pipeline-radio-group">
-          <label className="pipeline-radio">
-            <input
-              type="radio"
-              name="embeddingSpace"
-              value="input_embeddings"
-              checked={embeddingSpace === 'input_embeddings'}
-              onChange={(e) => setPipelineStepConfig(1, { embeddingSpace: e.target.value as 'input_embeddings' })}
-            />
-            Input Embeddings (token lookup table)
-          </label>
-          <label className="pipeline-radio">
-            <input
-              type="radio"
-              name="embeddingSpace"
-              value="last_hidden_states"
-              checked={embeddingSpace === 'last_hidden_states'}
-              onChange={(e) => setPipelineStepConfig(1, { embeddingSpace: e.target.value as 'last_hidden_states' })}
-              disabled
-            />
-            Last Hidden States (forward pass) — coming soon
-          </label>
+          {EMBEDDING_SPACE_OPTIONS.map((opt) => (
+            <label key={opt.value} className="pipeline-radio">
+              <input
+                type="radio"
+                name="embeddingSpace"
+                value={opt.value}
+                checked={embeddingSpace === opt.value}
+                onChange={(e) => updateConfig({ embeddingSpace: e.target.value as typeof opt.value })}
+                disabled={!opt.available}
+              />
+              {opt.label} {!opt.available && '— coming soon'}
+            </label>
+          ))}
         </div>
         <p className="pipeline-hint">
           Input embeddings are the model&apos;s token lookup table — fast and stable.
@@ -60,7 +48,7 @@ export function Step2_EmbeddingSpace() {
             <input
               type="checkbox"
               checked={useBosPrefix}
-              onChange={(e) => setPipelineStepConfig(1, { useBosPrefix: e.target.checked })}
+              onChange={(e) => updateConfig({ useBosPrefix: e.target.checked })}
             />
             Prepend BOS token
           </label>

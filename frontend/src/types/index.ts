@@ -144,3 +144,23 @@ export interface VocabularyValidationResult {
   clusterAnnotations: ClusterAnnotation[]
 }
 
+// ==================== Projection Types ====================
+
+export interface ProjectionParameterMeta {
+  key: string
+  label: string
+  type: 'int' | 'float' | 'choice'
+  min?: number
+  max?: number
+  step?: number
+  default: number | string
+  options?: string[]
+  hint?: string
+}
+
+export interface ProjectionMethodMeta {
+  key: string
+  label: string
+  parameters: ProjectionParameterMeta[]
+}
+

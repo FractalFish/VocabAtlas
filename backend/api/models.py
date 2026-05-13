@@ -348,3 +348,25 @@ class LoadingStatusResponse(BaseModel):
     error: Optional[str] = Field(default=None, description="Error message if stage is 'error'")
     model_name: Optional[str] = Field(default=None, description="Name of model being loaded")
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if known")
+
+
+# ==================== Projection Registry Models ====================
+
+class ProjectionParameterMeta(BaseModel):
+    """Metadata for a single projection method parameter."""
+    key: str = Field(..., description="Parameter key passed to the provider constructor")
+    label: str = Field(..., description="Human-readable parameter name")
+    type: str = Field(..., description="Parameter type: int, float, choice")
+    min: Optional[float] = Field(default=None, description="Minimum value (int/float types)")
+    max: Optional[float] = Field(default=None, description="Maximum value (int/float types)")
+    step: Optional[float] = Field(default=None, description="Step increment (int/float types)")
+    default: object = Field(default=None, description="Default value")
+    options: Optional[list[str]] = Field(default=None, description="Available choices (choice type)")
+    hint: Optional[str] = Field(default=None, description="Human-readable explanation")
+
+
+class ProjectionMethodMeta(BaseModel):
+    """Metadata for a single projection method."""
+    key: str = Field(..., description="Method key used in API calls")
+    label: str = Field(..., description="Human-readable method name")
+    parameters: list[ProjectionParameterMeta] = Field(default_factory=list, description="Configurable parameters")

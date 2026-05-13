@@ -1,6 +1,7 @@
 import React from 'react'
 import '../ControlPanel.css'
-import { useStore, type PipelineStepStatus } from '../../hooks/useStore'
+import { useStore } from '../../hooks/useStore'
+import { StatusIcon } from './StatusIcon'
 import { Step1_ModelLoad } from './Step1_ModelLoad'
 import { Step2_EmbeddingSpace } from './Step2_EmbeddingSpace'
 import { Step3_Projection } from './Step3_Projection'
@@ -13,23 +14,12 @@ const STEPS = [
   { id: 3, title: 'Clusters', description: 'HDBSCAN clustering' },
 ] as const
 
-function StatusIcon({ status, stepId }: { status: PipelineStepStatus; stepId: number }) {
-  if (status === 'complete') {
-    return (
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 8l3.5 3.5L13 5" />
-      </svg>
-    )
-  }
-  if (status === 'error') {
-    return (
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-        <line x1="4" y1="4" x2="12" y2="12" />
-        <line x1="12" y1="4" x2="4" y2="12" />
-      </svg>
-    )
-  }
-  return <span>{stepId + 1}</span>
+/** Component registry — maps step index → component, no hardcoded conditionals. */
+const STEP_COMPONENTS: Record<number, React.ComponentType> = {
+  0: Step1_ModelLoad,
+  1: Step2_EmbeddingSpace,
+  2: Step3_Projection,
+  3: Step4_Clustering,
 }
 
 export function PipelineWizard() {
@@ -43,6 +33,8 @@ export function PipelineWizard() {
       setPipelineCurrentStep(stepId)
     }
   }
+
+  const ActiveStepComponent = STEP_COMPONENTS[currentStep]
 
   return (
     <div className="pipeline-wizard">
@@ -75,10 +67,7 @@ export function PipelineWizard() {
       </div>
 
       <div className="pipeline-step-content">
-        {currentStep === 0 && <Step1_ModelLoad />}
-        {currentStep === 1 && <Step2_EmbeddingSpace />}
-        {currentStep === 2 && <Step3_Projection />}
-        {currentStep === 3 && <Step4_Clustering />}
+        {ActiveStepComponent ? <ActiveStepComponent /> : null}
       </div>
     </div>
   )

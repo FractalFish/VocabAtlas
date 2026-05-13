@@ -1,27 +1,33 @@
 import { useState } from 'react'
 import { toast } from 'react-hot-toast'
 import { useStore } from '../../hooks/useStore'
+import { usePipelineStep } from '../../hooks/usePipelineStep'
 import { api } from '../../services/api'
+import { Slider } from '../Slider'
+import {
+  CLUSTER_MIN_CLUSTER_SIZE_RANGE,
+  CLUSTER_MIN_SAMPLES_RANGE,
+  DEFAULT_RUN_CLUSTERING,
+} from '../../constants/pipeline'
 import '../ControlPanel.css'
 
 export function Step4_Clustering() {
-  const pipeline = useStore((s) => s.pipeline)
-  const setPipelineStepStatus = useStore((s) => s.setPipelineStepStatus)
-  const setPipelineStepConfig = useStore((s) => s.setPipelineStepConfig)
   const setClusterResult = useStore((s) => s.setClusterResult)
   const setClusterLoading = useStore((s) => s.setClusterLoading)
   const setClusterError = useStore((s) => s.setClusterError)
+  const clusterResult = useStore((s) => s.clusterResult)
 
-  const config = pipeline.steps[3].config
-  const runClustering = config.runClustering ?? true
-  const [minClusterSize, setMinClusterSize] = useState<number>((config.minClusterSize as number) ?? 30)
-  const [minSamples, setMinSamples] = useState<number>((config.minSamples as number) ?? 5)
+  const { config, status, updateConfig, activate, complete, fail } = usePipelineStep(3)
+
+  const runClustering = config.runClustering ?? DEFAULT_RUN_CLUSTERING
+  const [minClusterSize, setMinClusterSize] = useState<number>((config.minClusterSize as number) ?? CLUSTER_MIN_CLUSTER_SIZE_RANGE.default)
+  const [minSamples, setMinSamples] = useState<number>((config.minSamples as number) ?? CLUSTER_MIN_SAMPLES_RANGE.default)
   const [computing, setComputing] = useState(false)
 
   const handleCompute = async () => {
     if (!runClustering) {
-      setPipelineStepConfig(3, { runClustering: false })
-      setPipelineStepStatus(3, 'complete')
+      updateConfig({ runClustering: false })
+      complete()
       toast.success('Skipped clustering')
       return
     }
@@ -29,13 +35,13 @@ export function Step4_Clustering() {
     setComputing(true)
     setClusterLoading(true)
     setClusterError(null)
-    setPipelineStepStatus(3, 'active')
+    activate()
 
     try {
       const result = await api.clusterVocabulary(minClusterSize, minSamples)
       setClusterResult(result)
-      setPipelineStepConfig(3, { runClustering: true, minClusterSize, minSamples })
-      setPipelineStepStatus(3, 'complete')
+      updateConfig({ runClustering: true, minClusterSize, minSamples })
+      complete()
       toast.success(
         `Found ${result.nClusters} clusters (${(result.noiseFraction * 100).toFixed(1)}% noise)`
       )
@@ -43,7 +49,7 @@ export function Step4_Clustering() {
       console.error('Clustering failed:', error)
       const detail = error instanceof Error ? error.message : ''
       setClusterError(detail || 'Clustering failed')
-      setPipelineStepStatus(3, 'error')
+      fail()
       toast.error(detail || 'Clustering failed')
     } finally {
       setComputing(false)
@@ -51,8 +57,7 @@ export function Step4_Clustering() {
     }
   }
 
-  const isComplete = pipeline.steps[3].status === 'complete'
-  const result = useStore((s) => s.clusterResult)
+  const isComplete = status === 'complete'
 
   return (
     <div>
@@ -63,7 +68,7 @@ export function Step4_Clustering() {
           <input
             type="checkbox"
             checked={runClustering}
-            onChange={(e) => setPipelineStepConfig(3, { runClustering: e.target.checked })}
+            onChange={(e) => updateConfig({ runClustering: e.target.checked })}
           />
           Run HDBSCAN clustering
         </label>
@@ -71,47 +76,24 @@ export function Step4_Clustering() {
 
       {runClustering && (
         <>
-          <div className="pipeline-field pipeline-slider">
-            <div className="pipeline-slider-header">
-              <span className="pipeline-slider-label">min_cluster_size</span>
-              <span className="pipeline-slider-value">{minClusterSize}</span>
-            </div>
-            <input
-              type="range"
-              min={2}
-              max={200}
-              step={1}
-              value={minClusterSize}
-              onChange={(e) => setMinClusterSize(parseInt(e.target.value, 10))}
-              className="slider-input"
-            />
-            <div className="pipeline-slider-range">
-              <span>2</span>
-              <span>200</span>
-            </div>
-            <p className="pipeline-hint">Smallest retained cluster</p>
-          </div>
-
-          <div className="pipeline-field pipeline-slider">
-            <div className="pipeline-slider-header">
-              <span className="pipeline-slider-label">min_samples</span>
-              <span className="pipeline-slider-value">{minSamples}</span>
-            </div>
-            <input
-              type="range"
-              min={1}
-              max={50}
-              step={1}
-              value={minSamples}
-              onChange={(e) => setMinSamples(parseInt(e.target.value, 10))}
-              className="slider-input"
-            />
-            <div className="pipeline-slider-range">
-              <span>1</span>
-              <span>50</span>
-            </div>
-            <p className="pipeline-hint">Density threshold</p>
-          </div>
+          <Slider
+            label="min_cluster_size"
+            min={CLUSTER_MIN_CLUSTER_SIZE_RANGE.min}
+            max={CLUSTER_MIN_CLUSTER_SIZE_RANGE.max}
+            step={CLUSTER_MIN_CLUSTER_SIZE_RANGE.step}
+            value={minClusterSize}
+            onChange={setMinClusterSize}
+            hint="Smallest retained cluster"
+          />
+          <Slider
+            label="min_samples"
+            min={CLUSTER_MIN_SAMPLES_RANGE.min}
+            max={CLUSTER_MIN_SAMPLES_RANGE.max}
+            step={CLUSTER_MIN_SAMPLES_RANGE.step}
+            value={minSamples}
+            onChange={setMinSamples}
+            hint="Density threshold"
+          />
         </>
       )}
 
@@ -125,19 +107,19 @@ export function Step4_Clustering() {
         </button>
       </div>
 
-      {isComplete && result && (
+      {isComplete && clusterResult && (
         <div className="pipeline-result">
           <div className="pipeline-result-row">
             <span>Clusters</span>
-            <span>{result.nClusters}</span>
+            <span>{clusterResult.nClusters}</span>
           </div>
           <div className="pipeline-result-row">
             <span>Noise</span>
-            <span>{(result.noiseFraction * 100).toFixed(1)}%</span>
+            <span>{(clusterResult.noiseFraction * 100).toFixed(1)}%</span>
           </div>
           <div className="pipeline-result-row">
             <span>Total tokens</span>
-            <span>{result.totalTokens.toLocaleString()}</span>
+            <span>{clusterResult.totalTokens.toLocaleString()}</span>
           </div>
         </div>
       )}

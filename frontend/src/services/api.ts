@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyClusterResult, VocabularyAnnotationResult, VocabularyValidationResult, ClusterAnnotation, ClusterValidationMetrics } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyClusterResult, VocabularyAnnotationResult, VocabularyValidationResult, ClusterAnnotation, ClusterValidationMetrics, ProjectionMethodMeta } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
@@ -374,5 +374,10 @@ export const api = {
       isCached: data.is_cached,
       projectionMethod: data.projection_method,
     }
+  },
+
+  getProjectionMethods: async (): Promise<ProjectionMethodMeta[]> => {
+    const { data } = await client.get('/projections')
+    return data
   },
 }

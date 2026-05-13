@@ -14,6 +14,7 @@ from api.models import (
     ClusterValidationMetrics, ClusterAnnotation,
     LoadingStatusResponse,
     ModelMetaResponse,
+    ProjectionMethodMeta,
 )
 from services.vocabulary_clustering import (
     VocabularyClusterState, get_cluster_state, set_cluster_state, clear_cluster_state,
@@ -312,6 +313,18 @@ async def list_providers_with_info():
     """List available providers with labels (excluding internal/testing providers)."""
     providers = ModelRegistry.list_providers_with_info()
     return [{"value": p.value, "label": p.label} for p in providers if p.value != "mock"]
+
+
+@router.get("/projections", response_model=list[ProjectionMethodMeta])
+async def list_projections():
+    """List available projection methods with parameter schemas.
+
+    Returns projection methods (UMAP, PCA) with their configurable parameters,
+    including type, min/max/step ranges, and defaults. The frontend uses this
+    to dynamically render projection configuration controls.
+    """
+    meta = ProjectionRegistry.list_projections_meta()
+    return [ProjectionMethodMeta(**m) for m in meta]
 
 
 @router.get("/status", response_model=LoadingStatusResponse)

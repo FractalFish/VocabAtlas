@@ -27,13 +27,66 @@ def _get_default_cache_dir() -> Path:
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     else:
         base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-    return base / CACHE_APP_NAME
+    cache_dir = base / CACHE_APP_NAME
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir
 
 
 class UMAPProjection(ProjectionProvider):
     """UMAP-based projection provider."""
 
     PROJECTION_LABEL = "UMAP"
+
+    PARAMETER_SCHEMA = [
+        {
+            "key": "n_components",
+            "label": "Components",
+            "type": "int",
+            "min": 2,
+            "max": 3,
+            "step": 1,
+            "default": 3,
+            "hint": "Output dimensions (2 or 3 for visualization)",
+        },
+        {
+            "key": "n_neighbors",
+            "label": "Neighbors",
+            "type": "int",
+            "min": 2,
+            "max": 200,
+            "step": 1,
+            "default": 15,
+            "hint": "Local vs global structure trade-off",
+        },
+        {
+            "key": "min_dist",
+            "label": "Min Distance",
+            "type": "float",
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01,
+            "default": 0.1,
+            "hint": "Cluster compactness",
+        },
+        {
+            "key": "metric",
+            "label": "Metric",
+            "type": "choice",
+            "options": ["cosine", "euclidean", "manhattan"],
+            "default": "cosine",
+            "hint": "Distance metric for embedding space",
+        },
+        {
+            "key": "random_state",
+            "label": "Random Seed",
+            "type": "int",
+            "min": 0,
+            "max": 2147483647,
+            "step": 1,
+            "default": 42,
+            "hint": "Reproducibility seed",
+        },
+    ]
 
     def __init__(
         self,
@@ -65,10 +118,11 @@ class UMAPProjection(ProjectionProvider):
 
             self.cache_dir = Path(tempfile.gettempdir()) / CACHE_APP_NAME
             self.cache_dir.mkdir(parents=True, exist_ok=True)
+        safe_key = cache_key.replace("/", "_").replace("\\", "_")
         return (
-            self.cache_dir / f"projection_umap_{cache_key}.joblib",
-            self.cache_dir / f"projection_scaler_{cache_key}.joblib",
-            self.cache_dir / f"projection_positions_{cache_key}.npz",
+            self.cache_dir / f"projection_umap_{safe_key}.joblib",
+            self.cache_dir / f"projection_scaler_{safe_key}.joblib",
+            self.cache_dir / f"projection_positions_{safe_key}.npz",
         )
 
     def fit(self, embeddings: np.ndarray, cache_key: str) -> np.ndarray:

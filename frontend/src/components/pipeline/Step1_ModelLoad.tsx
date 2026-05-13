@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'react-hot-toast'
 import { useStore } from '../../hooks/useStore'
+import { usePipelineStep } from '../../hooks/usePipelineStep'
 import { api } from '../../services/api'
 import { ModelSelector } from '../ModelSelector'
 
@@ -9,10 +10,8 @@ export function Step1_ModelLoad() {
   const modelName = useStore((s) => s.modelName)
   const setModelProvider = useStore((s) => s.setModelProvider)
   const setModelName = useStore((s) => s.setModelName)
-  const setPipelineStepStatus = useStore((s) => s.setPipelineStepStatus)
-  const setPipelineStepConfig = useStore((s) => s.setPipelineStepConfig)
-  const invalidatePipelineSteps = useStore((s) => s.invalidatePipelineSteps)
-  const pipeline = useStore((s) => s.pipeline)
+
+  const { status, updateConfig, activate, complete, fail } = usePipelineStep(0)
 
   const [error, setError] = useState<string | null>(null)
 
@@ -21,23 +20,22 @@ export function Step1_ModelLoad() {
       toast.error('Please select a model first')
       return
     }
-    setPipelineStepStatus(0, 'active')
+    activate()
     setError(null)
     try {
       await api.loadModel(modelProvider, modelName)
-      setPipelineStepConfig(0, { provider: modelProvider, modelName })
-      setPipelineStepStatus(0, 'complete')
-      invalidatePipelineSteps(1)
+      updateConfig({ provider: modelProvider, modelName })
+      complete()
       toast.success(`Model ${modelName} loaded`)
     } catch (err) {
-      setPipelineStepStatus(0, 'error')
+      fail()
       const msg = err instanceof Error ? err.message : 'Failed to load model'
       setError(msg)
       toast.error(msg)
     }
   }
 
-  const isComplete = pipeline.steps[0].status === 'complete'
+  const isComplete = status === 'complete'
 
   return (
     <div>
