@@ -8,6 +8,7 @@ interface VisualizationParams {
   labelFadeDistance: number
   lodDistances: [number, number, number, number]
   nodeOverlapSpread: number
+  showTopKAlternatives: boolean
 }
 
 interface GenerationParams {
@@ -17,6 +18,9 @@ interface GenerationParams {
   stopSequences: string[]
   enableRepetitionDetection: boolean
   repetitionWindow: number
+  temperature: number
+  topK: number
+  topP: number
 }
 
 interface SceneParams {
@@ -120,11 +124,15 @@ interface AppState {
   setLabelFadeDistance: (labelFadeDistance: number) => void
   setLodDistances: (lodDistances: [number, number, number, number]) => void
   setNodeOverlapSpread: (nodeOverlapSpread: number) => void
+  setShowTopKAlternatives: (show: boolean) => void
 
   // Generation parameters actions
   setGenerationParams: (params: Partial<GenerationParams>) => void
   setTrajectoryMaxTokens: (maxTokens: number) => void
   setUseCustomTokenLimit: (useCustom: boolean) => void
+  setTemperature: (temperature: number) => void
+  setTopK: (topK: number) => void
+  setTopP: (topP: number) => void
 
   // UMAP parameters actions
   setUmapParams: (params: Partial<UmapParams>) => void
@@ -177,6 +185,7 @@ export const DEFAULT_VIS_PARAMS = {
   labelFadeDistance: 30,
   lodDistances: [0, 10, 25, 50] as [number, number, number, number],
   nodeOverlapSpread: 0.1,
+  showTopKAlternatives: true,
 }
 
 export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
@@ -186,6 +195,9 @@ export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
   stopSequences: ['<|im_end|>', '<|endoftext|>', '</s>', '<|eot_id|>'],
   enableRepetitionDetection: true,
   repetitionWindow: 24,
+  temperature: 0.7,
+  topK: 10,
+  topP: 0.9,
 }
 
 export const DEFAULT_UMAP_PARAMS: UmapParams = {
@@ -371,6 +383,9 @@ export const useStore = create<AppState>((set) => ({
   setNodeOverlapSpread: (nodeOverlapSpread) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, nodeOverlapSpread }
   })),
+  setShowTopKAlternatives: (showTopKAlternatives) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, showTopKAlternatives }
+  })),
 
   // Generation parameters actions
   setGenerationParams: (params) => set((state) => ({
@@ -381,6 +396,15 @@ export const useStore = create<AppState>((set) => ({
   })),
   setUseCustomTokenLimit: (useCustomTokenLimit) => set((state) => ({
     generationParams: { ...state.generationParams, useCustomTokenLimit }
+  })),
+  setTemperature: (temperature) => set((state) => ({
+    generationParams: { ...state.generationParams, temperature }
+  })),
+  setTopK: (topK) => set((state) => ({
+    generationParams: { ...state.generationParams, topK }
+  })),
+  setTopP: (topP) => set((state) => ({
+    generationParams: { ...state.generationParams, topP }
   })),
 
   // UMAP parameters actions

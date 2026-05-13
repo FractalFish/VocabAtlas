@@ -528,4 +528,74 @@ describe('useStore', () => {
     act(() => { result.current.setCameraFocusBounds(null) })
     expect(result.current.cameraFocusBounds).toBeNull()
   })
+
+  // ── showTopKAlternatives ──────────────────────────────────────────────────
+
+  it('showTopKAlternatives defaults to true', () => {
+    const { result } = renderHook(() => useStore())
+    expect(result.current.visualizationParams.showTopKAlternatives).toBe(true)
+  })
+
+  it('setShowTopKAlternatives toggles the flag', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => { result.current.setShowTopKAlternatives(false) })
+    expect(result.current.visualizationParams.showTopKAlternatives).toBe(false)
+
+    act(() => { result.current.setShowTopKAlternatives(true) })
+    expect(result.current.visualizationParams.showTopKAlternatives).toBe(true)
+  })
+
+  // ── generation sampling params ────────────────────────────────────────────
+
+  it('DEFAULT_GENERATION_PARAMS includes temperature, topK, topP', () => {
+    const { result } = renderHook(() => useStore())
+    const params = result.current.generationParams
+
+    expect(params.temperature).toBe(0.7)
+    expect(params.topK).toBe(10)
+    expect(params.topP).toBe(0.9)
+  })
+
+  it('setTemperature updates temperature in generationParams', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => { result.current.setTemperature(1.5) })
+    expect(result.current.generationParams.temperature).toBe(1.5)
+
+    act(() => { result.current.setTemperature(0.0) })
+    expect(result.current.generationParams.temperature).toBe(0.0)
+  })
+
+  it('setTopK updates topK in generationParams', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => { result.current.setTopK(50) })
+    expect(result.current.generationParams.topK).toBe(50)
+
+    act(() => { result.current.setTopK(1) })
+    expect(result.current.generationParams.topK).toBe(1)
+  })
+
+  it('setTopP updates topP in generationParams', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => { result.current.setTopP(0.95) })
+    expect(result.current.generationParams.topP).toBe(0.95)
+
+    act(() => { result.current.setTopP(0.01) })
+    expect(result.current.generationParams.topP).toBe(0.01)
+  })
+
+  it('setGenerationParams updates sampling params via partial update', () => {
+    const { result } = renderHook(() => useStore())
+
+    act(() => {
+      result.current.setGenerationParams({ temperature: 1.2, topK: 25, topP: 0.85 })
+    })
+
+    expect(result.current.generationParams.temperature).toBe(1.2)
+    expect(result.current.generationParams.topK).toBe(25)
+    expect(result.current.generationParams.topP).toBe(0.85)
+  })
 })
