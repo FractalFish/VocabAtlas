@@ -138,6 +138,7 @@ function VisualizationControls() {
     setVisualizationParams,
     setNodeOverlapSpread,
     setAutoRotate,
+    setShowTopKAlternatives,
     setAutoRotateSpeed,
     setShowAxes,
     setShowGrid,
@@ -320,6 +321,11 @@ function VisualizationControls() {
           step={0.01}
           onChange={setNodeOverlapSpread}
           formatValue={(v) => v.toFixed(2)}
+        />
+        <ToggleControl
+          label="Show top-k alternatives"
+          checked={visualizationParams.showTopKAlternatives}
+          onChange={setShowTopKAlternatives}
         />
       </section>
 
