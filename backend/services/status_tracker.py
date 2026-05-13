@@ -72,12 +72,18 @@ class StatusTracker:
                 message="Idle",
             )
     
-    def set_loading_model(self, model_name: str) -> None:
-        """Set status to loading model."""
+    def set_loading_model(self, model_name: str, cached: bool = False) -> None:
+        """Set status to loading model.
+        
+        Args:
+            model_name: Display name of the model
+            cached: True if model weights already on disk, False if downloading
+        """
         with self._state_lock:
+            prefix = "Loading" if cached else "Downloading"
             self._state = StatusState(
                 stage=LoadingStage.LOADING_MODEL,
-                message=f"Loading model: {model_name}",
+                message=f"{prefix} {model_name}...",
                 model_name=model_name,
                 started_at=datetime.now(),
             )
