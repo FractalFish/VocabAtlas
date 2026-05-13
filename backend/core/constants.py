@@ -21,6 +21,7 @@ DEFAULT_UMAP_N_NEIGHBORS: int = 15
 DEFAULT_UMAP_MIN_DIST: float = 0.1
 DEFAULT_UMAP_METRIC: str = "euclidean"
 DEFAULT_UMAP_RANDOM_STATE: int = 55
+DEFAULT_DIM_REDUCTION_RANDOM_STATE: int = 123
 
 # ---------------------------------------------------------------------------
 # HDBSCAN defaults

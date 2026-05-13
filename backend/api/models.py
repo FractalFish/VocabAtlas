@@ -1,5 +1,10 @@
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional
+from core.constants import (
+    DEFAULT_LOD_LEVELS,
+    DEFAULT_LOD_MAX_POINTS,
+    DEFAULT_LOD_THRESHOLDS,
+)
 
 
 class EmbeddingRequest(BaseModel):
@@ -71,19 +76,14 @@ class LODConfig(BaseModel):
     Based on ADR-007: 4-level LOD system with distances [0, 10, 25, 50].
     """
     distances: list[float] = Field(
-        default=[0, 10, 25, 50],
+        default=DEFAULT_LOD_THRESHOLDS,
         description="Camera distance thresholds for LOD switching"
     )
     levels: list[LODLevel] = Field(
-        default_factory=lambda: [
-            LODLevel(distance=0, point_size=0.08, segments=16, use_instancing=True),
-            LODLevel(distance=10, point_size=0.1, segments=None, use_instancing=False),
-            LODLevel(distance=25, point_size=0.05, segments=None, use_instancing=False),
-            LODLevel(distance=50, point_size=0.02, segments=None, use_instancing=False),
-        ],
+        default_factory=lambda: [LODLevel(**level) for level in DEFAULT_LOD_LEVELS],
         description="Detail levels from highest to lowest"
     )
-    max_points: int = Field(default=50000, description="Maximum points supported with LOD")
+    max_points: int = Field(default=DEFAULT_LOD_MAX_POINTS, description="Maximum points supported with LOD")
     adaptive_quality: bool = Field(default=True, description="Enable PerformanceMonitor adaptive quality")
 
 

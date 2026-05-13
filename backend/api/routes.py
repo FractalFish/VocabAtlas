@@ -25,6 +25,11 @@ from services.dimensionality_reduction import reduce_dimensions
 from services.evaluation import evaluate_clustering
 from services.vocabulary_umap import get_vocabulary_umap_service, VocabularyUMAPService
 from services.status_tracker import get_status_tracker, LoadingStage
+from core.constants import (
+    DEFAULT_PROVIDER_NAME,
+    DEFAULT_VOCAB_MIN_CLUSTER_SIZE,
+    DEFAULT_VOCAB_MIN_SAMPLES,
+)
 import os
 import logging
 import json
@@ -43,7 +48,7 @@ _registry_lock = threading.Lock()
 
 # Default model path from environment
 DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
-DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", "huggingface")
+DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", DEFAULT_PROVIDER_NAME)
 
 
 def create_provider(provider_name: str, model_path: str) -> ModelProvider:
@@ -745,8 +750,8 @@ async def get_vocabulary_positions(
 
 @router.get("/vocabulary/cluster", response_model=VocabularyClusterResponse)
 async def cluster_vocabulary(
-    min_cluster_size: int = 30,
-    min_samples: int = 5,
+    min_cluster_size: int = DEFAULT_VOCAB_MIN_CLUSTER_SIZE,
+    min_samples: int = DEFAULT_VOCAB_MIN_SAMPLES,
 ):
     """Run HDBSCAN on the current vocabulary UMAP positions.
 
@@ -1233,7 +1238,7 @@ async def generate_trajectory(request: GenerateRequest):
     """
     try:
         # Prefer huggingface for generation (has real logits)
-        provider_name = request.model_provider or "huggingface"
+        provider_name = request.model_provider or DEFAULT_PROVIDER_NAME
         provider = get_model(provider_name)
         
         return StreamingResponse(
