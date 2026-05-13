@@ -15,10 +15,6 @@ import './App.css'
 
 function App() {
   const {
-    clearEmbeddings,
-    embeddings,
-    setEmbeddings,
-    setClusters,
     modelProvider,
     setModelProvider,
     modelName,
@@ -249,43 +245,6 @@ function App() {
     )
   }
 
-  const handleReduceDimensions = async () => {
-    if (embeddings.length === 0) return
-    setLoading(true)
-    toast.loading('Running UMAP...', { id: 'umap' })
-    try {
-      const vectors = embeddings.map(e => e.vector)
-      const response = await api.reduce(vectors)
-      setEmbeddings(embeddings.map((e, i) => ({
-        ...e,
-        position: response.coordinates[i] as [number, number, number],
-      })))
-      toast.success('UMAP complete!', { id: 'umap' })
-    } catch (error) {
-      console.error('UMAP failed:', error)
-      toast.error('UMAP reduction failed', { id: 'umap' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleCluster = async () => {
-    if (embeddings.length === 0) return
-    setLoading(true)
-    toast.loading('Running HDBSCAN...', { id: 'cluster' })
-    try {
-      const vectors = embeddings.map(e => e.vector)
-      const response = await api.cluster(vectors)
-      setClusters(response.labels)
-      toast.success(`Found ${response.num_clusters} clusters!`, { id: 'cluster' })
-    } catch (error) {
-      console.error('Clustering failed:', error)
-      toast.error('Clustering failed', { id: 'cluster' })
-    } finally {
-      setLoading(false)
-    }
-  }
-
   // Compute status display
   const getStatusDisplay = () => {
     if (!statusStreamConnected) {
@@ -389,11 +348,7 @@ function App() {
           <div className="sidebar-content" style={{ display: leftSidebarOpen ? 'flex' : 'none' }}>
             <ControlPanel
               onGenerateTrajectory={handleGenerateTrajectory}
-              onCluster={handleCluster}
-              onReduce={handleReduceDimensions}
-              onClearEmbeddings={clearEmbeddings}
               onLoadVocabulary={handleLoadVocabulary}
-              embeddingCount={embeddings.length}
               loading={loading}
               isGeneratingTrajectory={trajectory.isGenerating}
               vocabularyLoading={vocabularyLoading}
