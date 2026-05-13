@@ -36,6 +36,20 @@ def test_projection_registry_unknown_method_raises_value_error():
         ProjectionRegistry.create("unknown-method")
 
 
+def test_projection_registry_create_with_kwargs():
+    provider = ProjectionRegistry.create("umap", n_neighbors=30, min_dist=0.5)
+    assert isinstance(provider, UMAPProjection)
+    assert provider.n_neighbors == 30
+    assert provider.min_dist == 0.5
+
+
+def test_projection_registry_create_ignores_unknown_kwargs():
+    """Unknown kwargs are passed to the constructor; sklearn/UMAP may ignore them."""
+    provider = ProjectionRegistry.create("pca", n_components=2)
+    assert isinstance(provider, PCAProjection)
+    assert provider.n_components == 2
+
+
 def test_umap_projection_fit_transform_round_trip():
     provider = UMAPProjection()
     embeddings = np.random.randn(12, 32).astype(np.float32)

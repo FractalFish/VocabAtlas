@@ -221,7 +221,9 @@ function App() {
         max_tokens: generationParams.useCustomTokenLimit
           ? generationParams.trajectoryMaxTokens
           : generationParams.dynamicMaxCap,
-        top_k: 10,
+        temperature: generationParams.temperature,
+        top_k: generationParams.topK,
+        top_p: generationParams.topP,
         stop_sequences: generationParams.stopSequences.length > 0
           ? generationParams.stopSequences
           : undefined,

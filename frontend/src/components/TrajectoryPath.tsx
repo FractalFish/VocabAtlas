@@ -484,6 +484,7 @@ export function TrajectoryPath() {
   const hoveredStepIndex = useStore((s) => s.hoveredStepIndex)
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
   const nodeOverlapSpread = useStore((s) => s.visualizationParams.nodeOverlapSpread)
+  const showTopKAlternatives = useStore((s) => s.visualizationParams.showTopKAlternatives)
 
   const positions = useMemo(() => {
     const raw = steps.map((step, idx) => {
@@ -581,7 +582,7 @@ export function TrajectoryPath() {
       ))}
       
       {/* Dynamic branches based on probability mass - using REAL vocabulary positions */}
-      {steps.map((step, idx) => (
+      {showTopKAlternatives && steps.map((step, idx) => (
         <BranchVisualization
           key={`branch-${idx}`}
           step={step}
