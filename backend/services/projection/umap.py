@@ -1,0 +1,142 @@
+import logging
+import os
+from pathlib import Path
+from typing import Optional, Tuple
+
+import joblib
+import numpy as np
+import umap
+from sklearn.preprocessing import StandardScaler
+
+from core.constants import (
+    CACHE_APP_NAME,
+    DEFAULT_DIM_REDUCTION_RANDOM_STATE,
+    DEFAULT_UMAP_METRIC,
+    DEFAULT_UMAP_MIN_DIST,
+    DEFAULT_UMAP_N_COMPONENTS,
+    DEFAULT_UMAP_N_NEIGHBORS,
+)
+from .base import ProjectionProvider
+
+logger = logging.getLogger(__name__)
+
+
+def _get_default_cache_dir() -> Path:
+    """Get cross-platform cache directory."""
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+    return base / CACHE_APP_NAME
+
+
+class UMAPProjection(ProjectionProvider):
+    """UMAP-based projection provider."""
+
+    PROJECTION_LABEL = "UMAP"
+
+    def __init__(
+        self,
+        n_components: int = DEFAULT_UMAP_N_COMPONENTS,
+        n_neighbors: int = DEFAULT_UMAP_N_NEIGHBORS,
+        min_dist: float = DEFAULT_UMAP_MIN_DIST,
+        metric: str = DEFAULT_UMAP_METRIC,
+        random_state: int = DEFAULT_DIM_REDUCTION_RANDOM_STATE,
+        cache_dir: Optional[Path] = None,
+    ) -> None:
+        self.n_components = n_components
+        self.n_neighbors = n_neighbors
+        self.min_dist = min_dist
+        self.metric = metric
+        self.random_state = random_state
+        self.cache_dir = cache_dir or _get_default_cache_dir()
+
+        self._reducer: Optional[umap.UMAP] = None
+        self._scaler: Optional[StandardScaler] = None
+        self._positions: Optional[np.ndarray] = None
+        self._cache_key: Optional[str] = None
+
+    def _get_cache_paths(self, cache_key: str) -> Tuple[Path, Path, Path]:
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+        except (PermissionError, OSError) as exc:
+            logger.warning("Failed to create cache directory %s: %s", self.cache_dir, exc)
+            import tempfile
+
+            self.cache_dir = Path(tempfile.gettempdir()) / CACHE_APP_NAME
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+        return (
+            self.cache_dir / f"projection_umap_{cache_key}.joblib",
+            self.cache_dir / f"projection_scaler_{cache_key}.joblib",
+            self.cache_dir / f"projection_positions_{cache_key}.npz",
+        )
+
+    def fit(self, embeddings: np.ndarray, cache_key: str) -> np.ndarray:
+        n_samples = embeddings.shape[0]
+
+        self._scaler = StandardScaler()
+        scaled_embeddings = self._scaler.fit_transform(embeddings)
+
+        actual_neighbors = min(self.n_neighbors, n_samples - 1)
+        if actual_neighbors < 2:
+            actual_neighbors = 2
+
+        self._reducer = umap.UMAP(
+            n_components=self.n_components,
+            n_neighbors=actual_neighbors,
+            min_dist=self.min_dist,
+            metric=self.metric,
+            random_state=self.random_state,
+        )
+
+        self._positions = self._reducer.fit_transform(scaled_embeddings)
+        self._cache_key = cache_key
+        self._save_cache(cache_key)
+        return self._positions
+
+    def transform(self, embeddings: np.ndarray) -> np.ndarray:
+        if self._reducer is None or self._scaler is None:
+            raise RuntimeError("UMAP projection not fitted. Call fit() or load() first.")
+        scaled_embeddings = self._scaler.transform(embeddings)
+        return self._reducer.transform(scaled_embeddings)
+
+    def load(self, cache_key: str) -> bool:
+        umap_path, scaler_path, positions_path = self._get_cache_paths(cache_key)
+        if not (umap_path.exists() and scaler_path.exists() and positions_path.exists()):
+            return False
+
+        try:
+            self._reducer = joblib.load(umap_path)
+            self._scaler = joblib.load(scaler_path)
+            data = np.load(positions_path, allow_pickle=True)
+            self._positions = data["positions_3d"]
+            self._cache_key = cache_key
+            return True
+        except Exception as exc:
+            logger.warning("Failed to load UMAP projection cache: %s", exc)
+            return False
+
+    def is_fitted(self, cache_key: str) -> bool:
+        if self._cache_key == cache_key and self._positions is not None:
+            return True
+        umap_path, scaler_path, positions_path = self._get_cache_paths(cache_key)
+        return umap_path.exists() and scaler_path.exists() and positions_path.exists()
+
+    def get_positions(self) -> Optional[np.ndarray]:
+        return self._positions
+
+    def _save_cache(self, cache_key: str) -> None:
+        if self._reducer is None or self._scaler is None or self._positions is None:
+            return
+        umap_path, scaler_path, positions_path = self._get_cache_paths(cache_key)
+
+        try:
+            joblib.dump(self._reducer, umap_path)
+            joblib.dump(self._scaler, scaler_path)
+            np.savez_compressed(positions_path, positions_3d=self._positions)
+        except (PermissionError, OSError) as exc:
+            logger.error("Failed to save UMAP projection cache: %s", exc)
+            raise
+
+
+__all__ = ["UMAPProjection"]

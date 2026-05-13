@@ -11,6 +11,11 @@ import numpy as np
 from typing import Optional, List
 from sklearn.cluster import HDBSCAN
 from sklearn.metrics import pairwise_distances_argmin, pairwise_distances
+from core.constants import (
+    DEFAULT_CLUSTER_METRIC,
+    DEFAULT_MIN_CLUSTER_SIZE,
+    DEFAULT_MIN_SAMPLES,
+)
 
 
 class ClusteringService:
@@ -25,9 +30,9 @@ class ClusteringService:
 
     def __init__(
         self,
-        min_cluster_size: int = 5,
-        min_samples: int = 5,
-        metric: str = "euclidean",
+        min_cluster_size: int = DEFAULT_MIN_CLUSTER_SIZE,
+        min_samples: int = DEFAULT_MIN_SAMPLES,
+        metric: str = DEFAULT_CLUSTER_METRIC,
     ):
         """Initialize HDBSCAN clusterer.
 

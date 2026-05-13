@@ -6,6 +6,13 @@ import numpy as np
 from typing import Optional, List
 import umap
 from sklearn.preprocessing import StandardScaler
+from core.constants import (
+    DEFAULT_DIM_REDUCTION_RANDOM_STATE,
+    DEFAULT_UMAP_METRIC,
+    DEFAULT_UMAP_MIN_DIST,
+    DEFAULT_UMAP_N_COMPONENTS,
+    DEFAULT_UMAP_N_NEIGHBORS,
+)
 
 
 class DimReductionService:
@@ -13,11 +20,11 @@ class DimReductionService:
 
     def __init__(
         self,
-        n_components: int = 3,
-        n_neighbors: int = 15,
-        min_dist: float = 0.1,
-        metric: str = "euclidean",
-        random_state: int = 123,
+        n_components: int = DEFAULT_UMAP_N_COMPONENTS,
+        n_neighbors: int = DEFAULT_UMAP_N_NEIGHBORS,
+        min_dist: float = DEFAULT_UMAP_MIN_DIST,
+        metric: str = DEFAULT_UMAP_METRIC,
+        random_state: int = DEFAULT_DIM_REDUCTION_RANDOM_STATE,
     ):
         """Initialize UMAP reducer.
         
@@ -148,9 +155,9 @@ class DimReductionService:
 
 def reduce_dimensions(
     embeddings: List[List[float]],
-    n_components: int = 3,
-    n_neighbors: int = 15,
-    min_dist: float = 0.1,
+    n_components: int = DEFAULT_UMAP_N_COMPONENTS,
+    n_neighbors: int = DEFAULT_UMAP_N_NEIGHBORS,
+    min_dist: float = DEFAULT_UMAP_MIN_DIST,
 ) -> List[List[float]]:
     """Convenience function to reduce embedding dimensions.
     
