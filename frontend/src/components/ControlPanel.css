@@ -376,42 +376,6 @@
   font-style: italic;
 }
 
-/* Analysis buttons */
-
-.analysis-buttons {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.analysis-buttons button {
-  flex: 1;
-  padding: 0.5rem;
-  font-size: 0.8rem;
-}
-
-/* Clear button */
-
-.clear-btn {
-  width: 100%;
-  margin-top: 0.5rem;
-  background: #3a1a1a;
-  border-color: #5a2a2a;
-  color: #cc6666;
-  padding: 0.4rem 0.75rem;
-  font-size: 0.85rem;
-}
-
-.clear-btn:hover:not(:disabled) {
-  background: #4a2222;
-  border-color: #cc4444;
-  color: #ff8888;
-}
-
-.clear-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 /* Trajectory token controls */
 
 .trajectory-token-controls {
