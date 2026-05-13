@@ -395,4 +395,54 @@ def get_vocabulary_umap_service() -> VocabularyUMAPService:
     return _vocabulary_umap_service
 
 
-__all__ = ["VocabularyUMAPService", "VocabularyCache", "get_vocabulary_umap_service"]
+def evict_vocabulary_cache(model_name: str, cache_dir: Optional[Path] = None) -> tuple[int, int]:
+    """Delete all UMAP cache files matching a model name.
+    
+    Scans the UMAP cache directory for .npz files, checks the stored
+    model_name, and deletes all 3 associated files per matching hash.
+    
+    Args:
+        model_name: The HF repo_id to evict (e.g., 'openai-community/gpt2')
+        cache_dir: Optional override for cache directory
+    
+    Returns:
+        (files_deleted, bytes_freed)
+    """
+    if cache_dir is None:
+        cache_dir = _get_default_cache_dir()
+    
+    if not cache_dir.is_dir():
+        return (0, 0)
+    
+    files_deleted = 0
+    bytes_freed = 0
+    
+    for npz_path in sorted(cache_dir.glob("vocab_positions_*.npz")):
+        try:
+            data = np.load(npz_path, allow_pickle=True, mmap_mode='r')
+            cached_name = str(data["model_name"][0]) if "model_name" in data else ""
+            data.close()
+            
+            if cached_name != model_name:
+                continue
+            
+            # Found a match — derive the hash and delete all 3 files
+            stem = npz_path.stem  # e.g., "vocab_positions_a1b2c3d4e5f6"
+            file_hash = stem.replace("vocab_positions_", "")
+            
+            umap_path = cache_dir / f"vocab_umap_{file_hash}.joblib"
+            scaler_path = cache_dir / f"vocab_scaler_{file_hash}.joblib"
+            
+            for path in (npz_path, umap_path, scaler_path):
+                if path.is_file():
+                    bytes_freed += path.stat().st_size
+                    path.unlink()
+                    files_deleted += 1
+                    
+        except (OSError, ValueError, KeyError) as e:
+            logger.warning("Failed to evict UMAP cache for %s: %s", model_name, e)
+    
+    return (files_deleted, bytes_freed)
+
+
+__all__ = ["VocabularyUMAPService", "VocabularyCache", "get_vocabulary_umap_service", "evict_vocabulary_cache"]

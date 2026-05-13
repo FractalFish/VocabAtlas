@@ -348,3 +348,13 @@ class LoadingStatusResponse(BaseModel):
     error: Optional[str] = Field(default=None, description="Error message if stage is 'error'")
     model_name: Optional[str] = Field(default=None, description="Name of model being loaded")
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if known")
+
+
+# ==================== Cache Management Models ====================
+
+class CacheDeleteResponse(BaseModel):
+    """Response model for cache eviction endpoints."""
+    repo_id: str = Field(..., description="Repository ID that was evicted")
+    freed_bytes: int = Field(..., description="Bytes freed by the deletion")
+    freed_size_str: str = Field(..., description="Human-readable freed size")
+    revision_count: int = Field(..., description="Number of revisions deleted")
