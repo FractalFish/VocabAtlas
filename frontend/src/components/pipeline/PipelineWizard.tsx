@@ -1,5 +1,5 @@
 import React from 'react'
-import '../PipelineWizard.css'
+import '../ControlPanel.css'
 import { useStore, type PipelineStepStatus } from '../../hooks/useStore'
 import { Step1_ModelLoad } from './Step1_ModelLoad'
 import { Step2_EmbeddingSpace } from './Step2_EmbeddingSpace'

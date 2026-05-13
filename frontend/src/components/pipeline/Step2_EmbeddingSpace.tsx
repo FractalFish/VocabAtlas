@@ -1,5 +1,6 @@
 import { toast } from 'react-hot-toast'
 import { useStore } from '../../hooks/useStore'
+import '../ControlPanel.css'
 
 export function Step2_EmbeddingSpace() {
   const pipeline = useStore((s) => s.pipeline)

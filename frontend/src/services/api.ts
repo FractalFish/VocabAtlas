@@ -176,9 +176,9 @@ export const api = {
     return data
   },
 
-  loadModel: async (provider: string): Promise<{ status: string; provider: string }> => {
+  loadModel: async (provider: string, modelPath: string): Promise<{ status: string; provider: string; model: string }> => {
     const { data } = await client.post('/load-model', null, {
-      params: { provider_name: provider },
+      params: { provider_name: provider, model_path: modelPath },
     })
     return data
   },

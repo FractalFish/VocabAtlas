@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { toast } from 'react-hot-toast'
 import { useStore } from '../../hooks/useStore'
 import { api } from '../../services/api'
+import '../ControlPanel.css'
 
 export function Step4_Clustering() {
   const pipeline = useStore((s) => s.pipeline)
@@ -82,6 +83,7 @@ export function Step4_Clustering() {
               step={1}
               value={minClusterSize}
               onChange={(e) => setMinClusterSize(parseInt(e.target.value, 10))}
+              className="slider-input"
             />
             <div className="pipeline-slider-range">
               <span>2</span>
@@ -102,6 +104,7 @@ export function Step4_Clustering() {
               step={1}
               value={minSamples}
               onChange={(e) => setMinSamples(parseInt(e.target.value, 10))}
+              className="slider-input"
             />
             <div className="pipeline-slider-range">
               <span>1</span>

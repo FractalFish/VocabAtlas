@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { toast } from 'react-hot-toast'
 import { useStore } from '../../hooks/useStore'
 import { api } from '../../services/api'
+import '../ControlPanel.css'
 
 const PROJECTION_METHODS = [
   { value: 'umap', label: 'UMAP' },
@@ -75,7 +76,7 @@ export function Step3_Projection() {
       <h4>Step 3: Projection</h4>
 
       <div className="pipeline-field">
-        <label>Method</label>
+        <label className="section-sublabel">Method</label>
         <select
           value={projectionMethod}
           onChange={(e) => setPipelineStepConfig(2, { projectionMethod: e.target.value })}
@@ -100,6 +101,7 @@ export function Step3_Projection() {
               step={1}
               value={nNeighbors}
               onChange={(e) => setNNeighbors(parseInt(e.target.value, 10))}
+              className="slider-input"
             />
             <div className="pipeline-slider-range">
               <span>2</span>
@@ -120,6 +122,7 @@ export function Step3_Projection() {
               step={0.01}
               value={minDist}
               onChange={(e) => setMinDist(parseFloat(e.target.value))}
+              className="slider-input"
             />
             <div className="pipeline-slider-range">
               <span>0.00</span>
@@ -132,8 +135,8 @@ export function Step3_Projection() {
 
       {projectionMethod === 'pca' && (
         <div className="pipeline-field">
-          <label>n_components</label>
-          <input type="text" value="3 (locked)" disabled style={{ opacity: 0.6 }} />
+          <label className="section-sublabel">n_components</label>
+          <input type="text" value="3 (locked)" disabled />
           <p className="pipeline-hint">PCA always projects to 3D for visualization.</p>
         </div>
       )}
