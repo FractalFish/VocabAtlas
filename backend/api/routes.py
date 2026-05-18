@@ -260,7 +260,6 @@ async def _load_model_with_feedback(
     display_name: str,
     load_callable: Callable[[], None],
     is_cached: bool = False,
-    model_size_bytes: Optional[int] = None,
 ) -> None:
     """Load a model without blocking the event loop and emit progress updates."""
     short = _short_model_name(display_name)
@@ -756,24 +755,15 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
         if provider_name != "mock":
             is_cached = _is_model_cached(model_path)
             model_size_bytes = None
-            if not is_cached:
-                try:
-                    from huggingface_hub import HfApi
-                    info = HfApi().model_info(model_path)
-                    if info.safetensors and info.safetensors.total:
-                        model_size_bytes = info.safetensors.total * 2
-                except Exception:
-                    pass
             await _load_model_with_feedback(
                 model_path,
                 lambda: provider.load_model(model_path),
                 is_cached=is_cached,
-                model_size_bytes=model_size_bytes,
             )
             if not is_cached:
                 await _enforce_cache_limit(exclude_model=model_path)
         else:
-            await _load_model_with_feedback("mock", provider.load_model, is_cached=True, model_size_bytes=0)
+            await _load_model_with_feedback("mock", provider.load_model, is_cached=True)
         with _registry_lock:
             old = _model_registry.get(provider_name)
             _model_registry[provider_name] = provider
@@ -930,16 +920,7 @@ async def get_vocabulary_positions(
             )
 
         is_cached = _is_model_cached(model_name)
-        model_size_bytes = None
-        if not is_cached:
-            try:
-                from huggingface_hub import HfApi
-                info = HfApi().model_info(model_name)
-                if info.safetensors and info.safetensors.total:
-                    model_size_bytes = info.safetensors.total * 2
-            except Exception:
-                pass
-        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name), is_cached=is_cached, model_size_bytes=model_size_bytes)
+        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name), is_cached=is_cached)
         if not is_cached:
             await _enforce_cache_limit(exclude_model=model_name)
         # Use model_name for cache key

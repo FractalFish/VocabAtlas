@@ -11,7 +11,7 @@ class ProjectionProvider(ABC):
 
     @abstractmethod
     def fit(self, embeddings: np.ndarray, cache_key: str,
-            progress_callback: Optional[Callable[[int, int], None]] = None) -> np.ndarray:
+            progress_callback: Optional[Callable[..., None]] = None) -> np.ndarray:
         """Fit on embeddings and return 3D positions.
         
         Args:

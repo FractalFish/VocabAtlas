@@ -96,6 +96,8 @@ class UMAPProjection(ProjectionProvider):
             n_jobs=1,
         )
 
+        _original_stdout = None
+        proxy = None
         if progress_callback is not None:
             _original_stdout = sys.stdout
             # Two UMAP phases produce progress output:
@@ -143,7 +145,7 @@ class UMAPProjection(ProjectionProvider):
         try:
             self._positions = self._reducer.fit_transform(scaled_embeddings)
         finally:
-            if progress_callback is not None:
+            if proxy is not None:
                 if proxy._last_total > 0 and proxy._last_n < proxy._last_total:
                     progress_callback(proxy._last_total, proxy._last_total, proxy._phase)
                 sys.stdout = _original_stdout
