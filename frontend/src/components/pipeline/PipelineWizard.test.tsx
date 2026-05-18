@@ -6,8 +6,14 @@ import { useStore } from '../../hooks/useStore'
 // Mock step components to avoid complex dependency chains
 vi.mock('./Step1_ModelLoad', () => ({ Step1_ModelLoad: () => <div data-testid="step1">Step1</div> }))
 vi.mock('./Step2_EmbeddingSpace', () => ({ Step2_EmbeddingSpace: () => <div data-testid="step2">Step2</div> }))
-vi.mock('./Step3_Projection', () => ({ default: () => <div data-testid="step3">Step3</div> }))
-vi.mock('./Step4_Clustering', () => ({ default: () => <div data-testid="step4">Step4</div> }))
+vi.mock('./Step3_Projection', () => ({
+  Step3_Projection: () => <div data-testid="step3">Step3</div>,
+  default: () => <div data-testid="step3">Step3</div>,
+}))
+vi.mock('./Step4_Clustering', () => ({
+  Step4_Clustering: () => <div data-testid="step4">Step4</div>,
+  default: () => <div data-testid="step4">Step4</div>,
+}))
 
 import { PipelineWizard } from './PipelineWizard'
 

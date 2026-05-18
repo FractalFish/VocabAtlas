@@ -5,8 +5,12 @@ import { StatusIcon } from './StatusIcon'
 import { Step1_ModelLoad } from './Step1_ModelLoad'
 import { Step2_EmbeddingSpace } from './Step2_EmbeddingSpace'
 
-const Step3_Projection = React.lazy(() => import('./Step3_Projection'))
-const Step4_Clustering = React.lazy(() => import('./Step4_Clustering'))
+const Step3_Projection = React.lazy(() =>
+  import('./Step3_Projection').then((m) => ({ default: m.Step3_Projection }))
+)
+const Step4_Clustering = React.lazy(() =>
+  import('./Step4_Clustering').then((m) => ({ default: m.Step4_Clustering }))
+)
 
 const STEPS = [
   { id: 0, title: 'Model', description: 'Load model weights' },
