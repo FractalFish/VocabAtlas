@@ -31,7 +31,7 @@ function resetStore() {
   act(() => {
     result.current.setPipelineStepStatus(0, 'pending')
     result.current.setPipelineStepStatus(1, 'pending')
-    result.current.setPipelineStepConfig(1, { embeddingSpace: undefined, useBosPrefix: undefined })
+    result.current.setPipelineStepConfig(1, { embeddingSpace: undefined })
     result.current.setPipelineCurrentStep(1)
   })
 }
@@ -85,24 +85,6 @@ describe('Step2_EmbeddingSpace', () => {
     render(<Step2_EmbeddingSpace />)
     await waitFor(() => {
       expect(screen.getByText('Token embedding matrix — fast, no forward pass.')).toBeTruthy()
-    })
-  })
-
-  it('BOS prefix checkbox is hidden when "input_embeddings" is selected', async () => {
-    render(<Step2_EmbeddingSpace />)
-    await waitFor(() => {
-      expect(screen.queryByText('Prepend BOS token')).toBeNull()
-    })
-  })
-
-  it('BOS prefix checkbox appears when "last_hidden_states" is selected', async () => {
-    const { result } = renderHook(() => useStore())
-    act(() => {
-      result.current.setPipelineStepConfig(1, { embeddingSpace: 'last_hidden_states' })
-    })
-    render(<Step2_EmbeddingSpace />)
-    await waitFor(() => {
-      expect(screen.getByText('Prepend BOS token')).toBeTruthy()
     })
   })
 

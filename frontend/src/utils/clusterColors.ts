@@ -20,15 +20,17 @@ export function getClusterPaletteColor(
 }
 
 /**
- * Decode BPE token text for display.
- * HuggingFace tokenizers encode leading spaces as Ġ (U+0120) and newlines
- * as Ċ (U+010A). Replace them with visually consistent equivalents.
+ * Decode token text for display. Handles both BPE sentinel characters
+ * (HuggingFace Ġ/Ċ/ĉ) and literal whitespace (SentencePiece / llama.cpp
+ * tokens that contain real spaces or newlines — otherwise invisible in the UI).
  */
 export function formatTokenText(text: string): string {
   return text
-    .replace(/Ġ/g, '▁') // Ġ → ▁ (word boundary, matches TrajectorySidebar)
-    .replace(/Ċ/g, '↵') // Ċ → ↵
-    .replace(/ĉ/g, '⇥') // ĉ → ⇥ (tab)
+    .replace(/Ġ/g, '▁') // HF BPE leading-space sentinel
+    .replace(/Ċ/g, '↵') // HF BPE newline sentinel
+    .replace(/ĉ/g, '⇥') // HF BPE tab sentinel
+    .replace(/ /g, '▁') // literal space (SentencePiece / llama.cpp)
+    .replace(/\n/g, '↵') // literal newline
 }
 
 const GOLDEN = 0.618033988749895

@@ -10,7 +10,7 @@ describe('usePipelineStep', () => {
     act(() => {
       result.current.clearEmbeddings()
       result.current.clearTrajectory()
-      result.current.setLODConfig(null as never)
+      result.current.setLODConfig(null)
       result.current.setCameraDistance(5)
       result.current.setGenerating(false)
       result.current.setHoveredVocabTokenId(null)
@@ -23,9 +23,7 @@ describe('usePipelineStep', () => {
       result.current.setCameraFocusBounds(null)
       result.current.setSelectedStepIndices([])
       result.current.setSelectedAltTokenPairs([])
-      // Reset pipeline state to initial
-      result.current.setPipelineCurrentStep(0)
-      result.current.invalidatePipelineSteps(0)
+      result.current.resetPipeline()
     })
   })
 

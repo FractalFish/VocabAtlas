@@ -76,7 +76,7 @@
   margin-top: 0.3rem;
 }
 
-/* Metrics grid — same pattern as ValidationPanel */
+/* Metrics grid */
 .cluster-sidebar .metrics-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -170,7 +170,7 @@
 }
 .cluster-visit-chip:hover { background: #222; color: #fff; }
 
-/* Override ValidationPanel's flex:1 for column layout */
+/* Column layout override */
 .cluster-sidebar .cluster-search {
   flex: none;
   width: calc(100% - 1.8rem);

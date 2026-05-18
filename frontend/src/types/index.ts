@@ -154,9 +154,9 @@ export interface EmbeddingSpaceMeta {
   requiresForwardPass: boolean
 }
 
-// ==================== Clustering Types ====================
+// ==================== Pipeline Method/Parameter Types ====================
 
-export interface ClusteringParameterMeta {
+export interface ParameterMeta {
   key: string
   label: string
   type: 'int' | 'float' | 'choice'
@@ -171,26 +171,12 @@ export interface ClusteringParameterMeta {
 export interface ClusteringMethodMeta {
   key: string
   label: string
-  parameters: ClusteringParameterMeta[]
-}
-
-// ==================== Projection Types ====================
-
-export interface ProjectionParameterMeta {
-  key: string
-  label: string
-  type: 'int' | 'float' | 'choice'
-  min?: number
-  max?: number
-  step?: number
-  default: number | string
-  options?: string[]
-  hint?: string
+  parameters: ParameterMeta[]
 }
 
 export interface ProjectionMethodMeta {
   key: string
   label: string
-  parameters: ProjectionParameterMeta[]
+  parameters: ParameterMeta[]
 }
 

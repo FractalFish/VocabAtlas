@@ -31,12 +31,10 @@ export function Step2_EmbeddingSpace() {
   }, [modelProvider])
 
   const embeddingSpace = config.embeddingSpace ?? DEFAULT_EMBEDDING_SPACE
-  const useBosPrefix = config.useBosPrefix ?? false
-
   const activeSpace = spaces.find((s) => s.key === embeddingSpace)
 
   const handleContinue = () => {
-    updateConfig({ embeddingSpace, useBosPrefix })
+    updateConfig({ embeddingSpace })
     invalidatePipelineSteps(2)
     setVocabularyPositions(null)
     complete()
@@ -76,20 +74,6 @@ export function Step2_EmbeddingSpace() {
           <p className="pipeline-hint">{activeSpace.description}</p>
         )}
       </div>
-
-      {embeddingSpace === 'last_hidden_states' && (
-        <div className="pipeline-field">
-          <label className="pipeline-toggle">
-            <input
-              type="checkbox"
-              checked={useBosPrefix}
-              onChange={(e) => updateConfig({ useBosPrefix: e.target.checked })}
-            />
-            Prepend BOS token
-          </label>
-          <p className="pipeline-hint">Adds a beginning-of-sequence token before each single-token forward pass.</p>
-        </div>
-      )}
 
       <div className="pipeline-actions">
         <button className="pipeline-btn primary" onClick={handleContinue}>
