@@ -1,3 +1,35 @@
+/** Shared colour and token-display utilities. */
+
+/** Distinct palette for vocabulary clusters. Colors are assigned by size rank (largest first). */
+export const CLUSTER_PALETTE = [
+  '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
+  '#1abc9c', '#e67e22', '#16a085', '#8e44ad', '#c0392b',
+  '#27ae60', '#2980b9', '#d35400', '#636e72', '#f1c40f',
+  '#6c5ce7', '#fd79a8', '#00b894', '#e17055', '#0984e3',
+]
+
+/** CSS color for a cluster ID, consistent with the 3D visualization (size-rank based). */
+export function getClusterPaletteColor(
+  clusterId: number,
+  allClusters: { id: number; size: number }[],
+): string {
+  const sorted = [...allClusters].sort((a, b) => b.size - a.size)
+  const rank = sorted.findIndex(c => c.id === clusterId)
+  return rank === -1 ? '#4a5568' : CLUSTER_PALETTE[rank % CLUSTER_PALETTE.length]
+}
+
+/**
+ * Decode BPE token text for display.
+ * HuggingFace tokenizers encode leading spaces as Ġ (U+0120) and newlines
+ * as Ċ (U+010A). Replace them with visually consistent equivalents.
+ */
+export function formatTokenText(text: string): string {
+  return text
+    .replace(/Ġ/g, '▁') // Ġ → ▁ (word boundary, matches TrajectorySidebar)
+    .replace(/Ċ/g, '↵') // Ċ → ↵
+    .replace(/ĉ/g, '⇥') // ĉ → ⇥ (tab)
+}
+
 /** Shared colour utilities for cluster and supersense display. */
 
 const GOLDEN = 0.618033988749895

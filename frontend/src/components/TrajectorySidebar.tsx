@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
-import { clusterCSSColor, supersenseCSSColor } from '../utils/clusterColors'
+import { getClusterPaletteColor, supersenseCSSColor } from '../utils/clusterColors'
 import './TrajectorySidebar.css'
 
 function formatProbability(prob: number): string {
@@ -212,7 +212,7 @@ const TrajectorySidebar: React.FC = () => {
                             className={`trajectory-cluster-badge ${isHl ? 'active' : ''}`}
                             style={{
                               color: supersenseCSSColor(info.supersense),
-                              borderColor: isHl ? clusterCSSColor(info.clusterId) : undefined,
+                              borderColor: isHl ? getClusterPaletteColor(info.clusterId, clusterResult?.clusters ?? []) : undefined,
                             }}
                             onClick={e => {
                               e.stopPropagation()

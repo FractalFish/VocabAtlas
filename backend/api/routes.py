@@ -17,6 +17,7 @@ from api.models import (
     ProjectionMethodMeta,
     EmbeddingSpaceMeta,
     ClusteringParameterMeta, ClusteringMethodMeta,
+    CacheDeleteResponse,
 )
 from services.vocabulary_clustering import (
     VocabularyClusterState, get_cluster_state, set_cluster_state, clear_cluster_state,
@@ -27,6 +28,7 @@ from services.clustering import cluster_embeddings
 from services.dimensionality_reduction import reduce_dimensions
 from services.evaluation import evaluate_clustering
 from services.projection.registry import ProjectionRegistry
+from services.vocabulary_umap import get_vocabulary_umap_service, VocabularyUMAPService, evict_vocabulary_cache
 from services.status_tracker import get_status_tracker, LoadingStage
 from core.constants import (
     DEFAULT_PROVIDER_NAME,
@@ -57,6 +59,17 @@ _projection_state: Optional[dict] = None
 # Default model path from environment
 DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
 DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", DEFAULT_PROVIDER_NAME)
+
+# Auto-eviction: maximum HF model cache size in GB (None = disabled)
+_MAX_CACHE_SIZE_GB: Optional[float] = 20.0
+_raw_limit = os.environ.get("MAX_CACHE_SIZE_GB", "")
+if _raw_limit:
+    try:
+        _MAX_CACHE_SIZE_GB = float(_raw_limit)
+        if _MAX_CACHE_SIZE_GB <= 0:
+            _MAX_CACHE_SIZE_GB = None
+    except ValueError:
+        logger.warning("Invalid MAX_CACHE_SIZE_GB value: %s", _raw_limit)
 
 
 def _short_model_name(model_id: str) -> str:
@@ -135,11 +148,121 @@ def _is_model_cached(model_id: str) -> bool:
     return False
 
 
+async def _enforce_cache_limit(exclude_model: Optional[str] = None) -> list[dict]:
+    """Evict least-recently-used models until HF + UMAP cache is within MAX_CACHE_SIZE_GB.
+    
+    Only triggers if MAX_CACHE_SIZE_GB is configured and the total combined cache
+    (HF weights + UMAP positions) exceeds the limit. Evicts repos sorted by
+    last_accessed (oldest first), skipping the exclude_model if provided.
+    
+    Args:
+        exclude_model: Repo ID to preserve (e.g., the model just downloaded)
+    
+    Returns:
+        List of evicted repo dicts with repo_id, size_bytes, last_accessed
+    """
+    if _MAX_CACHE_SIZE_GB is None:
+        return []
+    
+    try:
+        from huggingface_hub import scan_cache_dir
+    except ImportError:
+        return []
+    
+    loop = asyncio.get_running_loop()
+    try:
+        cache_info = await loop.run_in_executor(None, scan_cache_dir)
+    except Exception as e:
+        logger.warning("Auto-eviction: failed to scan HF cache: %s", e)
+        return []
+    
+    # Compute total UMAP cache size
+    umap_dir = Path(
+        os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")
+    ) / "latent_lens" if os.name == "nt" else Path(
+        os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
+    ) / "latent_lens"
+    umap_bytes = sum(
+        f.stat().st_size for f in umap_dir.glob("projection_*")
+        if f.is_file()
+    ) if umap_dir.is_dir() else 0
+    
+    total_bytes = cache_info.size_on_disk + umap_bytes
+    limit_bytes = int(_MAX_CACHE_SIZE_GB * 1_000_000_000)
+    
+    if total_bytes <= limit_bytes:
+        return []
+    
+    logger.info(
+        "Combined cache %s (HF: %s + UMAP: %s) exceeds limit %s — auto-evicting LRU models",
+        _format_bytes(total_bytes), _format_bytes(cache_info.size_on_disk),
+        _format_bytes(umap_bytes), _format_bytes(limit_bytes)
+    )
+    
+    # Collect evictable repos, sorted by last_accessed (oldest first)
+    evictable = []
+    for repo in cache_info.repos:
+        if repo.repo_id == exclude_model:
+            continue
+        if repo.size_on_disk < 10_000_000:  # skip config-only
+            continue
+        evictable.append((repo.last_accessed or 0, repo))
+    evictable.sort(key=lambda x: x[0])
+    
+    evicted = []
+    remaining = total_bytes
+    for _, repo in evictable:
+        if remaining <= limit_bytes:
+            break
+        hashes = [rev.commit_hash for rev in repo.revisions]
+        if not hashes:
+            continue
+        try:
+            strategy = cache_info.delete_revisions(*hashes)
+            await loop.run_in_executor(None, strategy.execute)
+            remaining -= repo.size_on_disk
+            evicted.append({
+                "repo_id": repo.repo_id,
+                "size_bytes": repo.size_on_disk,
+                "last_accessed": repo.last_accessed,
+            })
+            logger.info("Auto-evicted %s (%s)", repo.repo_id, strategy.expected_freed_size_str)
+            
+            # Also clean up UMAP cache for this model
+            try:
+                umap_files, umap_bytes_freed = await loop.run_in_executor(
+                    None, lambda r=repo.repo_id: evict_vocabulary_cache(r)
+                )
+                if umap_files > 0:
+                    remaining -= umap_bytes_freed
+                    logger.info("  + evicted %d UMAP files (%s)", umap_files, _format_bytes(umap_bytes_freed))
+            except Exception as e:
+                logger.warning("  + UMAP eviction failed for %s: %s", repo.repo_id, e)
+        except Exception as e:
+            logger.warning("Auto-eviction: failed to evict %s: %s", repo.repo_id, e)
+    
+    if evicted:
+        logger.info(
+            "Auto-eviction complete: removed %d repos, freed %s",
+            len(evicted), _format_bytes(sum(r["size_bytes"] for r in evicted))
+        )
+    
+    return evicted
+
+
+def _format_bytes(n: int) -> str:
+    """Format bytes as human-readable string (e.g., '14.6 GB')."""
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024:
+            return f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} PB"
+
+
 async def _load_model_with_feedback(
     display_name: str,
     load_callable: Callable[[], None],
     is_cached: bool = False,
-    model_size_bytes: Optional[int] = None,
 ) -> None:
     """Load a model without blocking the event loop and emit progress updates."""
     short = _short_model_name(display_name)
@@ -164,11 +287,7 @@ async def _load_model_with_feedback(
         if done:
             break
         elapsed = int(loop.time() - start_time)
-        if model_size_bytes is not None and elapsed > 0:
-            speed_mb_per_s = (model_size_bytes / 1_000_000) / elapsed
-            status.set_model_progress(f"Downloading {short}... ({elapsed}s, ~{speed_mb_per_s:.1f} MB/s)")
-        else:
-            status.set_model_progress(f"Downloading {short}... ({elapsed}s)")
+        status.set_model_progress(f"Downloading... ({elapsed}s)")
 
         logged_bucket = elapsed // 30
         if logged_bucket != last_logged_bucket:
@@ -302,6 +421,88 @@ async def list_cached_models():
         "repos": sorted(repos, key=lambda r: r["size_bytes"], reverse=True),
         "total_size_bytes": cache_info.size_on_disk,
     }
+
+
+@router.delete("/models/cache", response_model=CacheDeleteResponse)
+async def delete_cached_model(repo_id: str):
+    """Delete a model from the HuggingFace cache.
+    
+    Removes all cached revisions of the specified repository.
+    Uses huggingface_hub.scan_cache_dir().delete_revisions() for safe deletion.
+    
+    Args:
+        repo_id: Repository ID query param (e.g., 'google/gemma-4-500m-it')
+    
+    Returns:
+        CacheDeleteResponse with freed size and revision count
+        
+    Raises:
+        404: Repository not found in cache
+    """
+    try:
+        from huggingface_hub import scan_cache_dir
+    except ImportError:
+        raise HTTPException(status_code=500, detail="huggingface_hub not available")
+    
+    try:
+        loop = asyncio.get_running_loop()
+        cache_info = await loop.run_in_executor(None, scan_cache_dir)
+    except Exception as e:
+        logger.error("Failed to scan model cache directory: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to scan cache: {str(e)}")
+    
+    # Find the matching repo
+    target_repo = None
+    for repo in cache_info.repos:
+        if repo.repo_id == repo_id:
+            target_repo = repo
+            break
+    
+    if target_repo is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Repository '{repo_id}' not found in cache"
+        )
+    
+    # Collect all revision commit hashes for this repo
+    hashes = [rev.commit_hash for rev in target_repo.revisions]
+    if not hashes:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Repository '{repo_id}' found but has no cached revisions"
+        )
+    
+    # Create and execute the deletion strategy
+    try:
+        strategy = cache_info.delete_revisions(*hashes)
+        logger.info(
+            "Evicting %s from HF cache: %d revisions, %s",
+            repo_id, len(hashes), strategy.expected_freed_size_str
+        )
+        await loop.run_in_executor(None, strategy.execute)
+    except Exception as e:
+        logger.exception("Failed to evict %s from HF cache", repo_id)
+        raise HTTPException(status_code=500, detail=f"Failed to evict cache: {str(e)}")
+    
+    # Also evict any UMAP cache files for this model
+    umap_files, umap_bytes = await loop.run_in_executor(
+        None, lambda: evict_vocabulary_cache(repo_id)
+    )
+    if umap_files > 0:
+        logger.info("Evicted %d UMAP cache files for %s (%d bytes)", umap_files, repo_id, umap_bytes)
+    
+    total_freed = strategy.expected_freed_size + umap_bytes
+    total_str = strategy.expected_freed_size_str
+    if umap_bytes > 0:
+        total_str = f"{strategy.expected_freed_size_str} + {umap_bytes / 1_000_000:.1f}MB UMAP"
+    
+    return CacheDeleteResponse(
+        repo_id=repo_id,
+        freed_bytes=total_freed,
+        freed_size_str=total_str,
+        revision_count=len(hashes),
+        umap_files_removed=umap_files,
+    )
 
 
 @router.get("/providers", response_model=list[str])
@@ -649,29 +850,29 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
                 detail="model_path is required. Use /api/models to browse available models."
             )
         
+        # Create a fresh provider — do not mutate the one in the registry
+        # so concurrent embedding/generation requests are not affected
         provider = get_provider(provider_name)
 
         if provider_name != "mock":
             is_cached = _is_model_cached(model_path)
             model_size_bytes = None
-            if not is_cached:
-                try:
-                    from huggingface_hub import HfApi
-                    info = HfApi().model_info(model_path)
-                    if info.safetensors and info.safetensors.total:
-                        model_size_bytes = info.safetensors.total * 2
-                except Exception:
-                    pass
             await _load_model_with_feedback(
                 model_path,
                 lambda: provider.load_model(model_path),
                 is_cached=is_cached,
-                model_size_bytes=model_size_bytes,
             )
+            if not is_cached:
+                await _enforce_cache_limit(exclude_model=model_path)
         else:
-            await _load_model_with_feedback("mock", provider.load_model, is_cached=True, model_size_bytes=0)
+            await _load_model_with_feedback("mock", provider.load_model, is_cached=True)
         with _registry_lock:
+            old = _model_registry.get(provider_name)
             _model_registry[provider_name] = provider
+        # Unload the old provider AFTER swapping — no new requests will find it.
+        # In-flight requests already hold their reference; they complete independently.
+        if old is not None:
+            old.unload()
         get_status_tracker().set_ready()
         
         return {"status": "loaded", "provider": provider_name, "model": provider.model_name}
@@ -709,27 +910,47 @@ async def get_lod_config():
 # ==================== Vocabulary UMAP (ADR-008) ====================
 
 @router.get("/vocabulary/status", response_model=VocabularyPositionsStatus)
-async def get_vocabulary_status():
-    """Check if vocabulary UMAP is fitted and cached.
+async def get_vocabulary_status(model_name: Optional[str] = None):
+    """Check if vocabulary UMAP/projection is fitted and cached.
     
-    Returns the current status of vocabulary UMAP fitting.
+    Returns the current status of vocabulary projection fitting.
     Use this to determine if /vocabulary/positions will return cached data
     or require fitting (which can take several minutes for large vocabularies).
+    
+    Args:
+        model_name: Optional model name to check projection cache for
     """
-    if _projection_state is None:
+    if _projection_state is not None:
+        provider = _projection_state["provider"]
         return VocabularyPositionsStatus(
-            is_fitted=False,
-            model_name=None,
-            vocab_size=None,
-            cache_path=None,
+            is_fitted=True,
+            model_name=_projection_state["model_name"],
+            vocab_size=len(_projection_state["token_ids"]),
+            cache_path=str(getattr(provider, "cache_dir", "")),
         )
 
-    provider = _projection_state["provider"]
+    # Not in memory — scan projection cache files for the requested model
+    import re as _re
+    if model_name:
+        model_prefix = _re.sub(r'[<>:"/\\|?*]', '-', model_name)
+        if os.name == "nt":
+            cache_dir = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "latent_lens"
+        else:
+            cache_dir = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "latent_lens"
+        for npz_path in cache_dir.glob("projection_positions_*.npz"):
+            if model_prefix in npz_path.name:
+                return VocabularyPositionsStatus(
+                    is_fitted=True,
+                    model_name=model_name,
+                    vocab_size=None,
+                    cache_path=str(npz_path),
+                )
+
     return VocabularyPositionsStatus(
-        is_fitted=True,
-        model_name=_projection_state["model_name"],
-        vocab_size=len(_projection_state["token_ids"]),
-        cache_path=str(getattr(provider, "cache_dir", "")),
+        is_fitted=False,
+        model_name=None,
+        vocab_size=None,
+        cache_path=None,
     )
 
 
@@ -800,16 +1021,9 @@ async def get_vocabulary_positions(
             )
 
         is_cached = _is_model_cached(model_name)
-        model_size_bytes = None
+        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name), is_cached=is_cached)
         if not is_cached:
-            try:
-                from huggingface_hub import HfApi
-                info = HfApi().model_info(model_name)
-                if info.safetensors and info.safetensors.total:
-                    model_size_bytes = info.safetensors.total * 2
-            except Exception:
-                pass
-        await _load_model_with_feedback(model_name, lambda: provider.load_model(model_name), is_cached=is_cached, model_size_bytes=model_size_bytes)
+            await _enforce_cache_limit(exclude_model=model_name)
         # Use model_name for cache key
         cache_model_name = model_name
         vocab_size = provider.vocab_size
@@ -886,7 +1100,8 @@ async def get_vocabulary_positions(
             status.set_fitting_umap(vocab_size)
             await loop.run_in_executor(
                 None,
-                lambda: projection_provider.fit(embeddings_array, cache_key)
+                lambda: projection_provider.fit(embeddings_array, cache_key,
+                    progress_callback=lambda e, t, phase="epoch": status.set_umap_progress(e, t, phase))
             )
             is_cached = False
             # Cluster labels from a previous projection are no longer valid

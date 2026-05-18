@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
-import { clusterCSSColor, supersenseCSSColor } from '../utils/clusterColors'
+import { getClusterPaletteColor, supersenseCSSColor, formatTokenText } from '../utils/clusterColors'
 import { api } from '../services/api'
 import './ClusterSidebar.css'
 
@@ -293,7 +293,7 @@ export const ClusterSidebar: React.FC = () => {
                   <button
                     key={i}
                     className="cluster-visit-chip"
-                    style={{ borderColor: clusterCSSColor(cid) }}
+                    style={{ borderColor: getClusterPaletteColor(cid, clusterResult.clusters) }}
                     onClick={() => setSelectedClusterIds([cid])}
                     title={ann?.supersense ?? `Cluster ${cid}`}
                   >
@@ -348,7 +348,7 @@ export const ClusterSidebar: React.FC = () => {
                   >
                     <span
                       className="cluster-id-badge"
-                      style={{ borderColor: clusterCSSColor(cluster.id) }}
+                      style={{ borderColor: getClusterPaletteColor(cluster.id, clusterResult.clusters) }}
                     >
                       {cluster.id}
                     </span>
@@ -447,7 +447,7 @@ export const ClusterSidebar: React.FC = () => {
                                   }
                                 }}
                               >
-                                {tok}
+                                {formatTokenText(tok)}
                               </span>
                             )
                           })}

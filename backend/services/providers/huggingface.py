@@ -270,6 +270,11 @@ class HuggingFaceProvider(ModelProvider):
         
         self._model_loaded = True
 
+    def unload(self) -> None:
+        """Release model, tokenizer, and cached embedding matrix."""
+        self._embedding_matrix = None
+        super().unload()
+
     @property
     def vocab_size(self) -> int:
         if self._tokenizer is None:

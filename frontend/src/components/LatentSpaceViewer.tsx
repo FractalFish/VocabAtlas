@@ -8,14 +8,8 @@ import { ChunkedLODPointCloud } from './ChunkedLODPointCloud'
 import { TrajectoryPath } from './TrajectoryPath'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { formatTokenText, CLUSTER_PALETTE } from '../utils/clusterColors'
 
-// Distinct color palette for semantic clusters (used consistently across point colors and LOD labels)
-const CLUSTER_PALETTE = [
-  '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
-  '#1abc9c', '#e67e22', '#16a085', '#8e44ad', '#c0392b',
-  '#27ae60', '#2980b9', '#d35400', '#636e72', '#f1c40f',
-  '#6c5ce7', '#fd79a8', '#00b894', '#e17055', '#0984e3',
-]
 
 // Vocabulary point cloud as semantic landscape background
 // Uses spatial chunking for efficient LOD with 50K+ tokens
@@ -132,7 +126,7 @@ function VocabularyCloud() {
             </mesh>
             <Html position={[0, 0.26, 0]} center>
               <div style={{ background: 'rgba(8,12,28,0.92)', color: '#a0a8ff', padding: '2px 7px', borderRadius: '4px', fontSize: '11px', fontFamily: 'monospace', whiteSpace: 'nowrap', pointerEvents: 'none', borderLeft: '2px solid #646cff' }}>
-                {tokenIdToText.get(id) ?? ''}
+                {formatTokenText(tokenIdToText.get(id) ?? '')}
               </div>
             </Html>
           </group>
@@ -147,7 +141,7 @@ function VocabularyCloud() {
           </mesh>
           <Html position={[0, 0.26, 0]} center>
             <div style={{ background: 'rgba(8,12,28,0.92)', color: '#a0a8ff', padding: '2px 7px', borderRadius: '4px', fontSize: '11px', fontFamily: 'monospace', whiteSpace: 'nowrap', pointerEvents: 'none', borderLeft: '2px solid #646cff' }}>
-              {tokenIdToText.get(hoveredVocabTokenId) ?? ''}
+              {formatTokenText(tokenIdToText.get(hoveredVocabTokenId) ?? '')}
             </div>
           </Html>
         </group>

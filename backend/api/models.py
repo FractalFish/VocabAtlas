@@ -403,3 +403,14 @@ class ProjectionMethodMeta(BaseModel):
     key: str = Field(..., description="Method key used in API calls")
     label: str = Field(..., description="Human-readable method name")
     parameters: list[ProjectionParameterMeta] = Field(default_factory=list, description="Configurable parameters")
+
+
+# ==================== Cache Management Models ====================
+
+class CacheDeleteResponse(BaseModel):
+    """Response model for cache eviction endpoints."""
+    repo_id: str = Field(..., description="Repository ID that was evicted")
+    freed_bytes: int = Field(..., description="Bytes freed by the deletion")
+    freed_size_str: str = Field(..., description="Human-readable freed size")
+    revision_count: int = Field(..., description="Number of HF revisions deleted")
+    umap_files_removed: int = Field(default=0, description="Number of UMAP/projection cache files removed")

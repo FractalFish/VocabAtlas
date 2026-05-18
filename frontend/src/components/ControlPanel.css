@@ -397,40 +397,6 @@
   color: #ccc;
 }
 
-.token-slider {
-  margin-top: 0.5rem;
-  animation: fadeIn 0.2s ease;
-}
-
-.token-slider-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0.25rem;
-}
-
-.token-slider-label {
-  font-size: 0.8rem;
-  color: #ccc;
-}
-
-.token-slider-value {
-  font-size: 0.75rem;
-  color: #646cff;
-  font-family: monospace;
-  background: #1a1a1a;
-  padding: 0.1rem 0.3rem;
-  border-radius: 3px;
-}
-
-.token-slider-range {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.65rem;
-  color: #555;
-  margin-top: 0.15rem;
-}
-
 /* Stop conditions */
 
 .stop-conditions {

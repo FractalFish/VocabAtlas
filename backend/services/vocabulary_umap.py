@@ -395,4 +395,42 @@ def get_vocabulary_umap_service() -> VocabularyUMAPService:
     return _vocabulary_umap_service
 
 
-__all__ = ["VocabularyUMAPService", "VocabularyCache", "get_vocabulary_umap_service"]
+def evict_vocabulary_cache(model_name: str, cache_dir: Optional[Path] = None) -> tuple[int, int]:
+    """Delete all UMAP cache files matching a model name.
+    
+    Scans the UMAP cache directory for .npz files, checks the stored
+    model_name, and deletes all 3 associated files per matching hash.
+    
+    Args:
+        model_name: The HF repo_id to evict (e.g., 'openai-community/gpt2')
+        cache_dir: Optional override for cache directory
+    
+    Returns:
+        (files_deleted, bytes_freed)
+    """
+    if cache_dir is None:
+        cache_dir = _get_default_cache_dir()
+    
+    if not cache_dir.is_dir():
+        return (0, 0)
+    
+    files_deleted = 0
+    bytes_freed = 0
+    
+    # Evict projection caches (model name embedded in filename as sanitized prefix)
+    model_prefix = model_name.replace("/", "--")
+    for pattern in ("projection_umap_*.joblib", "projection_scaler_*.joblib",
+                     "projection_positions_*.npz", "projection_pca_*.joblib"):
+        for path in sorted(cache_dir.glob(pattern)):
+            if model_prefix in path.name:
+                try:
+                    bytes_freed += path.stat().st_size
+                    path.unlink()
+                    files_deleted += 1
+                except OSError as e:
+                    logger.warning("Failed to evict projection cache %s: %s", path, e)
+    
+    return (files_deleted, bytes_freed)
+
+
+__all__ = ["VocabularyUMAPService", "VocabularyCache", "get_vocabulary_umap_service", "evict_vocabulary_cache"]

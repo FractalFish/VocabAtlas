@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -65,14 +66,15 @@ class PCAProjection(ProjectionProvider):
 
             self.cache_dir = Path(tempfile.gettempdir()) / CACHE_APP_NAME
             self.cache_dir.mkdir(parents=True, exist_ok=True)
-        safe_key = cache_key.replace("/", "_").replace("\\", "_")
+        safe_key = re.sub(r'[<>:"/\\|?*]', '-', cache_key)
         return (
             self.cache_dir / f"projection_pca_{safe_key}.joblib",
             self.cache_dir / f"projection_scaler_{safe_key}.joblib",
             self.cache_dir / f"projection_positions_{safe_key}.npz",
         )
 
-    def fit(self, embeddings: np.ndarray, cache_key: str) -> np.ndarray:
+    def fit(self, embeddings: np.ndarray, cache_key: str,
+            progress_callback = None) -> np.ndarray:
         self._scaler = StandardScaler()
         scaled_embeddings = self._scaler.fit_transform(embeddings)
 

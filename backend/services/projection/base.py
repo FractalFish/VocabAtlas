@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Optional, Callable
 
 import numpy as np
 
@@ -10,8 +10,15 @@ class ProjectionProvider(ABC):
     PROJECTION_LABEL: str = ""
 
     @abstractmethod
-    def fit(self, embeddings: np.ndarray, cache_key: str) -> np.ndarray:
-        """Fit on embeddings and return 3D positions."""
+    def fit(self, embeddings: np.ndarray, cache_key: str,
+            progress_callback: Optional[Callable[..., None]] = None) -> np.ndarray:
+        """Fit on embeddings and return 3D positions.
+        
+        Args:
+            embeddings: Input embeddings array
+            cache_key: Cache key for this model+configuration
+            progress_callback: Optional callback(epoch, total_epochs) for progress
+        """
 
     @abstractmethod
     def transform(self, embeddings: np.ndarray) -> np.ndarray:

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import './ControlPanel.css'
 import { useStore } from '../hooks/useStore'
 import { PipelineWizard } from './pipeline/PipelineWizard'
+import { Slider } from './Slider'
 
 interface ControlPanelProps {
   onGenerateTrajectory: (prompt: string) => void
@@ -54,26 +55,14 @@ function TrajectoryTokenControls() {
         <span className="toggle-switch" />
       </label>
       {generationParams.useCustomTokenLimit && (
-        <div className="token-slider" id="max-tokens-slider">
-          <div className="token-slider-header">
-            <span className="token-slider-label">Max Tokens</span>
-            <span className="token-slider-value">{generationParams.trajectoryMaxTokens}</span>
-          </div>
-          <input
-            type="range"
-            min={1}
-            max={500}
-            step={1}
-            value={generationParams.trajectoryMaxTokens}
-            onChange={(e) => setTrajectoryMaxTokens(parseInt(e.target.value, 10))}
-            className="slider-input"
-            aria-label="Max tokens for trajectory generation"
-          />
-          <div className="token-slider-range">
-            <span>1</span>
-            <span>500</span>
-          </div>
-        </div>
+        <Slider
+          min={1}
+          max={500}
+          step={1}
+          value={generationParams.trajectoryMaxTokens}
+          onChange={setTrajectoryMaxTokens}
+          label="Max Tokens"
+        />
       )}
 
       <div className="stop-conditions">
@@ -108,72 +97,35 @@ function TrajectoryTokenControls() {
 
       <div className="sampling-params">
         <span className="stop-conditions-label">Sampling Parameters</span>
-
-        <div className="token-slider">
-          <div className="token-slider-header">
-            <span className="token-slider-label">Temperature</span>
-            <span className="token-slider-value">{generationParams.temperature.toFixed(1)}</span>
-          </div>
-          <input
-            type="range"
-            min={0.0}
-            max={2.0}
-            step={0.1}
-            value={generationParams.temperature}
-            onChange={(e) => setTemperature(parseFloat(e.target.value))}
-            className="slider-input"
-            aria-label="Temperature for token sampling"
-          />
-          <div className="token-slider-range">
-            <span>0.0</span>
-            <span>2.0</span>
-          </div>
-          <p className="hint">0 = greedy, 2 = chaotic</p>
-        </div>
-
-        <div className="token-slider">
-          <div className="token-slider-header">
-            <span className="token-slider-label">Top-k</span>
-            <span className="token-slider-value">{generationParams.topK}</span>
-          </div>
-          <input
-            type="range"
-            min={1}
-            max={100}
-            step={1}
-            value={generationParams.topK}
-            onChange={(e) => setTopK(parseInt(e.target.value, 10))}
-            className="slider-input"
-            aria-label="Top-k for token sampling"
-          />
-          <div className="token-slider-range">
-            <span>1</span>
-            <span>100</span>
-          </div>
-          <p className="hint">Number of candidate tokens</p>
-        </div>
-
-        <div className="token-slider">
-          <div className="token-slider-header">
-            <span className="token-slider-label">Top-p</span>
-            <span className="token-slider-value">{generationParams.topP.toFixed(2)}</span>
-          </div>
-          <input
-            type="range"
-            min={0.01}
-            max={1.0}
-            step={0.01}
-            value={generationParams.topP}
-            onChange={(e) => setTopP(parseFloat(e.target.value))}
-            className="slider-input"
-            aria-label="Top-p (nucleus) for token sampling"
-          />
-          <div className="token-slider-range">
-            <span>0.01</span>
-            <span>1.00</span>
-          </div>
-          <p className="hint">Nucleus cutoff</p>
-        </div>
+        <Slider
+          min={0.0}
+          max={2.0}
+          step={0.1}
+          value={generationParams.temperature}
+          onChange={setTemperature}
+          label="Temperature"
+          hint="0 = greedy, 2 = chaotic"
+          formatValue={(v) => v.toFixed(1)}
+        />
+        <Slider
+          min={1}
+          max={100}
+          step={1}
+          value={generationParams.topK}
+          onChange={setTopK}
+          label="Top-k"
+          hint="Number of candidate tokens"
+        />
+        <Slider
+          min={0.01}
+          max={1.0}
+          step={0.01}
+          value={generationParams.topP}
+          onChange={setTopP}
+          label="Top-p"
+          hint="Nucleus cutoff"
+          formatValue={(v) => v.toFixed(2)}
+        />
       </div>
     </div>
   )
