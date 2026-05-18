@@ -67,7 +67,7 @@ class UMAPProjection(ProjectionProvider):
 
             self.cache_dir = Path(tempfile.gettempdir()) / CACHE_APP_NAME
             self.cache_dir.mkdir(parents=True, exist_ok=True)
-        safe_key = cache_key.replace("/", "--")
+        safe_key = re.sub(r'[<>:"/\\|?*]', '-', cache_key)
         return (
             self.cache_dir / f"projection_umap_{safe_key}.joblib",
             self.cache_dir / f"projection_scaler_{safe_key}.joblib",

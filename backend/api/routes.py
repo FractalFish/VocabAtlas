@@ -182,6 +182,9 @@ async def _enforce_cache_limit(exclude_model: Optional[str] = None) -> list[dict
     umap_bytes = sum(
         f.stat().st_size for f in umap_dir.glob("vocab_*")
         if f.is_file()
+    ) + sum(
+        f.stat().st_size for f in umap_dir.glob("projection_*")
+        if f.is_file()
     ) if umap_dir.is_dir() else 0
     
     total_bytes = cache_info.size_on_disk + umap_bytes
@@ -216,7 +219,7 @@ async def _enforce_cache_limit(exclude_model: Optional[str] = None) -> list[dict
             continue
         try:
             strategy = cache_info.delete_revisions(*hashes)
-            strategy.execute()
+            await loop.run_in_executor(None, strategy.execute)
             remaining -= repo.size_on_disk
             evicted.append({
                 "repo_id": repo.repo_id,
@@ -477,7 +480,7 @@ async def delete_cached_model(repo_id: str):
             "Evicting %s from HF cache: %d revisions, %s",
             repo_id, len(hashes), strategy.expected_freed_size_str
         )
-        strategy.execute()
+        await loop.run_in_executor(None, strategy.execute)
     except Exception as e:
         logger.exception("Failed to evict %s from HF cache", repo_id)
         raise HTTPException(status_code=500, detail=f"Failed to evict cache: {str(e)}")
@@ -498,7 +501,8 @@ async def delete_cached_model(repo_id: str):
         repo_id=repo_id,
         freed_bytes=total_freed,
         freed_size_str=total_str,
-        revision_count=len(hashes) + umap_files,
+        revision_count=len(hashes),
+        umap_files_removed=umap_files,
     )
 
 
@@ -748,15 +752,12 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
                 detail="model_path is required. Use /api/models to browse available models."
             )
         
+        # Create a fresh provider — do not mutate the one in the registry
+        # so concurrent embedding/generation requests are not affected
         provider = get_provider(provider_name)
 
         if provider_name != "mock":
             is_cached = _is_model_cached(model_path)
-            # Unload previous model for this provider before loading new one
-            with _registry_lock:
-                old = _model_registry.get(provider_name)
-                if old is not None:
-                    old.unload()
             model_size_bytes = None
             if not is_cached:
                 try:
@@ -777,7 +778,12 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
         else:
             await _load_model_with_feedback("mock", provider.load_model, is_cached=True, model_size_bytes=0)
         with _registry_lock:
+            old = _model_registry.get(provider_name)
             _model_registry[provider_name] = provider
+        # Unload the old provider AFTER swapping — no new requests will find it.
+        # In-flight requests already hold their reference; they complete independently.
+        if old is not None:
+            old.unload()
         get_status_tracker().set_ready()
         
         return {"status": "loaded", "provider": provider_name, "model": provider.model_name}
@@ -815,29 +821,49 @@ async def get_lod_config():
 # ==================== Vocabulary UMAP (ADR-008) ====================
 
 @router.get("/vocabulary/status", response_model=VocabularyPositionsStatus)
-async def get_vocabulary_status():
-    """Check if vocabulary UMAP is fitted and cached.
+async def get_vocabulary_status(model_name: Optional[str] = None):
+    """Check if vocabulary UMAP/projection is fitted and cached.
     
-    Returns the current status of vocabulary UMAP fitting.
+    Returns the current status of vocabulary projection fitting.
     Use this to determine if /vocabulary/positions will return cached data
     or require fitting (which can take several minutes for large vocabularies).
+    
+    Args:
+        model_name: Optional model name to check projection cache for
     """
     service = get_vocabulary_umap_service()
     cache = service.get_positions()
     
-    if cache is None:
+    if cache is not None:
         return VocabularyPositionsStatus(
-            is_fitted=False,
-            model_name=None,
-            vocab_size=None,
-            cache_path=None,
+            is_fitted=True,
+            model_name=cache.model_name,
+            vocab_size=len(cache.token_ids),
+            cache_path=str(service.cache_dir),
         )
     
+    # Check projection cache by scanning for files matching the model name
+    if model_name:
+        model_prefix = model_name.replace("/", "--")
+        cache_dir = Path(
+            os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")
+        ) / "latent_lens" if os.name == "nt" else Path(
+            os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
+        ) / "latent_lens"
+        for npz_path in cache_dir.glob("projection_positions_*.npz"):
+            if model_prefix in npz_path.name:
+                return VocabularyPositionsStatus(
+                    is_fitted=True,
+                    model_name=model_name,
+                    vocab_size=None,
+                    cache_path=str(cache_dir / npz_path.name),
+                )
+    
     return VocabularyPositionsStatus(
-        is_fitted=True,
-        model_name=cache.model_name,  # Return actual model name from cache
-        vocab_size=len(cache.token_ids),
-        cache_path=str(service.cache_dir),
+        is_fitted=False,
+        model_name=None,
+        vocab_size=None,
+        cache_path=None,
     )
 
 

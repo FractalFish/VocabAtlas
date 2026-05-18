@@ -357,4 +357,5 @@ class CacheDeleteResponse(BaseModel):
     repo_id: str = Field(..., description="Repository ID that was evicted")
     freed_bytes: int = Field(..., description="Bytes freed by the deletion")
     freed_size_str: str = Field(..., description="Human-readable freed size")
-    revision_count: int = Field(..., description="Number of revisions deleted")
+    revision_count: int = Field(..., description="Number of HF revisions deleted")
+    umap_files_removed: int = Field(default=0, description="Number of UMAP/projection cache files removed")
