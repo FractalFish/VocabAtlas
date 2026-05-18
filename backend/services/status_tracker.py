@@ -116,10 +116,19 @@ class StatusTracker:
             self._state.message = "Fitting UMAP..."
             self._state.progress = None
     
-    def set_umap_progress(self, epoch: int, total: int) -> None:
-        """Update UMAP fitting progress (compact: epoch count)."""
+    def set_umap_progress(self, epoch: int, total: int, phase: str = "epoch") -> None:
+        """Update UMAP fitting progress (compact, phase-aware).
+        
+        Args:
+            epoch: Current step (epoch or NN descent iteration)
+            total: Total steps
+            phase: Phase label — 'nn' for neighbor search, 'epoch' for embedding
+        """
         with self._state_lock:
-            self._state.message = f"Fitting UMAP... Epoch {epoch}/{total}"
+            if phase == "nn":
+                self._state.message = f"Fitting UMAP... Neighbors {epoch}/{total}"
+            else:
+                self._state.message = f"Fitting UMAP... Epoch {epoch}/{total}"
             self._state.progress = epoch / total
     
     def set_annotating_vocabulary(self, n_tokens: int) -> None:

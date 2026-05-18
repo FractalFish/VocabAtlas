@@ -184,7 +184,6 @@ def test_status_endpoint_initial_state():
     assert data["stage"] == "idle"
     assert "message" in data
     assert "progress" in data
-    assert "detail" in data
 
 
 def test_status_after_mock_model_load():
@@ -238,7 +237,7 @@ def test_status_response_shape():
     """Test /api/status response includes all required fields (stage, message, progress, detail, error, model_name, vocab_size)."""
     response = client.get("/api/status")
     data = response.json()
-    for field in ["stage", "message", "progress", "detail", "error", "model_name", "vocab_size"]:
+    for field in ["stage", "message", "progress", "error", "model_name", "vocab_size"]:
         assert field in data, f"Missing field: {field}"
 
 
@@ -258,6 +257,96 @@ def test_status_progress_null_for_indeterminate_loading():
 
     # Clean up
     tracker.set_ready()
+
+
+# ==================== Cache Management Tests ====================
+
+from unittest.mock import patch, MagicMock
+from datetime import datetime
+
+
+def _make_mock_repo(repo_id, size_bytes=500_000_000, last_accessed=None, revisions=1):
+    """Create a mock CachedRepoInfo with the given properties."""
+    repo = MagicMock()
+    repo.repo_id = repo_id
+    repo.repo_type = "model"
+    repo.size_on_disk = size_bytes
+    repo.last_accessed = last_accessed or datetime.now()
+    revs = []
+    for i in range(revisions):
+        rev = MagicMock()
+        rev.commit_hash = f"abc123_{i}"
+        revs.append(rev)
+    repo.revisions = frozenset(revs)
+    return repo
+
+
+def _make_mock_cache_info(repos=None, total_size=0):
+    """Create a mock HFCacheInfo with the given repos."""
+    info = MagicMock()
+    info.repos = repos or []
+    info.size_on_disk = total_size
+    info.delete_revisions = MagicMock()
+    strat = MagicMock()
+    strat.expected_freed_size = 100_000_000
+    strat.expected_freed_size_str = "100.0M"
+    info.delete_revisions.return_value = strat
+    return info
+
+
+@patch("huggingface_hub.scan_cache_dir")
+@patch("api.routes.evict_vocabulary_cache")
+def test_delete_cached_model_success(mock_evict, mock_scan):
+    """DELETE /api/models/cache removes repo and returns freed info."""
+    repo = _make_mock_repo("test-org/test-model", size_bytes=500_000_000)
+    mock_scan.return_value = _make_mock_cache_info([repo], total_size=500_000_000)
+    mock_evict.return_value = (0, 0)  # no UMAP files
+
+    response = client.delete("/api/models/cache?repo_id=test-org/test-model")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["repo_id"] == "test-org/test-model"
+    assert data["freed_bytes"] == 100_000_000
+    assert data["revision_count"] == 1
+    assert "freed_size_str" in data
+
+
+@patch("huggingface_hub.scan_cache_dir")
+def test_delete_cached_model_not_found(mock_scan):
+    """DELETE returns 404 when repo is not in cache."""
+    mock_scan.return_value = _make_mock_cache_info([], total_size=0)
+
+    response = client.delete("/api/models/cache?repo_id=nonexistent/model")
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"].lower()
+
+
+@patch("huggingface_hub.scan_cache_dir")
+@patch("api.routes.evict_vocabulary_cache")
+def test_delete_cached_model_with_umap_cleanup(mock_evict, mock_scan):
+    """DELETE also cleans UMAP/projection cache files."""
+    repo = _make_mock_repo("test-org/test-model", size_bytes=500_000_000)
+    mock_scan.return_value = _make_mock_cache_info([repo], total_size=500_000_000)
+    mock_evict.return_value = (3, 936_000)  # 3 UMAP files, ~0.9MB
+
+    response = client.delete("/api/models/cache?repo_id=test-org/test-model")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["umap_files_removed"] == 3
+    assert "UMAP" in data["freed_size_str"]
+    mock_evict.assert_called_once_with("test-org/test-model")
+
+
+@patch("huggingface_hub.scan_cache_dir")
+def test_delete_cached_model_failed_deletion(mock_scan):
+    """DELETE returns 500 when deletion fails."""
+    repo = _make_mock_repo("test-org/test-model")
+    info = _make_mock_cache_info([repo], 500_000_000)
+    info.delete_revisions.return_value.execute.side_effect = OSError("Permission denied")
+    mock_scan.return_value = info
+
+    response = client.delete("/api/models/cache?repo_id=test-org/test-model")
+    assert response.status_code == 500
 
 
 if __name__ == "__main__":

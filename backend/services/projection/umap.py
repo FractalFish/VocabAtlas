@@ -1,7 +1,9 @@
 import logging
 import os
+import re
+import sys
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Callable
 
 import joblib
 import numpy as np
@@ -65,13 +67,15 @@ class UMAPProjection(ProjectionProvider):
 
             self.cache_dir = Path(tempfile.gettempdir()) / CACHE_APP_NAME
             self.cache_dir.mkdir(parents=True, exist_ok=True)
+        safe_key = re.sub(r'[<>:"/\\|?*]', '-', cache_key)
         return (
-            self.cache_dir / f"projection_umap_{cache_key}.joblib",
-            self.cache_dir / f"projection_scaler_{cache_key}.joblib",
-            self.cache_dir / f"projection_positions_{cache_key}.npz",
+            self.cache_dir / f"projection_umap_{safe_key}.joblib",
+            self.cache_dir / f"projection_scaler_{safe_key}.joblib",
+            self.cache_dir / f"projection_positions_{safe_key}.npz",
         )
 
-    def fit(self, embeddings: np.ndarray, cache_key: str) -> np.ndarray:
+    def fit(self, embeddings: np.ndarray, cache_key: str,
+            progress_callback: Optional[Callable[[int, int], None]] = None) -> np.ndarray:
         n_samples = embeddings.shape[0]
 
         self._scaler = StandardScaler()
@@ -87,9 +91,65 @@ class UMAPProjection(ProjectionProvider):
             min_dist=self.min_dist,
             metric=self.metric,
             random_state=self.random_state,
+            verbose=progress_callback is not None,
+            low_memory=True,
+            n_jobs=1,
         )
 
-        self._positions = self._reducer.fit_transform(scaled_embeddings)
+        _original_stdout = None
+        proxy = None
+        if progress_callback is not None:
+            _original_stdout = sys.stdout
+            # Two UMAP phases produce progress output:
+            # 1. NN descent: "	 5  /  17" (tab + number / number)
+            # 2. Embedding: "completed 45 / 200 epochs"
+            _nn_re = re.compile(r"^\s+(\d+)\s+/\s+(\d+)\s*$")
+            _epoch_re = re.compile(r"completed\s+(\d+)\s*/\s*(\d+)\s+epochs")
+
+            class _StdoutProxy:
+                def __init__(self, original, callback):
+                    self._original = original
+                    self._callback = callback
+                    self._buf = ""
+                    self._last_n = 0
+                    self._last_total = 0
+                    self._phase = "neighbors"
+
+                def write(self, text):
+                    self._original.write(text)
+                    if self._callback:
+                        self._buf += text
+                        while "\n" in self._buf:
+                            line, self._buf = self._buf.split("\n", 1)
+                            # Check epoch pattern first (more specific)
+                            m = _epoch_re.search(line)
+                            if m:
+                                self._last_n = int(m.group(1))
+                                self._last_total = int(m.group(2))
+                                self._phase = "epochs"
+                                self._callback(self._last_n, self._last_total, "epoch")
+                                continue
+                            # Then check NN descent pattern
+                            m = _nn_re.search(line)
+                            if m:
+                                self._last_n = int(m.group(1))
+                                self._last_total = int(m.group(2))
+                                self._callback(self._last_n, self._last_total, "nn")
+
+                def flush(self):
+                    self._original.flush()
+
+            proxy = _StdoutProxy(_original_stdout, progress_callback)
+            sys.stdout = proxy
+
+        try:
+            self._positions = self._reducer.fit_transform(scaled_embeddings)
+        finally:
+            if proxy is not None:
+                if proxy._last_total > 0 and proxy._last_n < proxy._last_total:
+                    progress_callback(proxy._last_total, proxy._last_total, proxy._phase)
+                sys.stdout = _original_stdout
+
         self._cache_key = cache_key
         self._save_cache(cache_key)
         return self._positions
