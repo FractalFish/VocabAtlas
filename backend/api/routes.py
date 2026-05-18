@@ -58,7 +58,7 @@ DEFAULT_MODEL_PATH = os.environ.get("MODEL_PATH", "")
 DEFAULT_PROVIDER = os.environ.get("MODEL_PROVIDER", DEFAULT_PROVIDER_NAME)
 
 # Auto-eviction: maximum HF model cache size in GB (None = disabled)
-_MAX_CACHE_SIZE_GB: Optional[float] = None
+_MAX_CACHE_SIZE_GB: Optional[float] = 20.0
 _raw_limit = os.environ.get("MAX_CACHE_SIZE_GB", "")
 if _raw_limit:
     try:
