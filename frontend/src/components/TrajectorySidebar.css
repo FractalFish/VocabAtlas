@@ -395,6 +395,13 @@
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.trajectory-cluster-id-badge:hover {
+  background: #252540;
+  border-color: #6666cc;
+  color: #aaaaff;
 }
 
 .trajectory-noise-badge {

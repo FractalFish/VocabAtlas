@@ -1,4 +1,37 @@
-/** Shared colour utilities for cluster and supersense display. */
+/** Shared colour and token-display utilities. */
+
+/** Distinct palette for vocabulary clusters. Colors are assigned by size rank (largest first). */
+export const CLUSTER_PALETTE = [
+  '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
+  '#1abc9c', '#e67e22', '#16a085', '#8e44ad', '#c0392b',
+  '#27ae60', '#2980b9', '#d35400', '#636e72', '#f1c40f',
+  '#6c5ce7', '#fd79a8', '#00b894', '#e17055', '#0984e3',
+]
+
+/** CSS color for a cluster ID, consistent with the 3D visualization (size-rank based). */
+export function getClusterPaletteColor(
+  clusterId: number,
+  allClusters: { id: number; size: number }[],
+): string {
+  const sorted = [...allClusters].sort((a, b) => b.size - a.size)
+  const rankMap = new Map<number, number>(sorted.map((c, i) => [c.id, i]))
+  const rank = rankMap.get(clusterId) ?? -1
+  return rank === -1 ? '#4a5568' : CLUSTER_PALETTE[rank % CLUSTER_PALETTE.length]
+}
+
+/**
+ * Decode token text for display. Handles both BPE sentinel characters
+ * (HuggingFace Ġ/Ċ/ĉ) and literal whitespace (SentencePiece / llama.cpp
+ * tokens that contain real spaces or newlines — otherwise invisible in the UI).
+ */
+export function formatTokenText(text: string): string {
+  return text
+    .replace(/Ġ/g, '▁') // HF BPE leading-space sentinel
+    .replace(/Ċ/g, '↵') // HF BPE newline sentinel
+    .replace(/ĉ/g, '⇥') // HF BPE tab sentinel
+    .replace(/ /g, '▁') // literal space (SentencePiece / llama.cpp)
+    .replace(/\n/g, '↵') // literal newline
+}
 
 const GOLDEN = 0.618033988749895
 

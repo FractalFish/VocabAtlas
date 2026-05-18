@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
-import { clusterCSSColor, supersenseCSSColor } from '../utils/clusterColors'
+import { getClusterPaletteColor, supersenseCSSColor, formatTokenText } from '../utils/clusterColors'
 import { api } from '../services/api'
 import './ClusterSidebar.css'
 
@@ -101,17 +101,18 @@ export const ClusterSidebar: React.FC = () => {
     return m
   }, [vocabularyPositions, tokenClusterIds])
 
-  // text → first matching vocab entry (for hover/click on token chips)
-  const tokenTextToVocab = useMemo(() => {
-    const m = new Map<string, { id: number; position: [number, number, number] }>()
-    vocabularyPositions?.tokens.forEach(tok => {
-      if (!m.has(tok.text)) m.set(tok.text, { id: tok.id, position: tok.position })
-      // Also index by stripped form so topTokens (BPE-stripped by backend) resolve correctly
-      const stripped = tok.text.replace(/^[Ġ▁]/, '').replace(/^##/, '') || tok.text
-      if (stripped !== tok.text && !m.has(stripped)) m.set(stripped, { id: tok.id, position: tok.position })
+  // cluster id → actual member tokens (avoids ambiguous text lookup)
+  const clusterMembers = useMemo(() => {
+    const members = new Map<number, Array<{ id: number; text: string; position: [number, number, number] }>>()
+    if (!vocabularyPositions) return members
+    vocabularyPositions.tokens.forEach((tok, i) => {
+      const cid = tokenClusterIds[i]
+      if (cid === -1) return
+      if (!members.has(cid)) members.set(cid, [])
+      members.get(cid)!.push({ id: tok.id, text: tok.text, position: tok.position })
     })
-    return m
-  }, [vocabularyPositions])
+    return members
+  }, [vocabularyPositions, tokenClusterIds])
 
   const trajectoryVisits = useMemo(() => {
     const seen: number[] = []
@@ -293,7 +294,7 @@ export const ClusterSidebar: React.FC = () => {
                   <button
                     key={i}
                     className="cluster-visit-chip"
-                    style={{ borderColor: clusterCSSColor(cid) }}
+                    style={{ borderColor: getClusterPaletteColor(cid, clusterResult.clusters) }}
                     onClick={() => setSelectedClusterIds([cid])}
                     title={ann?.supersense ?? `Cluster ${cid}`}
                   >
@@ -346,6 +347,12 @@ export const ClusterSidebar: React.FC = () => {
                     }}
                     style={{ cursor: 'pointer' }}
                   >
+                    <span
+                      className="cluster-id-badge"
+                      style={{ borderColor: getClusterPaletteColor(cluster.id, clusterResult.clusters) }}
+                    >
+                      {cluster.id}
+                    </span>
                     <span
                       className="cluster-supersense"
                       style={ann?.supersense ? { color: supersenseCSSColor(ann.supersense) } : { color: '#555' }}
@@ -421,27 +428,25 @@ export const ClusterSidebar: React.FC = () => {
                           </span>
                         </div>
                         <div className="cluster-token-grid">
-                          {cluster.topTokens.map((tok, i) => {
-                            const vocabInfo = tokenTextToVocab.get(tok)
-                            const isHovered = vocabInfo ? hoveredVocabTokenId === vocabInfo.id : false
-                            const isSelected = vocabInfo ? selectedVocabTokenIds.includes(vocabInfo.id) : false
+                          {clusterMembers.get(cluster.id)?.slice(0, 100).map((tok) => {
+                            const isHovered = hoveredVocabTokenId === tok.id
+                            const isSelected = selectedVocabTokenIds.includes(tok.id)
                             return (
                               <span
-                                key={i}
+                                key={tok.id}
                                 className={`cluster-token-chip ${isHovered ? 'hovered' : ''} ${isSelected ? 'selected' : ''}`}
-                                onMouseEnter={() => { if (vocabInfo) setHoveredVocabTokenId(vocabInfo.id) }}
+                                onMouseEnter={() => setHoveredVocabTokenId(tok.id)}
                                 onMouseLeave={() => setHoveredVocabTokenId(null)}
                                 onClick={e => {
                                   e.stopPropagation()
-                                  if (!vocabInfo) return
                                   if (e.ctrlKey || e.metaKey) {
-                                    toggleSelectedVocabTokenId(vocabInfo.id)
+                                    toggleSelectedVocabTokenId(tok.id)
                                   } else {
-                                    setSelectedVocabTokenIds([vocabInfo.id])
+                                    setSelectedVocabTokenIds([tok.id])
                                   }
                                 }}
                               >
-                                {tok}
+                                {formatTokenText(tok.text)}
                               </span>
                             )
                           })}

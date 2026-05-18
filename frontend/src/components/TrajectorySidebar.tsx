@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
-import { clusterCSSColor, supersenseCSSColor } from '../utils/clusterColors'
+import { getClusterPaletteColor, supersenseCSSColor } from '../utils/clusterColors'
 import './TrajectorySidebar.css'
 
 function formatProbability(prob: number): string {
@@ -186,32 +186,43 @@ const TrajectorySidebar: React.FC = () => {
                     <span className="trajectory-step">Step {step.step + 1}</span>
                     <div className="trajectory-item-meta">
                       <span className="trajectory-probability">{formatProbability(step.token.probability)}</span>
-                      {step.clusterId !== null && step.clusterId !== -1 && (
-                        <span className="trajectory-cluster-id-badge">{step.clusterId}</span>
-                      )}
-                      {step.clusterId === -1 && (
-                        <span className="trajectory-noise-badge">noise</span>
-                      )}
                       {(() => {
                         const info = tokenClusterInfo.get(step.token.id)
                         if (!info) return null
                         const isHl = selectedClusterIds.includes(info.clusterId)
                         const label = info.supersense?.split('.')[1] ?? `C${info.clusterId}`
                         return (
-                          <button
-                            className={`trajectory-cluster-badge ${isHl ? 'active' : ''}`}
-                            style={{
-                              color: supersenseCSSColor(info.supersense),
-                              borderColor: isHl ? clusterCSSColor(info.clusterId) : undefined,
-                            }}
-                            onClick={e => {
-                              e.stopPropagation()
-                              setSelectedClusterIds(isHl ? [] : [info.clusterId])
-                            }}
-                            title={info.supersense ?? `Cluster ${info.clusterId}`}
-                          >
-                            {label}
-                          </button>
+                          <>
+                            {info.clusterId !== -1 && (
+                              <button
+                                className="trajectory-cluster-id-badge"
+                                title={`Go to cluster ${info.clusterId}`}
+                                onClick={e => {
+                                  e.stopPropagation()
+                                  setSelectedClusterIds(isHl ? [] : [info.clusterId])
+                                }}
+                              >
+                                {info.clusterId}
+                              </button>
+                            )}
+                            {info.clusterId === -1 && (
+                              <span className="trajectory-noise-badge">noise</span>
+                            )}
+                            <button
+                              className={`trajectory-cluster-badge ${isHl ? 'active' : ''}`}
+                              style={{
+                                color: supersenseCSSColor(info.supersense),
+                                borderColor: isHl ? getClusterPaletteColor(info.clusterId, clusterResult?.clusters ?? []) : undefined,
+                              }}
+                              onClick={e => {
+                                e.stopPropagation()
+                                setSelectedClusterIds(isHl ? [] : [info.clusterId])
+                              }}
+                              title={info.supersense ?? `Cluster ${info.clusterId}`}
+                            >
+                              {label}
+                            </button>
+                          </>
                         )
                       })()}
                     </div>

@@ -14,7 +14,11 @@ from api.models import (
     ClusterValidationMetrics, ClusterAnnotation,
     LoadingStatusResponse,
     ModelMetaResponse,
+    ProjectionMethodMeta,
+    EmbeddingSpaceMeta,
+    ClusteringParameterMeta, ClusteringMethodMeta,
     CacheDeleteResponse,
+    LoadModelRequest,
 )
 from services.vocabulary_clustering import (
     VocabularyClusterState, get_cluster_state, set_cluster_state, clear_cluster_state,
@@ -515,6 +519,105 @@ async def list_providers_with_info():
     return [{"value": p.value, "label": p.label} for p in providers if p.value != "mock"]
 
 
+@router.get("/projections", response_model=list[ProjectionMethodMeta])
+async def list_projections():
+    """List available projection methods with parameter schemas.
+
+    Returns projection methods (UMAP, PCA) with their configurable parameters,
+    including type, min/max/step ranges, and defaults. The frontend uses this
+    to dynamically render projection configuration controls.
+    """
+    meta = ProjectionRegistry.list_projections_meta()
+    return [ProjectionMethodMeta(**m) for m in meta]
+
+
+_EMBEDDING_SPACE_META = {
+    "input_embeddings": {
+        "label": "Input Embeddings",
+        "description": (
+            "The model's token lookup table — each token's learned vector from pre-training. "
+            "Fast: reads the embedding matrix directly without any forward pass."
+        ),
+        "requires_forward_pass": False,
+    },
+    "last_hidden_states": {
+        "label": "Last Hidden States",
+        "description": (
+            "Representations from the final transformer layer after attention and feed-forward passes. "
+            "Captures richer, attention-enriched semantics but requires a batched forward pass "
+            "over all vocabulary tokens (slower, ~minutes for large vocabularies)."
+        ),
+        "requires_forward_pass": True,
+    },
+}
+
+_HDBSCAN_PARAMETER_SCHEMA = [
+    {
+        "key": "min_cluster_size",
+        "label": "Min Cluster Size",
+        "type": "int",
+        "min": 2,
+        "max": 500,
+        "step": 1,
+        "default": DEFAULT_VOCAB_MIN_CLUSTER_SIZE,
+        "hint": "Smallest group of tokens that qualifies as a cluster. Larger values → fewer, bigger clusters.",
+    },
+    {
+        "key": "min_samples",
+        "label": "Min Samples",
+        "type": "int",
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": DEFAULT_VOCAB_MIN_SAMPLES,
+        "hint": "Controls noise sensitivity. Higher values label more border tokens as noise (−1).",
+    },
+    {
+        "key": "cluster_selection_method",
+        "label": "Selection Method",
+        "type": "choice",
+        "options": ["eom", "leaf"],
+        "default": "eom",
+        "hint": "'eom' (Excess of Mass) finds variable-size clusters. 'leaf' finds compact, similar-size clusters.",
+    },
+]
+
+
+@router.get("/embedding-spaces", response_model=list[EmbeddingSpaceMeta])
+async def list_embedding_spaces(provider_name: Optional[str] = None):
+    """List available embedding extraction spaces for the given provider.
+
+    Returns all known embedding spaces and whether each is supported by the
+    requested provider. The frontend uses this to dynamically populate the
+    embedding space selector in the pipeline wizard.
+    """
+    prov_name = (provider_name or DEFAULT_PROVIDER).lower()
+    if not ModelRegistry.has_provider(prov_name):
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {prov_name!r}")
+    provider_cls = ModelRegistry.get_provider_class(prov_name)
+    supported = getattr(provider_cls, "SUPPORTED_EMBEDDING_SPACES", ["input_embeddings"])
+    return [
+        EmbeddingSpaceMeta(key=key, available=key in supported, **meta)
+        for key, meta in _EMBEDDING_SPACE_META.items()
+    ]
+
+
+@router.get("/clustering-methods", response_model=list[ClusteringMethodMeta])
+async def list_clustering_methods():
+    """List available clustering algorithms with configurable parameter schemas.
+
+    Returns algorithm metadata and parameter schemas (type, min/max/step, default, hint)
+    so the frontend can dynamically render clustering configuration controls.
+    """
+    return [
+        ClusteringMethodMeta(
+            key="hdbscan",
+            label="HDBSCAN",
+            parameters=[ClusteringParameterMeta(**p) for p in _HDBSCAN_PARAMETER_SCHEMA],
+        )
+    ]
+
+
 @router.get("/status", response_model=LoadingStatusResponse)
 async def get_loading_status():
     """Get detailed loading status for long-running operations.
@@ -734,14 +837,17 @@ async def reduce_dimensions_endpoint(request: DimensionalityReductionRequest):
 
 
 @router.post("/load-model")
-async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = None):
+async def load_model(request: LoadModelRequest):
     """Explicitly load a model provider.
     
-    Args:
-        provider_name: The provider type (required)
+    Accepts a JSON body with:
+        provider_name: The provider type (default: huggingface)
         model_path: The model to load (required - use /api/models to find available models)
     """
     try:
+        provider_name = request.provider_name
+        model_path = request.model_path
+
         if provider_name != "mock" and not model_path:
             raise HTTPException(
                 status_code=400,
@@ -818,34 +924,32 @@ async def get_vocabulary_status(model_name: Optional[str] = None):
     Args:
         model_name: Optional model name to check projection cache for
     """
-    service = get_vocabulary_umap_service()
-    cache = service.get_positions()
-    
-    if cache is not None:
+    if _projection_state is not None:
+        provider = _projection_state["provider"]
         return VocabularyPositionsStatus(
             is_fitted=True,
-            model_name=cache.model_name,
-            vocab_size=len(cache.token_ids),
-            cache_path=str(service.cache_dir),
+            model_name=_projection_state["model_name"],
+            vocab_size=len(_projection_state["token_ids"]),
+            cache_path=str(getattr(provider, "cache_dir", "")),
         )
-    
-    # Check projection cache by scanning for files matching the model name
+
+    # Not in memory — scan projection cache files for the requested model
+    import re as _re
     if model_name:
-        model_prefix = model_name.replace("/", "--")
-        cache_dir = Path(
-            os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")
-        ) / "latent_lens" if os.name == "nt" else Path(
-            os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
-        ) / "latent_lens"
+        model_prefix = _re.sub(r'[<>:"/\\|?*]', '-', model_name)
+        if os.name == "nt":
+            cache_dir = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "latent_lens"
+        else:
+            cache_dir = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "latent_lens"
         for npz_path in cache_dir.glob("projection_positions_*.npz"):
             if model_prefix in npz_path.name:
                 return VocabularyPositionsStatus(
                     is_fitted=True,
                     model_name=model_name,
                     vocab_size=None,
-                    cache_path=str(cache_dir / npz_path.name),
+                    cache_path=str(npz_path),
                 )
-    
+
     return VocabularyPositionsStatus(
         is_fitted=False,
         model_name=None,
@@ -861,6 +965,7 @@ async def get_vocabulary_positions(
     force_refit: bool = False,
     projection: Optional[str] = None,
     projection_params: Optional[str] = None,
+    embedding_space: str = "input_embeddings",
 ):
     """Get 3D positions for all vocabulary tokens.
 
@@ -943,8 +1048,17 @@ async def get_vocabulary_positions(
         # Each provider validates its own kwargs in __init__
         projection_provider = ProjectionRegistry.create(projection, **parsed_params)
 
-        # Build cache key from actual provider configuration
-        cache_key_parts = [cache_model_name, str(vocab_size), projection]
+        # Validate embedding_space
+        supported_spaces = getattr(provider.__class__, "SUPPORTED_EMBEDDING_SPACES", ["input_embeddings"])
+        if embedding_space not in supported_spaces:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Embedding space '{embedding_space}' is not supported by provider '{prov_name}'. "
+                       f"Supported: {', '.join(supported_spaces)}"
+            )
+
+        # Build cache key from actual provider configuration (include embedding_space)
+        cache_key_parts = [cache_model_name, str(vocab_size), embedding_space, projection]
         for k, v in sorted(parsed_params.items()):
             cache_key_parts.append(f"{k}={v}")
         cache_key = ":".join(cache_key_parts)
@@ -953,7 +1067,14 @@ async def get_vocabulary_positions(
         status.set_extracting_embeddings(vocab_size)
         loop = asyncio.get_running_loop()
 
-        if hasattr(provider, 'get_vocab_embeddings_numpy'):
+        if embedding_space == "last_hidden_states" and hasattr(provider, "get_vocab_last_hidden_states_numpy"):
+            vocab_embeddings = await loop.run_in_executor(
+                None,
+                lambda: provider.get_vocab_last_hidden_states_numpy(
+                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                )
+            )
+        elif hasattr(provider, 'get_vocab_embeddings_numpy'):
             vocab_embeddings = await loop.run_in_executor(
                 None,
                 lambda: provider.get_vocab_embeddings_numpy(
@@ -1021,6 +1142,7 @@ async def get_vocabulary_positions(
             vocab_size=len(tokens),
             tokens=tokens,
             is_cached=is_cached,
+            embedding_space=embedding_space,
             projection_method=projection,
         )
 
@@ -1041,6 +1163,8 @@ async def get_vocabulary_positions(
 async def cluster_vocabulary(
     min_cluster_size: int = DEFAULT_VOCAB_MIN_CLUSTER_SIZE,
     min_samples: int = DEFAULT_VOCAB_MIN_SAMPLES,
+    cluster_selection_epsilon: float = 0.0,
+    cluster_selection_method: str = "eom",
 ):
     """Run HDBSCAN on the current vocabulary UMAP positions.
 
@@ -1077,12 +1201,24 @@ async def cluster_vocabulary(
             detail=f"min_cluster_size ({min_cluster_size}) exceeds vocabulary size ({n_tokens})"
         )
 
+    if cluster_selection_method not in ("eom", "leaf"):
+        raise HTTPException(status_code=400, detail="cluster_selection_method must be 'eom' or 'leaf'")
+
     loop = asyncio.get_event_loop()
-    hdb = HDBSCAN(min_cluster_size=min_cluster_size, min_samples=min_samples, store_centers="centroid")
+    hdb = HDBSCAN(
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
+        cluster_selection_epsilon=cluster_selection_epsilon,
+        cluster_selection_method=cluster_selection_method,
+        allow_single_cluster=True,
+    )
     try:
         cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"HDBSCAN failed: {e}")
+    except Exception as e:
+        logger.exception("HDBSCAN failed unexpectedly")
+        raise HTTPException(status_code=500, detail=f"HDBSCAN failed: {e}")
 
     labels_list: list[int] = cluster_labels.tolist()
     unique_clusters = sorted(c for c in set(labels_list) if c != -1)
@@ -1377,21 +1513,20 @@ def _compute_trajectory_positions(
         logger.warning("No embeddings for trajectory positions")
         return [None] * len(steps)
     
-    # Try to use vocabulary UMAP for consistent coordinate space
-    vocab_service = get_vocabulary_umap_service()
-    if vocab_service.get_positions() is not None:
+    # Use the fitted projection provider for consistent coordinate space
+    if _projection_state is not None:
+        provider = _projection_state["provider"]
         try:
-            logger.debug("Using vocabulary UMAP transform for %d trajectory embeddings", len(embeddings))
-            positions_3d = vocab_service.transform(embeddings)
-            
-            # Map positions back to steps
+            logger.debug("Using %s transform for %d trajectory embeddings",
+                         _projection_state.get("projection_method", "projection"), len(embeddings))
+            positions_3d = provider.transform(np.array(embeddings))
+
             result: list[list[float] | None] = [None] * len(steps)
             for idx, pos in zip(embedding_indices, positions_3d):
                 result[idx] = pos.tolist()
-            
             return result
         except Exception as e:
-            logger.warning("Vocabulary UMAP transform failed: %s, falling back to fit_transform", e)
+            logger.warning("Projection transform failed: %s, falling back to fit_transform", e)
     
     # Fallback: fit_transform for this trajectory only (old behavior)
     # Need at least 2 points for UMAP

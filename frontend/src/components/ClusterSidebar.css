@@ -76,7 +76,7 @@
   margin-top: 0.3rem;
 }
 
-/* Metrics grid — same pattern as ValidationPanel */
+/* Metrics grid */
 .cluster-sidebar .metrics-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -170,7 +170,7 @@
 }
 .cluster-visit-chip:hover { background: #222; color: #fff; }
 
-/* Override ValidationPanel's flex:1 for column layout */
+/* Column layout override */
 .cluster-sidebar .cluster-search {
   flex: none;
   width: calc(100% - 1.8rem);
@@ -193,6 +193,53 @@
 .cluster-sidebar-list::-webkit-scrollbar { width: 4px; }
 .cluster-sidebar-list::-webkit-scrollbar-track { background: transparent; }
 .cluster-sidebar-list::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+/* ── Cluster list item ─────────────────────────────── */
+
+.cluster-item {
+  background: #1a1a1a;
+  border: 1px solid #2a2a2a;
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+  transition: background 0.1s, border-color 0.1s;
+}
+.cluster-item:hover {
+  background: #1e1e1e;
+  border-color: #333;
+}
+.cluster-item.highlighted {
+  background: #1a1a2a;
+  border-color: #4444aa;
+}
+
+.cluster-row-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+}
+.cluster-row-top .cluster-supersense {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cluster-row-top .cluster-size {
+  font-size: 0.68rem;
+  color: #666;
+  font-family: monospace;
+  white-space: nowrap;
+}
+
+.cluster-tokens {
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+  color: #555;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* ── Inline expanded detail ──────────────────────────── */
 
@@ -217,6 +264,18 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 0.3rem;
+}
+
+.cluster-id-badge {
+  background: #1a1a2a;
+  border: 1px solid #4444aa;
+  border-radius: 3px;
+  color: #8888ff;
+  font-size: 0.6rem;
+  font-weight: 600;
+  padding: 0.05rem 0.3rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cluster-focus-btn {

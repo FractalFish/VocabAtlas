@@ -4,6 +4,7 @@ from core.constants import (
     DEFAULT_LOD_LEVELS,
     DEFAULT_LOD_MAX_POINTS,
     DEFAULT_LOD_THRESHOLDS,
+    DEFAULT_PROVIDER_NAME,
 )
 
 
@@ -350,6 +351,61 @@ class LoadingStatusResponse(BaseModel):
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if known")
 
 
+# ==================== Embedding Space Models ====================
+
+class EmbeddingSpaceMeta(BaseModel):
+    """Metadata for a supported embedding extraction space."""
+    key: str = Field(..., description="Embedding space key passed as embedding_space query param")
+    label: str = Field(..., description="Human-readable name")
+    description: str = Field(..., description="What this space represents")
+    available: bool = Field(..., description="Whether this space is supported by the requested provider")
+    requires_forward_pass: bool = Field(default=False, description="Whether extraction requires model forward passes (slower)")
+
+
+# ==================== Clustering Registry Models ====================
+
+class ClusteringParameterMeta(BaseModel):
+    """Metadata for a single clustering algorithm parameter."""
+    key: str
+    label: str
+    type: str
+    min: Optional[float] = None
+    max: Optional[float] = None
+    step: Optional[float] = None
+    default: object = None
+    options: Optional[list[str]] = None
+    hint: Optional[str] = None
+
+
+class ClusteringMethodMeta(BaseModel):
+    """Metadata for a clustering algorithm."""
+    key: str
+    label: str
+    parameters: list[ClusteringParameterMeta] = Field(default_factory=list)
+
+
+# ==================== Projection Registry Models ====================
+
+class ProjectionParameterMeta(BaseModel):
+    """Metadata for a single projection method parameter."""
+    key: str = Field(..., description="Parameter key passed to the provider constructor")
+    label: str = Field(..., description="Human-readable parameter name")
+    type: str = Field(..., description="Parameter type: int, float, choice")
+    min: Optional[float] = Field(default=None, description="Minimum value (int/float types)")
+    max: Optional[float] = Field(default=None, description="Maximum value (int/float types)")
+    step: Optional[float] = Field(default=None, description="Step increment (int/float types)")
+    default: object = Field(default=None, description="Default value")
+    options: Optional[list[str]] = Field(default=None, description="Available choices (choice type)")
+    hint: Optional[str] = Field(default=None, description="Human-readable explanation")
+
+
+class ProjectionMethodMeta(BaseModel):
+    """Metadata for a single projection method."""
+    key: str = Field(..., description="Method key used in API calls")
+    label: str = Field(..., description="Human-readable method name")
+    parameters: list[ProjectionParameterMeta] = Field(default_factory=list, description="Configurable parameters")
+
+
 # ==================== Cache Management Models ====================
 
 class CacheDeleteResponse(BaseModel):
@@ -359,3 +415,9 @@ class CacheDeleteResponse(BaseModel):
     freed_size_str: str = Field(..., description="Human-readable freed size")
     revision_count: int = Field(..., description="Number of HF revisions deleted")
     umap_files_removed: int = Field(default=0, description="Number of UMAP/projection cache files removed")
+
+
+class LoadModelRequest(BaseModel):
+    """Request model for explicit model loading via POST /api/load-model."""
+    provider_name: str = Field(default=DEFAULT_PROVIDER_NAME, description="Provider type: 'huggingface', 'llama-cpp', etc.")
+    model_path: Optional[str] = Field(default=None, description="Model path/ID to load (e.g. 'gpt2')")

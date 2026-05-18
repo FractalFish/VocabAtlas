@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import { useStore } from '../hooks/useStore'
+import { formatTokenText } from '../utils/clusterColors'
 import './EmbeddingSidebar.css'
 
 const NEIGHBOR_COUNT = 8
@@ -102,7 +103,7 @@ const EmbeddingSidebar: React.FC = () => {
               {nearestNeighbors.map(({ token, dist }) => (
                 <li key={token.id} className="neighbor-item">
                   <span className="alt-token">
-                    {token.text.replace(/ /g, '▁').replace(/\n/g, '\\n') || '[sp]'}
+                    {formatTokenText(token.text) || '[sp]'}
                   </span>
                   <span className="neighbor-dist">{dist.toFixed(3)}</span>
                 </li>

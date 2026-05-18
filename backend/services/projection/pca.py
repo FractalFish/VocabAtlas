@@ -21,13 +21,28 @@ def _get_default_cache_dir() -> Path:
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     else:
         base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-    return base / CACHE_APP_NAME
+    cache_dir = base / CACHE_APP_NAME
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir
 
 
 class PCAProjection(ProjectionProvider):
     """PCA-based projection provider."""
 
     PROJECTION_LABEL = "PCA"
+
+    PARAMETER_SCHEMA = [
+        {
+            "key": "n_components",
+            "label": "Components",
+            "type": "int",
+            "min": 1,
+            "max": 3,
+            "step": 1,
+            "default": 3,
+            "hint": "Number of principal components to retain",
+        },
+    ]
 
     def __init__(
         self,

@@ -107,7 +107,7 @@ def test_reduce_endpoint():
 
 def test_load_model_endpoint():
     """Test model loading endpoint."""
-    response = client.post("/api/load-model?provider_name=mock")
+    response = client.post("/api/load-model", json={"provider_name": "mock"})
     assert response.status_code == 200
     data = response.json()
     assert "status" in data
@@ -163,6 +163,37 @@ def test_model_info_response_shape():
         assert field in data, f"Missing field: {field}"
 
 
+def test_list_projections():
+    """GET /api/projections returns list of projection methods with parameter schemas."""
+    response = client.get("/api/projections")
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data, list)
+    assert len(data) > 0
+    keys = [m["key"] for m in data]
+    assert "umap" in keys
+    assert "pca" in keys
+    for method in data:
+        assert "key" in method
+        assert "label" in method
+        assert "parameters" in method
+        for param in method["parameters"]:
+            assert "key" in param
+            assert "label" in param
+            assert "type" in param
+
+
+def test_list_projections_umap_schema():
+    """UMAP projection schema exposes n_neighbors, min_dist, and metric parameters."""
+    response = client.get("/api/projections")
+    data = response.json()
+    umap = next(m for m in data if m["key"] == "umap")
+    param_keys = [p["key"] for p in umap["parameters"]]
+    assert "n_neighbors" in param_keys
+    assert "min_dist" in param_keys
+    assert "metric" in param_keys
+
+
 def test_list_models_includes_used_storage():
     """Model chooser list includes storage size metadata when available."""
     response = client.get("/api/models?provider=mock")
@@ -189,7 +220,7 @@ def test_status_endpoint_initial_state():
 def test_status_after_mock_model_load():
     """Test /api/status reflects model loading transitions (ready after load)."""
     # Before loading — should be idle or ready (depends on previous tests)
-    response = client.post("/api/load-model?provider_name=mock")
+    response = client.post("/api/load-model", json={"provider_name": "mock"})
     assert response.status_code == 200
 
     response = client.get("/api/status")
@@ -203,7 +234,7 @@ def test_status_after_mock_model_load():
 def test_status_error_on_invalid_provider_load():
     """Test /api/status shows error stage after failed model load."""
     # Use a valid provider with a nonexistent model path to trigger a real load failure
-    response = client.post("/api/load-model?provider_name=huggingface&model_path=nonexistent/model")
+    response = client.post("/api/load-model", json={"provider_name": "huggingface", "model_path": "nonexistent/model"})
     assert response.status_code == 500
 
     response = client.get("/api/status")

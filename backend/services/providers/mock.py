@@ -17,6 +17,7 @@ class MockProvider(ModelProvider):
 
     PROVIDER_LABEL = "Mock (Testing)"
     MOCK_STORAGE_BYTES = 117_000_000 * 4
+    SUPPORTED_EMBEDDING_SPACES = ['input_embeddings']
 
     @classmethod
     def model_meta(cls, model_id: str) -> ModelMeta:

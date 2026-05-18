@@ -33,9 +33,21 @@ interface SceneParams {
   fov: number
 }
 
-interface UmapParams {
-  nNeighbors: number
-  minDist: number
+export interface PipelineStepConfig {
+  provider?: string
+  modelName?: string
+  embeddingSpace?: 'input_embeddings' | 'last_hidden_states'
+  projectionMethod?: string
+  projectionParams?: Record<string, unknown>
+  clusteringMethod?: string
+  clusteringParams?: Record<string, unknown>
+}
+
+export type PipelineStepStatus = 'pending' | 'active' | 'complete' | 'error'
+
+export interface PipelineState {
+  currentStep: number
+  steps: Record<0 | 1 | 2 | 3, { status: PipelineStepStatus; config: PipelineStepConfig }>
 }
 
 export interface LoadingStatus {
@@ -73,7 +85,7 @@ interface AppState {
   visualizationParams: VisualizationParams
   sceneParams: SceneParams
   generationParams: GenerationParams
-  umapParams: UmapParams
+  pipeline: PipelineState
   loadingStatus: LoadingStatus
   statusStreamConnected: boolean
 
@@ -86,7 +98,7 @@ interface AppState {
   setModelName: (name: string) => void
   setSelectedEmbedding: (id: number | null) => void
   setSelectedStepIndex: (index: number | null) => void
-  setLODConfig: (config: LODConfig) => void
+  setLODConfig: (config: LODConfig | null) => void
   setCameraDistance: (distance: number) => void
 
   startGeneration: (prompt: string, modelName?: string) => void
@@ -134,8 +146,13 @@ interface AppState {
   setTopK: (topK: number) => void
   setTopP: (topP: number) => void
 
-  // UMAP parameters actions
-  setUmapParams: (params: Partial<UmapParams>) => void
+  // Pipeline wizard actions
+  setPipelineCurrentStep: (step: number) => void
+  setPipelineStepStatus: (step: number, status: PipelineStepStatus) => void
+  setPipelineStepConfig: (step: number, config: Partial<PipelineStepConfig>) => void
+  invalidatePipelineSteps: (fromStep: number) => void
+  completePipelineStep: (step: number) => void
+  resetPipeline: () => void
 
   // Scene parameters actions
   setSceneParams: (params: Partial<SceneParams>) => void
@@ -200,11 +217,6 @@ export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
   topP: 0.9,
 }
 
-export const DEFAULT_UMAP_PARAMS: UmapParams = {
-  nNeighbors: 15,
-  minDist: 0.1,
-}
-
 export const DEFAULT_SCENE_PARAMS = {
   autoRotate: false,
   autoRotateSpeed: 1.0,
@@ -246,7 +258,15 @@ export const useStore = create<AppState>((set) => ({
   visualizationParams: { ...DEFAULT_VIS_PARAMS },
   sceneParams: { ...DEFAULT_SCENE_PARAMS },
   generationParams: { ...DEFAULT_GENERATION_PARAMS },
-  umapParams: { ...DEFAULT_UMAP_PARAMS },
+  pipeline: {
+    currentStep: 0,
+    steps: {
+      0: { status: 'pending', config: {} },
+      1: { status: 'pending', config: {} },
+      2: { status: 'pending', config: {} },
+      3: { status: 'pending', config: {} },
+    },
+  },
   loadingStatus: {
     stage: 'idle',
     message: 'Initializing...',
@@ -407,9 +427,66 @@ export const useStore = create<AppState>((set) => ({
     generationParams: { ...state.generationParams, topP }
   })),
 
-  // UMAP parameters actions
-  setUmapParams: (params) => set((state) => ({
-    umapParams: { ...state.umapParams, ...params }
+  // Pipeline wizard actions
+  setPipelineCurrentStep: (currentStep) => set((state) => ({
+    pipeline: { ...state.pipeline, currentStep }
+  })),
+  setPipelineStepStatus: (step, status) => set((state) => ({
+    pipeline: {
+      ...state.pipeline,
+      steps: {
+        ...state.pipeline.steps,
+        [step]: { ...state.pipeline.steps[step], status }
+      }
+    }
+  })),
+  setPipelineStepConfig: (step, config) => set((state) => ({
+    pipeline: {
+      ...state.pipeline,
+      steps: {
+        ...state.pipeline.steps,
+        [step]: { ...state.pipeline.steps[step], config: { ...state.pipeline.steps[step].config, ...config } }
+      }
+    }
+  })),
+  // Resets status of fromStep and all downstream steps to 'pending'.
+  // Config is deliberately preserved so users don't lose their parameter
+  // choices when re-running an upstream step.
+  invalidatePipelineSteps: (fromStep) => set((state) => {
+    const newSteps = { ...state.pipeline.steps }
+    const stepIds = Object.keys(state.pipeline.steps).map(Number).sort((a, b) => a - b)
+    for (const stepId of stepIds) {
+      if (stepId >= fromStep) {
+        newSteps[stepId] = { ...newSteps[stepId], status: 'pending' }
+      }
+    }
+    return { pipeline: { ...state.pipeline, steps: newSteps } }
+  }),
+  completePipelineStep: (step) => set((state) => {
+    const newSteps = { ...state.pipeline.steps }
+    newSteps[step] = { ...newSteps[step], status: 'complete' }
+    const stepIds = Object.keys(state.pipeline.steps).map(Number).sort((a, b) => a - b)
+    const nextStep = stepIds.find((id) => id > step)
+    return {
+      pipeline: {
+        ...state.pipeline,
+        // Only auto-advance when completing the step the user is currently on.
+        // Back-navigating and re-completing a step intentionally keeps you there.
+        currentStep: nextStep !== undefined && state.pipeline.currentStep === step ? nextStep : state.pipeline.currentStep,
+        steps: newSteps
+      }
+    }
+  }),
+  resetPipeline: () => set((state) => ({
+    pipeline: {
+      currentStep: 0,
+      steps: {
+        0: { status: 'pending', config: state.pipeline.steps[0].config },
+        1: { status: 'pending', config: state.pipeline.steps[1].config },
+        2: { status: 'pending', config: state.pipeline.steps[2].config },
+        3: { status: 'pending', config: state.pipeline.steps[3].config },
+      },
+    },
   })),
 
   // Scene parameters actions

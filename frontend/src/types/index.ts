@@ -82,6 +82,7 @@ export interface VocabularyPositions {
   vocabSize: number
   tokens: VocabularyToken[]
   isCached: boolean
+  projectionMethod?: string
 }
 
 export interface VocabularyStatus {
@@ -141,5 +142,41 @@ export interface ClusterAnnotation {
 export interface VocabularyValidationResult {
   metrics: ClusterValidationMetrics
   clusterAnnotations: ClusterAnnotation[]
+}
+
+// ==================== Embedding Space Types ====================
+
+export interface EmbeddingSpaceMeta {
+  key: string
+  label: string
+  description: string
+  available: boolean
+  requiresForwardPass: boolean
+}
+
+// ==================== Pipeline Method/Parameter Types ====================
+
+export interface ParameterMeta {
+  key: string
+  label: string
+  type: 'int' | 'float' | 'choice'
+  min?: number
+  max?: number
+  step?: number
+  default: number | string
+  options?: string[]
+  hint?: string
+}
+
+export interface ClusteringMethodMeta {
+  key: string
+  label: string
+  parameters: ParameterMeta[]
+}
+
+export interface ProjectionMethodMeta {
+  key: string
+  label: string
+  parameters: ParameterMeta[]
 }
 
