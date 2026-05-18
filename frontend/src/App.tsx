@@ -5,7 +5,6 @@ import ControlPanel from './components/ControlPanel'
 import VisualizationControls from './components/VisualizationControls'
 import TrajectorySidebar from './components/TrajectorySidebar'
 import EmbeddingSidebar from './components/EmbeddingSidebar'
-import { ValidationPanel } from './components/ValidationPanel'
 import { ClusterSidebar } from './components/ClusterSidebar'
 import { useStore } from './hooks/useStore'
 import { useResizable } from './hooks/useResizable'
@@ -16,9 +15,7 @@ import './App.css'
 function App() {
   const {
     modelProvider,
-    setModelProvider,
     modelName,
-    setModelName,
     trajectory,
     startGeneration,
     addTrajectoryStep,
@@ -303,13 +300,7 @@ function App() {
               onGenerateTrajectory={handleGenerateTrajectory}
               loading={loading}
               isGeneratingTrajectory={trajectory.isGenerating}
-              provider={modelProvider}
-              modelName={modelName}
-              onProviderChange={setModelProvider}
-              onModelChange={setModelName}
             />
-            <div className="sidebar-divider" />
-            <ValidationPanel />
           </div>
           {leftSidebarOpen && (
             <div className="resize-handle resize-handle--right" onMouseDown={leftResizeDown} />

@@ -10,9 +10,16 @@ import '../ControlPanel.css'
 // n_components is always 3 for 3D visualization; random_state is fixed for reproducibility
 const HIDDEN_PARAMS = new Set(['random_state', 'n_components'])
 
+const METRIC_DESCRIPTIONS: Record<string, string> = {
+  cosine: 'Angle between vectors, independent of magnitude. Recommended for token embeddings where direction encodes meaning.',
+  euclidean: 'Straight-line distance. Works well when all embedding dimensions have comparable scale.',
+  manhattan: 'Sum of absolute per-axis differences. More robust to outliers than euclidean.',
+}
+
 export function Step3_Projection() {
   const modelProvider = useStore((s) => s.modelProvider)
   const modelName = useStore((s) => s.modelName)
+  const embeddingSpace = useStore((s) => (s.pipeline.steps[1].config.embeddingSpace as string | undefined) ?? 'input_embeddings')
   const setVocabularyPositions = useStore((s) => s.setVocabularyPositions)
   const setVocabularyLoading = useStore((s) => s.setVocabularyLoading)
   const setVocabularyError = useStore((s) => s.setVocabularyError)
@@ -69,6 +76,7 @@ export function Step3_Projection() {
         modelProvider,
         modelName,
         projectionMethod,
+        embeddingSpace,
         Object.keys(params).length > 0 ? params : undefined
       )
       setVocabularyPositions(positions)
@@ -129,18 +137,22 @@ export function Step3_Projection() {
 
       {visibleParams.map((p) => {
         if (p.type === 'choice' && p.options) {
+          const selectedVal = String(getParamValue(p.key, p.default))
+          const optionDescriptions: Record<string, string> = p.key === 'metric' ? METRIC_DESCRIPTIONS : {}
+          const selectedDesc = optionDescriptions[selectedVal]
           return (
             <div key={p.key} className="pipeline-field">
               <label className="section-sublabel">{p.label}</label>
               <select
-                value={String(getParamValue(p.key, p.default))}
+                value={selectedVal}
                 onChange={(e) => handleParamChange(p.key, e.target.value)}
               >
                 {p.options.map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
+                  <option key={opt} value={opt} title={optionDescriptions[opt]}>{opt}</option>
                 ))}
               </select>
-              {p.hint && <p className="pipeline-hint">{p.hint}</p>}
+              {selectedDesc && <p className="pipeline-hint">{selectedDesc}</p>}
+              {!selectedDesc && p.hint && <p className="pipeline-hint">{p.hint}</p>}
             </div>
           )
         }

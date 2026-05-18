@@ -55,6 +55,7 @@ class LlamaCppProvider(ModelProvider):
     """Model provider using llama-cpp-python."""
 
     PROVIDER_LABEL = "llama.cpp (Local GGUF)"
+    SUPPORTED_EMBEDDING_SPACES = ['input_embeddings']
 
     @classmethod
     def model_meta(cls, model_id: str) -> Optional[ModelMeta]:

@@ -347,6 +347,12 @@ export const ClusterSidebar: React.FC = () => {
                     style={{ cursor: 'pointer' }}
                   >
                     <span
+                      className="cluster-id-badge"
+                      style={{ borderColor: clusterCSSColor(cluster.id) }}
+                    >
+                      {cluster.id}
+                    </span>
+                    <span
                       className="cluster-supersense"
                       style={ann?.supersense ? { color: supersenseCSSColor(ann.supersense) } : { color: '#555' }}
                     >

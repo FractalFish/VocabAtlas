@@ -1,13 +1,33 @@
+import { useState, useEffect } from 'react'
 import { toast } from 'react-hot-toast'
+import { useStore } from '../../hooks/useStore'
 import { usePipelineStep } from '../../hooks/usePipelineStep'
-import { DEFAULT_EMBEDDING_SPACE, EMBEDDING_SPACE_OPTIONS } from '../../constants/pipeline'
+import { api } from '../../services/api'
+import type { EmbeddingSpaceMeta } from '../../types'
 import '../ControlPanel.css'
 
+const DEFAULT_EMBEDDING_SPACE = 'input_embeddings'
+
 export function Step2_EmbeddingSpace() {
+  const modelProvider = useStore((s) => s.modelProvider)
   const { config, updateConfig, complete } = usePipelineStep(1)
+
+  const [spaces, setSpaces] = useState<EmbeddingSpaceMeta[]>([])
+  const [fetchError, setFetchError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api.getEmbeddingSpaces(modelProvider || undefined)
+      .then((data) => {
+        setSpaces(data)
+        setFetchError(null)
+      })
+      .catch(() => setFetchError('Failed to load embedding spaces'))
+  }, [modelProvider])
 
   const embeddingSpace = config.embeddingSpace ?? DEFAULT_EMBEDDING_SPACE
   const useBosPrefix = config.useBosPrefix ?? false
+
+  const activeSpace = spaces.find((s) => s.key === embeddingSpace)
 
   const handleContinue = () => {
     updateConfig({ embeddingSpace, useBosPrefix })
@@ -15,31 +35,38 @@ export function Step2_EmbeddingSpace() {
     toast.success('Embedding space configured')
   }
 
+  if (fetchError) {
+    return (
+      <div>
+        <h4>Step 2: Embedding Space</h4>
+        <p className="pipeline-error">{fetchError}</p>
+      </div>
+    )
+  }
+
   return (
     <div>
       <h4>Step 2: Embedding Space</h4>
 
       <div className="pipeline-field">
-        <label>Embedding Source</label>
-        <div className="pipeline-radio-group">
-          {EMBEDDING_SPACE_OPTIONS.map((opt) => (
-            <label key={opt.value} className="pipeline-radio">
-              <input
-                type="radio"
-                name="embeddingSpace"
-                value={opt.value}
-                checked={embeddingSpace === opt.value}
-                onChange={(e) => updateConfig({ embeddingSpace: e.target.value as typeof opt.value })}
-                disabled={!opt.available}
-              />
-              {opt.label} {!opt.available && '— coming soon'}
-            </label>
+        <label className="section-sublabel">Embedding Source</label>
+        <select
+          value={embeddingSpace}
+          onChange={(e) => updateConfig({ embeddingSpace: e.target.value })}
+          disabled={spaces.length === 0}
+        >
+          {spaces.length === 0 && (
+            <option value={embeddingSpace}>Loading…</option>
+          )}
+          {spaces.map((s) => (
+            <option key={s.key} value={s.key} disabled={!s.available}>
+              {s.label}{!s.available ? ' — unavailable' : s.requiresForwardPass ? ' — requires forward pass' : ''}
+            </option>
           ))}
-        </div>
-        <p className="pipeline-hint">
-          Input embeddings are the model&apos;s token lookup table — fast and stable.
-          Last hidden states require a forward pass through the model.
-        </p>
+        </select>
+        {activeSpace && (
+          <p className="pipeline-hint">{activeSpace.description}</p>
+        )}
       </div>
 
       {embeddingSpace === 'last_hidden_states' && (
@@ -52,7 +79,7 @@ export function Step2_EmbeddingSpace() {
             />
             Prepend BOS token
           </label>
-          <p className="pipeline-hint">Adds a beginning-of-sequence token before extraction.</p>
+          <p className="pipeline-hint">Adds a beginning-of-sequence token before each single-token forward pass.</p>
         </div>
       )}
 

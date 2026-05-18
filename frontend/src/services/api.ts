@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyClusterResult, VocabularyAnnotationResult, VocabularyValidationResult, ClusterAnnotation, ClusterValidationMetrics, ProjectionMethodMeta } from '../types'
+import type { EmbeddingResponse, ClusterResult, ReduceResult, LODConfig, TrajectoryStep, VocabularyPositions, VocabularyStatus, VocabularyClusterResult, VocabularyAnnotationResult, VocabularyValidationResult, ClusterAnnotation, ClusterValidationMetrics, ProjectionMethodMeta, EmbeddingSpaceMeta, ClusteringMethodMeta } from '../types'
 
 const client = axios.create({
   baseURL: '/api',
@@ -281,9 +281,9 @@ export const api = {
     }
   },
 
-  clusterVocabulary: async (minClusterSize: number = 30, minSamples: number = 5): Promise<VocabularyClusterResult> => {
+  clusterVocabulary: async (params: Record<string, unknown> = {}): Promise<VocabularyClusterResult> => {
     const { data } = await client.get('/vocabulary/cluster', {
-      params: { min_cluster_size: minClusterSize, min_samples: minSamples },
+      params,
       timeout: 0, // no timeout — HDBSCAN on large vocabs can take several minutes
     })
     return {
@@ -350,12 +350,14 @@ export const api = {
     provider?: string,
     modelName?: string,
     projection?: string,
+    embeddingSpace?: string,
     projectionParams?: Record<string, unknown>,
   ): Promise<VocabularyPositions> => {
     const params: Record<string, string> = {}
     if (provider) params.provider_name = provider
     if (modelName) params.model_name = modelName
     if (projection) params.projection = projection
+    if (embeddingSpace) params.embedding_space = embeddingSpace
     if (projectionParams) params.projection_params = JSON.stringify(projectionParams)
 
     const { data } = await client.get('/vocabulary/positions', {
@@ -378,6 +380,26 @@ export const api = {
 
   getProjectionMethods: async (): Promise<ProjectionMethodMeta[]> => {
     const { data } = await client.get('/projections')
+    return data
+  },
+
+  getEmbeddingSpaces: async (provider?: string): Promise<EmbeddingSpaceMeta[]> => {
+    const params: Record<string, string> = {}
+    if (provider) params.provider_name = provider
+    const { data } = await client.get('/embedding-spaces', { params })
+    return data.map((s: {
+      key: string; label: string; description: string; available: boolean; requires_forward_pass: boolean
+    }) => ({
+      key: s.key,
+      label: s.label,
+      description: s.description,
+      available: s.available,
+      requiresForwardPass: s.requires_forward_pass,
+    }))
+  },
+
+  getClusteringMethods: async (): Promise<ClusteringMethodMeta[]> => {
+    const { data } = await client.get('/clustering-methods')
     return data
   },
 }

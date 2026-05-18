@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
+import { render, screen, act, waitFor, fireEvent } from '@testing-library/react'
 import { renderHook } from '@testing-library/react'
 import { Step2_EmbeddingSpace } from './Step2_EmbeddingSpace'
 import { useStore } from '../../hooks/useStore'
-import { DEFAULT_EMBEDDING_SPACE } from '../../constants/pipeline'
+import { api } from '../../services/api'
+import type { EmbeddingSpaceMeta } from '../../types'
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -11,8 +12,17 @@ vi.mock('react-hot-toast', () => ({
   toast: { success: vi.fn(), error: vi.fn() }
 }))
 
+vi.mock('../../services/api', () => ({
+  api: { getEmbeddingSpaces: vi.fn() }
+}))
+
 import { toast } from 'react-hot-toast'
 const mockToast = toast as unknown as { success: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> }
+
+const MOCK_SPACES: EmbeddingSpaceMeta[] = [
+  { key: 'input_embeddings', label: 'Input Embeddings', description: 'Token embedding matrix — fast, no forward pass.', available: true, requiresForwardPass: false },
+  { key: 'last_hidden_states', label: 'Last Hidden States', description: 'Requires batched forward passes — slower.', available: true, requiresForwardPass: true },
+]
 
 // ── Store reset helper ───────────────────────────────────────────────────────
 
@@ -21,13 +31,7 @@ function resetStore() {
   act(() => {
     result.current.setPipelineStepStatus(0, 'pending')
     result.current.setPipelineStepStatus(1, 'pending')
-    result.current.setPipelineStepStatus(2, 'pending')
-    result.current.setPipelineStepStatus(3, 'pending')
-    // Explicitly clear config fields (setPipelineStepConfig merges, so we must set undefined)
-    result.current.setPipelineStepConfig(0, { provider: undefined, modelName: undefined, embeddingSpace: undefined, useBosPrefix: undefined })
-    result.current.setPipelineStepConfig(1, { provider: undefined, modelName: undefined, embeddingSpace: undefined, useBosPrefix: undefined })
-    result.current.setPipelineStepConfig(2, { provider: undefined, modelName: undefined, embeddingSpace: undefined, useBosPrefix: undefined })
-    result.current.setPipelineStepConfig(3, { provider: undefined, modelName: undefined, embeddingSpace: undefined, useBosPrefix: undefined })
+    result.current.setPipelineStepConfig(1, { embeddingSpace: undefined, useBosPrefix: undefined })
     result.current.setPipelineCurrentStep(1)
   })
 }
@@ -37,6 +41,7 @@ function resetStore() {
 describe('Step2_EmbeddingSpace', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(api.getEmbeddingSpaces).mockResolvedValue(MOCK_SPACES)
     resetStore()
   })
 
@@ -45,82 +50,81 @@ describe('Step2_EmbeddingSpace', () => {
     expect(screen.getByText('Step 2: Embedding Space')).toBeTruthy()
   })
 
-  it('default embedding space is "input_embeddings"', () => {
+  it('shows loading placeholder while fetching', () => {
+    vi.mocked(api.getEmbeddingSpaces).mockReturnValue(new Promise(() => {}))
     render(<Step2_EmbeddingSpace />)
-    const input = screen.getByDisplayValue('input_embeddings') as HTMLInputElement
-    expect(input.checked).toBe(true)
+    const select = screen.getByRole('combobox')
+    expect(select).toBeDisabled()
   })
 
-  it('changing radio updates config via updateConfig', () => {
+  it('shows fetch error when API fails', async () => {
+    vi.mocked(api.getEmbeddingSpaces).mockRejectedValue(new Error('Network error'))
+    render(<Step2_EmbeddingSpace />)
+    await waitFor(() => {
+      expect(screen.getByText('Failed to load embedding spaces')).toBeTruthy()
+    })
+  })
+
+  it('renders embedding space options from API', async () => {
+    render(<Step2_EmbeddingSpace />)
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'Input Embeddings' })).toBeTruthy()
+      expect(screen.getByRole('option', { name: 'Last Hidden States — requires forward pass' })).toBeTruthy()
+    })
+  })
+
+  it('default selected is "input_embeddings"', async () => {
+    render(<Step2_EmbeddingSpace />)
+    await waitFor(() => {
+      const select = screen.getByRole('combobox') as HTMLSelectElement
+      expect(select.value).toBe('input_embeddings')
+    })
+  })
+
+  it('shows description hint for selected space', async () => {
+    render(<Step2_EmbeddingSpace />)
+    await waitFor(() => {
+      expect(screen.getByText('Token embedding matrix — fast, no forward pass.')).toBeTruthy()
+    })
+  })
+
+  it('BOS prefix checkbox is hidden when "input_embeddings" is selected', async () => {
+    render(<Step2_EmbeddingSpace />)
+    await waitFor(() => {
+      expect(screen.queryByText('Prepend BOS token')).toBeNull()
+    })
+  })
+
+  it('BOS prefix checkbox appears when "last_hidden_states" is selected', async () => {
     const { result } = renderHook(() => useStore())
-
-    render(<Step2_EmbeddingSpace />)
-
-    // Verify default config is empty for step 1
-    expect(result.current.pipeline.steps[1].config.embeddingSpace).toBeUndefined()
-
-    // Both radios share the same name (radio group) and have correct values
-    const inputRadio = screen.getByDisplayValue('input_embeddings')
-    const lhsRadio = screen.getByDisplayValue('last_hidden_states')
-    expect(inputRadio).toHaveAttribute('name', 'embeddingSpace')
-    expect(lhsRadio).toHaveAttribute('name', 'embeddingSpace')
-
-    // The 'input_embeddings' radio is checked by default (matches DEFAULT_EMBEDDING_SPACE)
-    expect(inputRadio).toBeChecked()
-    // The 'last_hidden_states' radio is disabled (available: false)
-    expect(lhsRadio).toBeDisabled()
-  })
-
-  it('BOS prefix checkbox is hidden when "input_embeddings" is selected', () => {
-    render(<Step2_EmbeddingSpace />)
-    expect(screen.queryByText('Prepend BOS token')).toBeNull()
-  })
-
-  it('BOS prefix checkbox is shown when "last_hidden_states" is selected', () => {
-    const { result } = renderHook(() => useStore())
-    // Pre-set the config to last_hidden_states
     act(() => {
       result.current.setPipelineStepConfig(1, { embeddingSpace: 'last_hidden_states' })
     })
-
     render(<Step2_EmbeddingSpace />)
-    expect(screen.getByText('Prepend BOS token')).toBeTruthy()
-  })
-
-  it('toggling BOS prefix updates config', () => {
-    const { result } = renderHook(() => useStore())
-    act(() => {
-      result.current.setPipelineStepConfig(1, { embeddingSpace: 'last_hidden_states' })
+    await waitFor(() => {
+      expect(screen.getByText('Prepend BOS token')).toBeTruthy()
     })
-
-    render(<Step2_EmbeddingSpace />)
-    const checkbox = screen.getByRole('checkbox') as HTMLInputElement
-    expect(checkbox.checked).toBe(false)
-
-    act(() => { checkbox.click() })
-
-    expect(result.current.pipeline.steps[1].config.useBosPrefix).toBe(true)
   })
 
-  it('clicking Continue calls updateConfig and complete()', () => {
+  it('clicking Continue saves config and completes step', async () => {
     const { result } = renderHook(() => useStore())
-
     render(<Step2_EmbeddingSpace />)
-    const continueButton = screen.getByRole('button', { name: 'Continue' })
+    await waitFor(() => screen.getByRole('combobox'))
 
-    act(() => { continueButton.click() })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
-    // Verify config was updated with default embedding space
-    expect(result.current.pipeline.steps[1].config.embeddingSpace).toBe(DEFAULT_EMBEDDING_SPACE)
-    // Verify step is completed
+    expect(result.current.pipeline.steps[1].config.embeddingSpace).toBe('input_embeddings')
     expect(result.current.pipeline.steps[1].status).toBe('complete')
-    // Verify toast
     expect(mockToast.success).toHaveBeenCalledWith('Embedding space configured')
   })
 
-  it('"last_hidden_states" radio is disabled', () => {
+  it('changing select updates config', async () => {
+    const { result } = renderHook(() => useStore())
     render(<Step2_EmbeddingSpace />)
-    const lhsRadio = screen.getByDisplayValue('last_hidden_states') as HTMLInputElement
-    expect(lhsRadio.disabled).toBe(true)
+    await waitFor(() => screen.getByRole('combobox'))
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'last_hidden_states' } })
+
+    expect(result.current.pipeline.steps[1].config.embeddingSpace).toBe('last_hidden_states')
   })
 })

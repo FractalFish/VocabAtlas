@@ -128,6 +128,7 @@ class HuggingFaceProvider(ModelProvider):
     """Model provider using Hugging Face Transformers."""
 
     PROVIDER_LABEL = "Hugging Face (Transformers)"
+    SUPPORTED_EMBEDDING_SPACES = ['input_embeddings', 'last_hidden_states']
 
     @classmethod
     def model_meta(cls, model_id: str) -> Optional[ModelMeta]:
@@ -387,6 +388,63 @@ class HuggingFaceProvider(ModelProvider):
                     token_ids.append(token_id)
                 if progress_callback:
                     progress_callback(total, total)
+
+        return token_texts, token_ids, embeddings_np
+
+    def get_vocab_last_hidden_states_numpy(
+        self,
+        progress_callback: Optional[Callable[[int, int], None]] = None,
+        batch_size: int = 256,
+    ) -> tuple:
+        """Get last-layer hidden states for all vocabulary tokens via batched forward passes.
+
+        Each token is processed as a single-token sequence without context.
+        The final transformer layer's hidden state at position 0 is extracted.
+        Returns (token_texts, token_ids, embeddings) in the same format as
+        get_vocab_embeddings_numpy().
+
+        Args:
+            progress_callback: Optional callback(processed, total) for progress reporting.
+            batch_size: Number of tokens per forward pass. Reduce if OOM occurs.
+        """
+        if self._model is None or self._tokenizer is None:
+            raise RuntimeError("Model not loaded")
+
+        torch = _import_torch()
+
+        vocab = self._tokenizer.get_vocab()
+        total = len(vocab)
+        hidden_size = self._model.config.hidden_size
+
+        # Sort by token ID for deterministic ordering (matches get_vocab_embeddings_numpy)
+        items = sorted(vocab.items(), key=lambda x: x[1])
+        token_texts = [t for t, _ in items]
+        token_ids = [i for _, i in items]
+
+        embeddings_np = np.zeros((total, hidden_size), dtype=np.float32)
+
+        if progress_callback:
+            progress_callback(0, total)
+
+        with torch.no_grad():
+            for batch_start in range(0, total, batch_size):
+                batch_end = min(batch_start + batch_size, total)
+                batch_ids_slice = token_ids[batch_start:batch_end]
+
+                # (batch, 1) — single-token sequences, no context
+                input_tensor = torch.tensor(
+                    [[tid] for tid in batch_ids_slice],
+                    dtype=torch.long,
+                    device=self.device,
+                )
+
+                outputs = self._model(input_tensor, output_hidden_states=True)
+                # hidden_states[-1]: (batch, 1, hidden_size) — last transformer layer
+                hidden = outputs.hidden_states[-1][:, 0, :].cpu().numpy().astype(np.float32)
+                embeddings_np[batch_start:batch_end] = hidden
+
+                if progress_callback:
+                    progress_callback(batch_end, total)
 
         return token_texts, token_ids, embeddings_np
 

@@ -2,16 +2,11 @@ import { useState, useEffect } from 'react'
 import './ControlPanel.css'
 import { useStore } from '../hooks/useStore'
 import { PipelineWizard } from './pipeline/PipelineWizard'
-import { ModelSelector } from './ModelSelector'
 
 interface ControlPanelProps {
   onGenerateTrajectory: (prompt: string) => void
   loading: boolean
   isGeneratingTrajectory: boolean
-  provider: string
-  modelName: string
-  onProviderChange: (provider: string) => void
-  onModelChange: (model: string) => void
 }
 
 /**
@@ -188,27 +183,12 @@ export default function ControlPanel({
   onGenerateTrajectory,
   loading,
   isGeneratingTrajectory,
-  provider,
-  modelName,
-  onProviderChange,
-  onModelChange,
 }: ControlPanelProps) {
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
 
   return (
     <div className="control-panel">
       <section className="control-section">
-        <h3>Model</h3>
-
-        <ModelSelector
-          provider={provider}
-          modelName={modelName}
-          onProviderChange={onProviderChange}
-          onModelChange={onModelChange}
-        />
-
-        {/* Pipeline Wizard — replaces monolithic Load Vocabulary */}
-        <hr className="section-divider" />
         <PipelineWizard />
       </section>
 

@@ -219,6 +219,18 @@
   margin-bottom: 0.3rem;
 }
 
+.cluster-id-badge {
+  background: #1a1a2a;
+  border: 1px solid #4444aa;
+  border-radius: 3px;
+  color: #8888ff;
+  font-size: 0.6rem;
+  font-weight: 600;
+  padding: 0.05rem 0.3rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .cluster-focus-btn {
   background: #1e1e2e;
   border: 1px solid #383858;

@@ -16,7 +16,7 @@ describe('Slider', () => {
     )
 
     expect(screen.getByText('Test Slider')).not.toBeNull()
-    expect(screen.getByText('50')).not.toBeNull()
+    expect(screen.getAllByDisplayValue('50').length).toBeGreaterThan(0)
   })
 
   it('renders min and max labels', () => {

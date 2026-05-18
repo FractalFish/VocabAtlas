@@ -211,6 +211,7 @@ describe('Step3_Projection', () => {
         'huggingface',
         'test-model',
         'umap',
+        'input_embeddings',
         { n_neighbors: 15, min_dist: 0.1, metric: 'cosine' }
       )
     })
@@ -236,6 +237,7 @@ describe('Step3_Projection', () => {
         'huggingface',
         'test-model',
         'pca',
+        'input_embeddings',
         undefined
       )
     })

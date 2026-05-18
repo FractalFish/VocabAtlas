@@ -14,6 +14,27 @@ const STEPS = [
   { id: 3, title: 'Clusters', description: 'HDBSCAN clustering' },
 ] as const
 
+function getStepSummary(stepId: number, config: Record<string, unknown>): string | null {
+  switch (stepId) {
+    case 0: {
+      const name = config.modelName as string | undefined
+      if (!name) return null
+      return name.includes('/') ? name.split('/').pop()! : name
+    }
+    case 1:
+      return (config.embeddingSpace as string | undefined) ?? null
+    case 2:
+      return (config.projectionMethod as string | undefined)?.toUpperCase() ?? null
+    case 3: {
+      const m = config.clusteringMethod as string | undefined
+      if (!m) return null
+      return m === 'none' ? 'None / skip' : m.toUpperCase()
+    }
+    default:
+      return null
+  }
+}
+
 /** Component registry — maps step index → component, no hardcoded conditionals. */
 const STEP_COMPONENTS: Record<number, React.ComponentType> = {
   0: Step1_ModelLoad,
@@ -52,7 +73,10 @@ export function PipelineWizard() {
               </div>
               <div className="step-info">
                 <span className="step-title">{step.title}</span>
-                <span className="step-description">{step.description}</span>
+                {pipeline.steps[step.id].status === 'complete'
+                  ? <span className="step-summary">{getStepSummary(step.id, pipeline.steps[step.id].config) ?? step.description}</span>
+                  : <span className="step-description">{step.description}</span>
+                }
               </div>
             </button>
             {idx < STEPS.length - 1 && (

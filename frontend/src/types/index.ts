@@ -144,6 +144,36 @@ export interface VocabularyValidationResult {
   clusterAnnotations: ClusterAnnotation[]
 }
 
+// ==================== Embedding Space Types ====================
+
+export interface EmbeddingSpaceMeta {
+  key: string
+  label: string
+  description: string
+  available: boolean
+  requiresForwardPass: boolean
+}
+
+// ==================== Clustering Types ====================
+
+export interface ClusteringParameterMeta {
+  key: string
+  label: string
+  type: 'int' | 'float' | 'choice'
+  min?: number
+  max?: number
+  step?: number
+  default: number | string
+  options?: string[]
+  hint?: string
+}
+
+export interface ClusteringMethodMeta {
+  key: string
+  label: string
+  parameters: ClusteringParameterMeta[]
+}
+
 // ==================== Projection Types ====================
 
 export interface ProjectionParameterMeta {

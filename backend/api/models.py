@@ -350,6 +350,39 @@ class LoadingStatusResponse(BaseModel):
     vocab_size: Optional[int] = Field(default=None, description="Vocabulary size if known")
 
 
+# ==================== Embedding Space Models ====================
+
+class EmbeddingSpaceMeta(BaseModel):
+    """Metadata for a supported embedding extraction space."""
+    key: str = Field(..., description="Embedding space key passed as embedding_space query param")
+    label: str = Field(..., description="Human-readable name")
+    description: str = Field(..., description="What this space represents")
+    available: bool = Field(..., description="Whether this space is supported by the requested provider")
+    requires_forward_pass: bool = Field(default=False, description="Whether extraction requires model forward passes (slower)")
+
+
+# ==================== Clustering Registry Models ====================
+
+class ClusteringParameterMeta(BaseModel):
+    """Metadata for a single clustering algorithm parameter."""
+    key: str
+    label: str
+    type: str
+    min: Optional[float] = None
+    max: Optional[float] = None
+    step: Optional[float] = None
+    default: object = None
+    options: Optional[list[str]] = None
+    hint: Optional[str] = None
+
+
+class ClusteringMethodMeta(BaseModel):
+    """Metadata for a clustering algorithm."""
+    key: str
+    label: str
+    parameters: list[ClusteringParameterMeta] = Field(default_factory=list)
+
+
 # ==================== Projection Registry Models ====================
 
 class ProjectionParameterMeta(BaseModel):

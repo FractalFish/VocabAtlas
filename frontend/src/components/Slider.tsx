@@ -1,30 +1,17 @@
+import { useRef, useEffect } from 'react'
+
 export interface SliderProps {
-  /** Minimum value */
   min: number
-  /** Maximum value */
   max: number
-  /** Step increment */
   step: number
-  /** Current value */
   value: number
-  /** Change handler — receives parsed number */
   onChange: (value: number) => void
-  /** Label displayed above the slider */
   label: string
-  /** Hint text displayed below the slider */
   hint?: string
-  /** Optional format function for the displayed value (default: identity) */
   formatValue?: (value: number) => string
-  /** Optional className for the container */
   className?: string
 }
 
-/**
- * Reusable slider component used across pipeline steps.
- *
- * Renders a labelled range input with current value display,
- * min/max range labels, and an optional hint.
- */
 export function Slider({
   min,
   max,
@@ -36,17 +23,51 @@ export function Slider({
   formatValue,
   className,
 }: SliderProps) {
-  const displayValue = formatValue ? formatValue(value) : String(value)
+  const rangeRef = useRef<HTMLInputElement>(null)
+  const displayValue = formatValue ? formatValue(value) : null
   const minLabel = formatValue ? formatValue(min) : String(min)
   const maxLabel = formatValue ? formatValue(max) : String(max)
+
+  useEffect(() => {
+    const el = rangeRef.current
+    if (!el) return
+    const handler = (e: WheelEvent) => {
+      e.preventDefault()
+      const dir = e.deltaY < 0 ? 1 : -1
+      const decimals = Math.max(0, (String(step).split('.')[1] ?? '').length)
+      const raw = value + dir * step
+      const clamped = Math.min(max, Math.max(min, raw))
+      onChange(parseFloat(clamped.toFixed(decimals + 2)))
+    }
+    el.addEventListener('wheel', handler, { passive: false })
+    return () => el.removeEventListener('wheel', handler)
+  }, [value, step, min, max, onChange])
+
+  const handleNumberChange = (raw: string) => {
+    const v = parseFloat(raw)
+    if (!isNaN(v)) onChange(Math.min(max, Math.max(min, v)))
+  }
 
   return (
     <div className={`pipeline-field pipeline-slider${className ? ` ${className}` : ''}`}>
       <div className="pipeline-slider-header">
         <span className="pipeline-slider-label">{label}</span>
-        <span className="pipeline-slider-value">{displayValue}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+          {displayValue && <span className="pipeline-slider-value">{displayValue}</span>}
+          <input
+            type="number"
+            className="pipeline-slider-number-input"
+            value={value}
+            min={min}
+            max={max}
+            step={step}
+            onChange={(e) => handleNumberChange(e.target.value)}
+            onBlur={(e) => handleNumberChange(e.target.value)}
+          />
+        </div>
       </div>
       <input
+        ref={rangeRef}
         type="range"
         min={min}
         max={max}
