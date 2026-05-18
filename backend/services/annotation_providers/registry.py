@@ -1,6 +1,8 @@
 from .base import AnnotationProvider
 from .wordnet import WordNetAnnotationProvider
 from .mock import MockAnnotationProvider
+from .token_type import TokenTypeAnnotationProvider
+from .pos_tag import POSTagAnnotationProvider
 
 
 class AnnotationRegistry:
@@ -13,6 +15,8 @@ class AnnotationRegistry:
 
     _providers: dict[str, type[AnnotationProvider]] = {
         "wordnet": WordNetAnnotationProvider,
+        "pos": POSTagAnnotationProvider,
+        "token_type": TokenTypeAnnotationProvider,
         "mock": MockAnnotationProvider,
     }
 

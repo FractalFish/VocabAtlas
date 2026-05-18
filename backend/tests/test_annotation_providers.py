@@ -16,6 +16,8 @@ from api import routes as _routes_module
 from services.annotation_providers.base import AnnotationProvider
 from services.annotation_providers.mock import MockAnnotationProvider
 from services.annotation_providers.registry import AnnotationRegistry
+from services.annotation_providers.token_type import TokenTypeAnnotationProvider
+from services.annotation_providers.pos_tag import POSTagAnnotationProvider
 from services.vocabulary_clustering import clear_cluster_state
 
 client = TestClient(app)
@@ -108,10 +110,12 @@ def test_mock_provider_deterministic():
 # AnnotationRegistry
 # ---------------------------------------------------------------------------
 
-def test_registry_lists_wordnet_and_mock():
+def test_registry_lists_all_providers():
     annotators = AnnotationRegistry.list_annotators()
     assert "wordnet" in annotators
     assert "mock" in annotators
+    assert "pos" in annotators
+    assert "token_type" in annotators
 
 
 def test_registry_create_mock_returns_instance():
@@ -212,3 +216,94 @@ def test_annotate_default_annotator_is_wordnet(injected_vocab):
     client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
     response = client.get("/api/vocabulary/annotate")
     assert response.status_code in (200, 503, 500)
+
+
+# ---------------------------------------------------------------------------
+# TokenTypeAnnotationProvider
+# ---------------------------------------------------------------------------
+
+def test_token_type_100_percent_coverage():
+    provider = TokenTypeAnnotationProvider()
+    tokens = ["Ġhello", "##ing", "123", "...", "<|endoftext|>", "world", "Ġ42px"]
+    indices, labels = provider.annotate(tokens)
+    assert len(indices) == len(tokens)
+    assert set(indices) == set(range(len(tokens)))
+
+
+def test_token_type_categories():
+    provider = TokenTypeAnnotationProvider()
+    cases = [
+        ("<|endoftext|>", "special"),
+        ("[PAD]",         "special"),
+        ("123",           "numeric"),
+        ("42px",          "mixed"),
+        ("...",           "punctuation"),
+        ("##ing",         "subword-suffix"),
+        ("Ġhello",        "space-prefix"),
+        ("▁world",        "space-prefix"),
+        ("hello",         "alphabetic"),
+        ("Ġ42",           "numeric"),
+    ]
+    for tok, expected in cases:
+        _, labels = provider.annotate([tok])
+        assert labels[0] == expected, f"{tok!r}: expected {expected!r}, got {labels[0]!r}"
+
+
+def test_token_type_returns_parallel_lists():
+    provider = TokenTypeAnnotationProvider()
+    tokens = ["cat", "##s", "123", "..."]
+    indices, labels = provider.annotate(tokens)
+    assert len(indices) == len(labels) == len(tokens)
+
+
+def test_registry_create_token_type():
+    provider = AnnotationRegistry.create("token_type")
+    assert isinstance(provider, TokenTypeAnnotationProvider)
+
+
+def test_annotate_token_type_via_endpoint(injected_vocab):
+    client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
+    data = client.get("/api/vocabulary/annotate?annotator=token_type").json()
+    assert data["total_tokens"] == data["wn_labelled_tokens"]  # 100% coverage
+
+
+# ---------------------------------------------------------------------------
+# POSTagAnnotationProvider
+# ---------------------------------------------------------------------------
+
+def test_pos_tag_skips_punctuation_and_numbers():
+    provider = POSTagAnnotationProvider()
+    tokens = ["...", "123", "##ing", "a", "b"]
+    indices, labels = provider.annotate(tokens)
+    annotated_tokens = [tokens[i] for i in indices]
+    for tok in annotated_tokens:
+        assert tok.isalpha() or tok.startswith(("Ġ", "▁", "##"))
+
+
+def test_pos_tag_returns_valid_upos():
+    provider = POSTagAnnotationProvider()
+    tokens = ["Ġcat", "Ġrun", "Ġbig", "Ġthe"]
+    indices, labels = provider.annotate(tokens)
+    valid_upos = {"NOUN", "VERB", "ADJ", "ADV", "DET", "PRON", "ADP",
+                  "CCONJ", "NUM", "PART", "INTJ", "SYM", "FUNC", "OTHER", "X"}
+    for label in labels:
+        assert label in valid_upos, f"Unexpected label: {label!r}"
+
+
+def test_pos_tag_parallel_lists():
+    provider = POSTagAnnotationProvider()
+    tokens = ["Ġcat", "Ġdog", "123", "Ġrun"]
+    indices, labels = provider.annotate(tokens)
+    assert len(indices) == len(labels)
+
+
+def test_registry_create_pos():
+    provider = AnnotationRegistry.create("pos")
+    assert isinstance(provider, POSTagAnnotationProvider)
+
+
+def test_annotate_pos_via_endpoint(injected_vocab):
+    """POS annotator returns 200 if NLTK tagger is available, 503 otherwise."""
+    client.get("/api/vocabulary/cluster?min_cluster_size=5&min_samples=2")
+    response = client.get("/api/vocabulary/annotate?annotator=pos")
+    assert response.status_code in (200, 503)
