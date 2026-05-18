@@ -45,6 +45,18 @@
   gap: 0.5rem;
   margin-top: 0.4rem;
 }
+.cluster-annotator-select {
+  background: #1a2530;
+  border: 1px solid #2a4a5a;
+  border-radius: 4px;
+  color: #7ab;
+  font-size: 0.72rem;
+  padding: 0.3rem 0.4rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.cluster-annotator-select:disabled { opacity: 0.5; cursor: not-allowed; }
+.cluster-annotator-select:focus { outline: none; border-color: #4a8abf; }
 .cluster-annotate-btn {
   background: #1e2a35;
   border: 1px solid #2a4a5a;
@@ -66,6 +78,7 @@
   font-size: 0.68rem;
   color: #555;
   font-family: monospace;
+  margin-top: 0.2rem;
 }
 .cluster-annotation-error {
   font-size: 0.7rem;

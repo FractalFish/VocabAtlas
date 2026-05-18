@@ -9,9 +9,15 @@ function pct(v: number) { return (v * 100).toFixed(1) + '%' }
 function fmt(v: number | null, decimals = 3) {
   return v === null ? '—' : v.toFixed(decimals)
 }
-function metricQuality(value: number | null, good: number, mid: number) {
-  if (value === null) return ''
+function metricQuality(value: number | null, good: number, mid: number, active = true) {
+  if (!active || value === null) return ''
   return value >= good ? 'metric-good' : value >= mid ? 'metric-mid' : 'metric-poor'
+}
+
+const ANNOTATOR_LABELS: Record<string, string> = {
+  wordnet:    'WordNet',
+  pos:        'POS Tags',
+  token_type: 'Token Type',
 }
 
 export const ClusterSidebar: React.FC = () => {
@@ -46,6 +52,7 @@ export const ClusterSidebar: React.FC = () => {
   const [isOpen, setIsOpen] = useState(true)
   const [search, setSearch] = useState('')
   const [expandedClusterIds, setExpandedClusterIds] = useState<Set<number>>(new Set())
+  const [selectedAnnotator, setSelectedAnnotator] = useState<string>('wordnet')
 
   const listRef  = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Record<number, HTMLDivElement | null>>({})
@@ -124,11 +131,19 @@ export const ClusterSidebar: React.FC = () => {
     return seen
   }, [trajectory.steps, tokenIdToCluster])
 
+  // Clear stale results when annotator changes so prior labels don't mislead
+  useEffect(() => {
+    setAnnotationResult(null)
+    setValidationResult(null)
+    setAnnotationError(null)
+    setValidationError(null)
+  }, [selectedAnnotator]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleAnnotate = async () => {
     setAnnotationLoading(true)
     setAnnotationError(null)
     try {
-      const result = await api.annotateVocabulary()
+      const result = await api.annotateVocabulary(selectedAnnotator)
       setAnnotationResult(result)
     } catch (err: unknown) {
       setAnnotationError(err instanceof Error ? err.message : 'Annotation failed')
@@ -141,9 +156,9 @@ export const ClusterSidebar: React.FC = () => {
     setValidationLoading(true)
     setValidationError(null)
     try {
-      const result = await api.validateVocabulary()
+      const result = await api.validateVocabulary(selectedAnnotator)
       setAnnotationResult({
-        annotator: 'wordnet',
+        annotator: selectedAnnotator,
         clusterAnnotations: result.clusterAnnotations,
         wnLabelledTokens: result.metrics.wnLabelledTokens,
         totalTokens,
@@ -212,8 +227,18 @@ export const ClusterSidebar: React.FC = () => {
             <span>{pct(noiseFraction)}</span>
           </div>
 
-          {/* Annotation + validation */}
+          {/* Annotator selector + actions */}
           <div className="cluster-annotation-row">
+            <select
+              className="cluster-annotator-select"
+              value={selectedAnnotator}
+              onChange={e => setSelectedAnnotator(e.target.value)}
+              disabled={annotationLoading || validationLoading}
+            >
+              {Object.entries(ANNOTATOR_LABELS).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
             <button
               className={`cluster-annotate-btn ${annotationLoading ? 'loading' : ''}`}
               onClick={handleAnnotate}
@@ -228,12 +253,14 @@ export const ClusterSidebar: React.FC = () => {
             >
               {validationLoading ? 'Validating…' : 'Validate'}
             </button>
-            {annotationResult && (
-              <span className="cluster-annotation-coverage">
-                {pct(annotationResult.wnLabelledTokens / totalTokens)} labelled
-              </span>
-            )}
           </div>
+          {annotationResult && (
+            <div className="cluster-annotation-coverage">
+              {selectedAnnotator === 'token_type'
+                ? '100% coverage'
+                : `${pct(annotationResult.wnLabelledTokens / totalTokens)} labelled`}
+            </div>
+          )}
           {annotationError && (
             <div className="cluster-annotation-error">{annotationError}</div>
           )}
@@ -244,20 +271,20 @@ export const ClusterSidebar: React.FC = () => {
           {metrics && (
             <div className="metrics-grid">
               <div
-                className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25)}`}
-                title="Normalised Mutual Information — how well cluster assignments align with WordNet supersense labels. Range [0–1]; higher is better."
+                className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25, selectedAnnotator === 'wordnet')}`}
+                title={`Normalised Mutual Information — cluster alignment with ${ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator} labels. Range [0–1]; higher is better. Thresholds (green/yellow) are calibrated for WordNet only.`}
               >
                 <span className="metric-label">NMI</span>
                 <span className="metric-value">{fmt(metrics.nmi, 2)}</span>
-                <span className="metric-sub">vs WordNet [0–1]</span>
+                <span className="metric-sub">vs {ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator} [0–1]</span>
               </div>
               <div
-                className={`metric-card ${metricQuality(metrics.ari, 0.5, 0.25)}`}
-                title="Adjusted Rand Index — cluster/WordNet agreement corrected for chance. Range [−1–1]; higher is better (0 = random)."
+                className={`metric-card ${metricQuality(metrics.ari, 0.5, 0.25, selectedAnnotator === 'wordnet')}`}
+                title={`Adjusted Rand Index — cluster/${ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator} agreement corrected for chance. Range [−1–1]; higher is better (0 = random). Thresholds calibrated for WordNet only.`}
               >
                 <span className="metric-label">ARI</span>
                 <span className="metric-value">{fmt(metrics.ari, 2)}</span>
-                <span className="metric-sub">vs WordNet [−1–1]</span>
+                <span className="metric-sub">vs {ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator} [−1–1]</span>
               </div>
               {metrics.silhouette !== null && (
                 <div
@@ -307,7 +334,7 @@ export const ClusterSidebar: React.FC = () => {
 
           <input
             className="cluster-search"
-            placeholder="Filter by token or supersense…"
+            placeholder="Filter by token or label…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />

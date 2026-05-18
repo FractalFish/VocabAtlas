@@ -323,9 +323,10 @@ export const api = {
     }
   },
 
-  validateVocabulary: async (): Promise<VocabularyValidationResult> => {
+  validateVocabulary: async (annotator: string = 'wordnet'): Promise<VocabularyValidationResult> => {
     const { data } = await client.get('/vocabulary/validate', {
-      timeout: 120000, // WordNet lookup can take ~30s on large vocabs
+      params: { annotator },
+      timeout: 120000,
     })
     const metrics: ClusterValidationMetrics = {
       nmi: data.metrics.nmi,
