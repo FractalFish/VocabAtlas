@@ -104,6 +104,28 @@ class ModelProvider(ABC):
         # For mock provider, _model_loaded is sufficient
         return self._model_loaded and (self._model is not None or type(self).__name__ == "MockProvider")
 
+    def unload(self) -> None:
+        """Release model weights and free GPU memory.
+
+        Deletes the model and tokenizer references, runs garbage collection,
+        and empties the CUDA cache when a GPU is available.
+        Subclasses may override to add provider-specific cleanup.
+        """
+        import gc
+
+        self._model = None
+        self._tokenizer = None
+        self._model_loaded = False
+        gc.collect()
+
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.synchronize()
+        except ImportError:
+            pass
+
     @abstractmethod
     def embed(self, text: str) -> List[float]:
         """Generate embedding for input text."""

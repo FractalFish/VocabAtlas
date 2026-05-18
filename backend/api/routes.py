@@ -285,11 +285,7 @@ async def _load_model_with_feedback(
         if done:
             break
         elapsed = int(loop.time() - start_time)
-        if model_size_bytes is not None and elapsed > 0:
-            speed_mb_per_s = (model_size_bytes / 1_000_000) / elapsed
-            status.set_model_progress(f"Downloading... ({elapsed}s, ~{speed_mb_per_s:.1f} MB/s)")
-        else:
-            status.set_model_progress(f"Downloading... ({elapsed}s)")
+        status.set_model_progress(f"Downloading... ({elapsed}s)")
 
         logged_bucket = elapsed // 30
         if logged_bucket != last_logged_bucket:
@@ -756,6 +752,11 @@ async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = No
 
         if provider_name != "mock":
             is_cached = _is_model_cached(model_path)
+            # Unload previous model for this provider before loading new one
+            with _registry_lock:
+                old = _model_registry.get(provider_name)
+                if old is not None:
+                    old.unload()
             model_size_bytes = None
             if not is_cached:
                 try:
