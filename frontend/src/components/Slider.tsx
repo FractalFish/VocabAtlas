@@ -32,6 +32,7 @@ export function Slider({
     const el = rangeRef.current
     if (!el) return
     const handler = (e: WheelEvent) => {
+      if (document.activeElement !== el) return
       e.preventDefault()
       const dir = e.deltaY < 0 ? 1 : -1
       const decimals = Math.max(0, (String(step).split('.')[1] ?? '').length)

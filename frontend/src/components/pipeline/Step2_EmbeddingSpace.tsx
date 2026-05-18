@@ -10,6 +10,8 @@ const DEFAULT_EMBEDDING_SPACE = 'input_embeddings'
 
 export function Step2_EmbeddingSpace() {
   const modelProvider = useStore((s) => s.modelProvider)
+  const invalidatePipelineSteps = useStore((s) => s.invalidatePipelineSteps)
+  const setVocabularyPositions = useStore((s) => s.setVocabularyPositions)
   const { config, updateConfig, complete } = usePipelineStep(1)
 
   const [spaces, setSpaces] = useState<EmbeddingSpaceMeta[]>([])
@@ -21,7 +23,11 @@ export function Step2_EmbeddingSpace() {
         setSpaces(data)
         setFetchError(null)
       })
-      .catch(() => setFetchError('Failed to load embedding spaces'))
+      .catch((err) => {
+        const msg = (err as { response?: { data?: { detail?: string } } }).response?.data?.detail
+          ?? 'Failed to load embedding spaces'
+        setFetchError(msg)
+      })
   }, [modelProvider])
 
   const embeddingSpace = config.embeddingSpace ?? DEFAULT_EMBEDDING_SPACE
@@ -31,6 +37,8 @@ export function Step2_EmbeddingSpace() {
 
   const handleContinue = () => {
     updateConfig({ embeddingSpace, useBosPrefix })
+    invalidatePipelineSteps(2)
+    setVocabularyPositions(null)
     complete()
     toast.success('Embedding space configured')
   }

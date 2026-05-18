@@ -23,15 +23,13 @@ export function Step3_Projection() {
   const setVocabularyPositions = useStore((s) => s.setVocabularyPositions)
   const setVocabularyLoading = useStore((s) => s.setVocabularyLoading)
   const setVocabularyError = useStore((s) => s.setVocabularyError)
+  const invalidatePipelineSteps = useStore((s) => s.invalidatePipelineSteps)
 
   const { config, updateConfig, activate, complete, fail } = usePipelineStep(2)
 
   const [methods, setMethods] = useState<ProjectionMethodMeta[]>([])
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [computing, setComputing] = useState(false)
-  const [paramValues, setParamValues] = useState<Record<string, number | string>>(
-    (config.projectionParams as Record<string, number | string>) ?? {}
-  )
 
   useEffect(() => {
     api.getProjectionMethods()
@@ -44,15 +42,14 @@ export function Step3_Projection() {
   const visibleParams = (activeMethod?.parameters ?? []).filter((p) => !HIDDEN_PARAMS.has(p.key))
 
   const getParamValue = (key: string, defaultVal: number | string): number | string =>
-    paramValues[key] ?? defaultVal
+    ((config.projectionParams as Record<string, number | string> | undefined)?.[key]) ?? defaultVal
 
   const handleMethodChange = (method: string) => {
-    updateConfig({ projectionMethod: method })
-    setParamValues({})
+    updateConfig({ projectionMethod: method, projectionParams: {} })
   }
 
   const handleParamChange = (key: string, value: number | string) => {
-    setParamValues((prev) => ({ ...prev, [key]: value }))
+    updateConfig({ projectionParams: { ...(config.projectionParams as Record<string, unknown> | undefined) ?? {}, [key]: value } })
   }
 
   const handleCompute = async () => {
@@ -81,13 +78,15 @@ export function Step3_Projection() {
       )
       setVocabularyPositions(positions)
       updateConfig({ projectionMethod, projectionParams: params })
+      invalidatePipelineSteps(3)
       complete()
       toast.success(
         `Projected ${positions.vocabSize.toLocaleString()} tokens via ${positions.projectionMethod ?? projectionMethod}${positions.isCached ? ' (cached)' : ''}`
       )
     } catch (error) {
       console.error('Projection failed:', error)
-      const detail = error instanceof Error ? error.message : ''
+      const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail
+        ?? (error instanceof Error ? error.message : '')
       setVocabularyError(detail || 'Projection failed')
       fail()
       toast.error(detail || 'Projection failed')

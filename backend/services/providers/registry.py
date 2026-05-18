@@ -43,6 +43,36 @@ class ModelRegistry:
         return provider_cls(**kwargs)
 
     @classmethod
+    def has_provider(cls, provider_type: str) -> bool:
+        """Check if a provider type is registered.
+
+        Args:
+            provider_type: Canonical provider name (e.g. 'huggingface')
+
+        Returns:
+            True if the provider is registered, False otherwise.
+        """
+        return provider_type.lower() in cls._providers
+
+    @classmethod
+    def get_provider_class(cls, provider_type: str):
+        """Return the provider class for the given type.
+
+        Args:
+            provider_type: Canonical provider name (e.g. 'huggingface')
+
+        Returns:
+            Provider class (subclass of ModelProvider)
+
+        Raises:
+            ValueError: if the provider type is unknown
+        """
+        provider_type = provider_type.lower()
+        if provider_type not in cls._providers:
+            raise ValueError(f"Unknown provider type: '{provider_type}'")
+        return cls._providers[provider_type]
+
+    @classmethod
     def list_providers(cls) -> List[str]:
         """List available provider types."""
         return list(cls._providers.keys())

@@ -6,8 +6,8 @@ import { useStore } from '../../hooks/useStore'
 // Mock step components to avoid complex dependency chains
 vi.mock('./Step1_ModelLoad', () => ({ Step1_ModelLoad: () => <div data-testid="step1">Step1</div> }))
 vi.mock('./Step2_EmbeddingSpace', () => ({ Step2_EmbeddingSpace: () => <div data-testid="step2">Step2</div> }))
-vi.mock('./Step3_Projection', () => ({ Step3_Projection: () => <div data-testid="step3">Step3</div> }))
-vi.mock('./Step4_Clustering', () => ({ Step4_Clustering: () => <div data-testid="step4">Step4</div> }))
+vi.mock('./Step3_Projection', () => ({ default: () => <div data-testid="step3">Step3</div> }))
+vi.mock('./Step4_Clustering', () => ({ default: () => <div data-testid="step4">Step4</div> }))
 
 import { PipelineWizard } from './PipelineWizard'
 
@@ -62,21 +62,21 @@ describe('PipelineWizard', () => {
     expect(screen.queryByTestId('step1')).not.toBeInTheDocument()
   })
 
-  it('renders Step3_Projection when currentStep is 2', () => {
+  it('renders Step3_Projection when currentStep is 2', async () => {
     const { result } = renderHook(() => useStore())
     act(() => { result.current.setPipelineCurrentStep(2) })
 
     render(<PipelineWizard />)
-    expect(screen.getByTestId('step3')).toBeInTheDocument()
+    expect(await screen.findByTestId('step3')).toBeInTheDocument()
     expect(screen.queryByTestId('step1')).not.toBeInTheDocument()
   })
 
-  it('renders Step4_Clustering when currentStep is 3', () => {
+  it('renders Step4_Clustering when currentStep is 3', async () => {
     const { result } = renderHook(() => useStore())
     act(() => { result.current.setPipelineCurrentStep(3) })
 
     render(<PipelineWizard />)
-    expect(screen.getByTestId('step4')).toBeInTheDocument()
+    expect(await screen.findByTestId('step4')).toBeInTheDocument()
     expect(screen.queryByTestId('step1')).not.toBeInTheDocument()
   })
 

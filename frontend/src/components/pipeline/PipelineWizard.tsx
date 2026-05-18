@@ -4,8 +4,9 @@ import { useStore } from '../../hooks/useStore'
 import { StatusIcon } from './StatusIcon'
 import { Step1_ModelLoad } from './Step1_ModelLoad'
 import { Step2_EmbeddingSpace } from './Step2_EmbeddingSpace'
-import { Step3_Projection } from './Step3_Projection'
-import { Step4_Clustering } from './Step4_Clustering'
+
+const Step3_Projection = React.lazy(() => import('./Step3_Projection'))
+const Step4_Clustering = React.lazy(() => import('./Step4_Clustering'))
 
 const STEPS = [
   { id: 0, title: 'Model', description: 'Load model weights' },
@@ -49,8 +50,12 @@ export function PipelineWizard() {
   const currentStep = pipeline.currentStep
 
   const handleStepClick = (stepId: number) => {
-    const prevStatus = stepId > 0 ? pipeline.steps[stepId - 1].status : 'complete'
-    if (stepId === 0 || prevStatus === 'complete' || stepId === currentStep) {
+    if (stepId === 0 || stepId === currentStep) {
+      setPipelineCurrentStep(stepId)
+      return
+    }
+    const prevStatus = pipeline.steps[stepId - 1].status
+    if (prevStatus === 'complete' || prevStatus === 'error') {
       setPipelineCurrentStep(stepId)
     }
   }
@@ -60,13 +65,20 @@ export function PipelineWizard() {
   return (
     <div className="pipeline-wizard">
       <div className="pipeline-steps">
-        {STEPS.map((step, idx) => (
+        {STEPS.map((step, idx) => {
+          const isReachable = step.id === 0
+            || pipeline.steps[step.id - 1].status === 'complete'
+            || pipeline.steps[step.id - 1].status === 'error'
+            || step.id === currentStep
+
+          return (
           <React.Fragment key={step.id}>
             <button
               className={`step-indicator ${pipeline.steps[step.id].status} ${currentStep === step.id ? 'active' : ''}`}
               onClick={() => handleStepClick(step.id)}
               type="button"
               aria-current={currentStep === step.id ? 'step' : undefined}
+              aria-disabled={!isReachable}
             >
               <div className="step-marker">
                 <StatusIcon status={pipeline.steps[step.id].status} stepId={step.id} />
@@ -87,11 +99,14 @@ export function PipelineWizard() {
               />
             )}
           </React.Fragment>
-        ))}
+          )
+        })}
       </div>
 
       <div className="pipeline-step-content">
-        {ActiveStepComponent ? <ActiveStepComponent /> : null}
+        <React.Suspense fallback={<div>Loading...</div>}>
+          {ActiveStepComponent ? <ActiveStepComponent /> : null}
+        </React.Suspense>
       </div>
     </div>
   )

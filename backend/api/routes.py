@@ -18,6 +18,7 @@ from api.models import (
     EmbeddingSpaceMeta,
     ClusteringParameterMeta, ClusteringMethodMeta,
     CacheDeleteResponse,
+    LoadModelRequest,
 )
 from services.vocabulary_clustering import (
     VocabularyClusterState, get_cluster_state, set_cluster_state, clear_cluster_state,
@@ -591,9 +592,9 @@ async def list_embedding_spaces(provider_name: Optional[str] = None):
     embedding space selector in the pipeline wizard.
     """
     prov_name = (provider_name or DEFAULT_PROVIDER).lower()
-    if prov_name not in ModelRegistry._providers:
+    if not ModelRegistry.has_provider(prov_name):
         raise HTTPException(status_code=404, detail=f"Unknown provider: {prov_name!r}")
-    provider_cls = ModelRegistry._providers[prov_name]
+    provider_cls = ModelRegistry.get_provider_class(prov_name)
     supported = getattr(provider_cls, "SUPPORTED_EMBEDDING_SPACES", ["input_embeddings"])
     return [
         EmbeddingSpaceMeta(key=key, available=key in supported, **meta)
@@ -836,14 +837,17 @@ async def reduce_dimensions_endpoint(request: DimensionalityReductionRequest):
 
 
 @router.post("/load-model")
-async def load_model(provider_name: str = DEFAULT_PROVIDER, model_path: str = None):
+async def load_model(request: LoadModelRequest):
     """Explicitly load a model provider.
     
-    Args:
-        provider_name: The provider type (required)
+    Accepts a JSON body with:
+        provider_name: The provider type (default: huggingface)
         model_path: The model to load (required - use /api/models to find available models)
     """
     try:
+        provider_name = request.provider_name
+        model_path = request.model_path
+
         if provider_name != "mock" and not model_path:
             raise HTTPException(
                 status_code=400,
@@ -1210,8 +1214,11 @@ async def cluster_vocabulary(
     )
     try:
         cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
-    except Exception as e:
+    except ValueError as e:
         raise HTTPException(status_code=400, detail=f"HDBSCAN failed: {e}")
+    except Exception as e:
+        logger.exception("HDBSCAN failed unexpectedly")
+        raise HTTPException(status_code=500, detail=f"HDBSCAN failed: {e}")
 
     labels_list: list[int] = cluster_labels.tolist()
     unique_clusters = sorted(c for c in set(labels_list) if c != -1)

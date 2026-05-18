@@ -10,6 +10,8 @@ export function Step1_ModelLoad() {
   const modelName = useStore((s) => s.modelName)
   const setModelProvider = useStore((s) => s.setModelProvider)
   const setModelName = useStore((s) => s.setModelName)
+  const invalidatePipelineSteps = useStore((s) => s.invalidatePipelineSteps)
+  const setVocabularyPositions = useStore((s) => s.setVocabularyPositions)
 
   const { status, updateConfig, activate, complete, fail } = usePipelineStep(0)
 
@@ -25,11 +27,14 @@ export function Step1_ModelLoad() {
     try {
       await api.loadModel(modelProvider, modelName)
       updateConfig({ provider: modelProvider, modelName })
+      invalidatePipelineSteps(1)
+      setVocabularyPositions(null)
       complete()
       toast.success(`Model ${modelName} loaded`)
     } catch (err) {
       fail()
-      const msg = err instanceof Error ? err.message : 'Failed to load model'
+      const msg = (err as { response?: { data?: { detail?: string } } }).response?.data?.detail
+        ?? (err instanceof Error ? err.message : 'Failed to load model')
       setError(msg)
       toast.error(msg)
     }

@@ -4,6 +4,7 @@ from core.constants import (
     DEFAULT_LOD_LEVELS,
     DEFAULT_LOD_MAX_POINTS,
     DEFAULT_LOD_THRESHOLDS,
+    DEFAULT_PROVIDER_NAME,
 )
 
 
@@ -414,3 +415,9 @@ class CacheDeleteResponse(BaseModel):
     freed_size_str: str = Field(..., description="Human-readable freed size")
     revision_count: int = Field(..., description="Number of HF revisions deleted")
     umap_files_removed: int = Field(default=0, description="Number of UMAP/projection cache files removed")
+
+
+class LoadModelRequest(BaseModel):
+    """Request model for explicit model loading via POST /api/load-model."""
+    provider_name: str = Field(default=DEFAULT_PROVIDER_NAME, description="Provider type: 'huggingface', 'llama-cpp', etc.")
+    model_path: Optional[str] = Field(default=None, description="Model path/ID to load (e.g. 'gpt2')")

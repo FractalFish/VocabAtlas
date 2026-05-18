@@ -28,7 +28,6 @@ function App() {
     clusterResult,
     generationParams,
   } = useStore()
-  const [loading] = useState(false)
   const [health, setHealth] = useState<{ status: string; model_loaded: boolean } | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const statusPollRef = useRef<number | null>(null)
@@ -298,7 +297,6 @@ function App() {
           <div className="sidebar-content" style={{ display: leftSidebarOpen ? 'flex' : 'none' }}>
             <ControlPanel
               onGenerateTrajectory={handleGenerateTrajectory}
-              loading={loading}
               isGeneratingTrajectory={trajectory.isGenerating}
             />
           </div>

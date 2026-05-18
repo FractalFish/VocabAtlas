@@ -107,7 +107,7 @@ def test_reduce_endpoint():
 
 def test_load_model_endpoint():
     """Test model loading endpoint."""
-    response = client.post("/api/load-model?provider_name=mock")
+    response = client.post("/api/load-model", json={"provider_name": "mock"})
     assert response.status_code == 200
     data = response.json()
     assert "status" in data
@@ -220,7 +220,7 @@ def test_status_endpoint_initial_state():
 def test_status_after_mock_model_load():
     """Test /api/status reflects model loading transitions (ready after load)."""
     # Before loading — should be idle or ready (depends on previous tests)
-    response = client.post("/api/load-model?provider_name=mock")
+    response = client.post("/api/load-model", json={"provider_name": "mock"})
     assert response.status_code == 200
 
     response = client.get("/api/status")
@@ -234,7 +234,7 @@ def test_status_after_mock_model_load():
 def test_status_error_on_invalid_provider_load():
     """Test /api/status shows error stage after failed model load."""
     # Use a valid provider with a nonexistent model path to trigger a real load failure
-    response = client.post("/api/load-model?provider_name=huggingface&model_path=nonexistent/model")
+    response = client.post("/api/load-model", json={"provider_name": "huggingface", "model_path": "nonexistent/model"})
     assert response.status_code == 500
 
     response = client.get("/api/status")

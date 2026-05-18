@@ -6,7 +6,6 @@ import { Slider } from './Slider'
 
 interface ControlPanelProps {
   onGenerateTrajectory: (prompt: string) => void
-  loading: boolean
   isGeneratingTrajectory: boolean
 }
 
@@ -133,7 +132,6 @@ function TrajectoryTokenControls() {
 
 export default function ControlPanel({
   onGenerateTrajectory,
-  loading,
   isGeneratingTrajectory,
 }: ControlPanelProps) {
   const [trajectoryPrompt, setTrajectoryPrompt] = useState('The meaning of life is')
@@ -162,7 +160,7 @@ export default function ControlPanel({
           />
           <button
             type="submit"
-            disabled={loading || isGeneratingTrajectory || !trajectoryPrompt.trim()}
+            disabled={isGeneratingTrajectory || !trajectoryPrompt.trim()}
             className={isGeneratingTrajectory ? 'generating' : ''}
           >
             {isGeneratingTrajectory ? 'Generating...' : 'Generate Trajectory'}

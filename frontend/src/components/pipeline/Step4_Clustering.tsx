@@ -20,9 +20,6 @@ export function Step4_Clustering() {
   const [methods, setMethods] = useState<ClusteringMethodMeta[]>([])
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [computing, setComputing] = useState(false)
-  const [paramValues, setParamValues] = useState<Record<string, number | string>>(
-    (config.clusteringParams as Record<string, number | string>) ?? {}
-  )
 
   useEffect(() => {
     api.getClusteringMethods()
@@ -35,20 +32,20 @@ export function Step4_Clustering() {
   const visibleParams = activeMethod?.parameters ?? []
 
   const getParamValue = (key: string, defaultVal: number | string): number | string =>
-    paramValues[key] ?? defaultVal
+    ((config.clusteringParams as Record<string, number | string> | undefined)?.[key]) ?? defaultVal
 
   const handleMethodChange = (method: string) => {
-    updateConfig({ clusteringMethod: method })
-    setParamValues({})
+    updateConfig({ clusteringMethod: method, clusteringParams: {} })
   }
 
   const handleParamChange = (key: string, value: number | string) => {
-    setParamValues((prev) => ({ ...prev, [key]: value }))
+    updateConfig({ clusteringParams: { ...(config.clusteringParams as Record<string, unknown> | undefined) ?? {}, [key]: value } })
   }
 
   const handleCompute = async () => {
     if (clusteringMethod === SKIP_KEY) {
       updateConfig({ clusteringMethod: SKIP_KEY })
+      setClusterResult(null)
       complete()
       toast.success('Skipped clustering')
       return
@@ -74,7 +71,8 @@ export function Step4_Clustering() {
       )
     } catch (error) {
       console.error('Clustering failed:', error)
-      const detail = error instanceof Error ? error.message : ''
+      const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail
+        ?? (error instanceof Error ? error.message : '')
       setClusterError(detail || 'Clustering failed')
       fail()
       toast.error(detail || 'Clustering failed')

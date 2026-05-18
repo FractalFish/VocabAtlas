@@ -45,6 +45,8 @@ export interface PipelineStepConfig {
   useBosPrefix?: boolean
   projectionMethod?: string
   projectionParams?: Record<string, unknown>
+  clusteringMethod?: string
+  clusteringParams?: Record<string, unknown>
   runClustering?: boolean
   minClusterSize?: number
   minSamples?: number

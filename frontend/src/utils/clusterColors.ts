@@ -14,7 +14,8 @@ export function getClusterPaletteColor(
   allClusters: { id: number; size: number }[],
 ): string {
   const sorted = [...allClusters].sort((a, b) => b.size - a.size)
-  const rank = sorted.findIndex(c => c.id === clusterId)
+  const rankMap = new Map<number, number>(sorted.map((c, i) => [c.id, i]))
+  const rank = rankMap.get(clusterId) ?? -1
   return rank === -1 ? '#4a5568' : CLUSTER_PALETTE[rank % CLUSTER_PALETTE.length]
 }
 
@@ -29,8 +30,6 @@ export function formatTokenText(text: string): string {
     .replace(/Ċ/g, '↵') // Ċ → ↵
     .replace(/ĉ/g, '⇥') // ĉ → ⇥ (tab)
 }
-
-/** Shared colour utilities for cluster and supersense display. */
 
 const GOLDEN = 0.618033988749895
 
