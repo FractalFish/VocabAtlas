@@ -180,9 +180,6 @@ async def _enforce_cache_limit(exclude_model: Optional[str] = None) -> list[dict
         os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
     ) / "latent_lens"
     umap_bytes = sum(
-        f.stat().st_size for f in umap_dir.glob("vocab_*")
-        if f.is_file()
-    ) + sum(
         f.stat().st_size for f in umap_dir.glob("projection_*")
         if f.is_file()
     ) if umap_dir.is_dir() else 0

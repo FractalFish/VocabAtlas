@@ -417,32 +417,6 @@ def evict_vocabulary_cache(model_name: str, cache_dir: Optional[Path] = None) ->
     files_deleted = 0
     bytes_freed = 0
     
-    # Evict legacy vocab UMAP caches (model_name stored inside .npz)
-    for npz_path in sorted(cache_dir.glob("vocab_positions_*.npz")):
-        try:
-            data = np.load(npz_path, allow_pickle=True, mmap_mode='r')
-            cached_name = str(data["model_name"][0]) if "model_name" in data else ""
-            data.close()
-            
-            if cached_name != model_name:
-                continue
-            
-            # Found a match — derive the hash and delete all 3 files
-            stem = npz_path.stem
-            file_hash = stem.replace("vocab_positions_", "")
-            
-            umap_path = cache_dir / f"vocab_umap_{file_hash}.joblib"
-            scaler_path = cache_dir / f"vocab_scaler_{file_hash}.joblib"
-            
-            for path in (npz_path, umap_path, scaler_path):
-                if path.is_file():
-                    bytes_freed += path.stat().st_size
-                    path.unlink()
-                    files_deleted += 1
-                    
-        except (OSError, ValueError, KeyError) as e:
-            logger.warning("Failed to evict legacy vocab cache for %s: %s", model_name, e)
-    
     # Evict projection caches (model name embedded in filename as sanitized prefix)
     model_prefix = model_name.replace("/", "--")
     for pattern in ("projection_umap_*.joblib", "projection_scaler_*.joblib",
