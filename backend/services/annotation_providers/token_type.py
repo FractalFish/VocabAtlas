@@ -3,16 +3,19 @@ from .base import AnnotationProvider
 
 
 class TokenTypeAnnotationProvider(AnnotationProvider):
-    """Classifies every token by surface form — 100% vocabulary coverage.
+    """Classifies every token by core content — 100% vocabulary coverage.
+
+    Strips BPE prefix markers (Ġ, ▁, ##) before classifying so that GPT-2/
+    SentencePiece tokens (where almost every word token starts with Ġ) are
+    discriminated by what the token *contains*, not by its position marker.
 
     Categories (mutually exclusive, applied in order):
-      special        — wrapped in < > (e.g. <|endoftext|>, [PAD])
-      subword-suffix — starts with ## (BERT-style continuation)
-      numeric        — core (after stripping Ġ/▁) is all digits
-      punctuation    — only punctuation / symbols, no letters or digits
-      space-prefix   — starts with Ġ or ▁ (word-initial in HF/SP tokenizers)
-      alphabetic     — purely alphabetic after stripping any prefix
-      mixed          — everything else (alpha + digits/punct, etc.)
+      special        — wrapped in < > or [ ] (e.g. <|endoftext|>, [PAD])
+      subword-suffix — starts with ## (BERT-style continuation token)
+      numeric        — core content is all digits
+      punctuation    — core content is all punctuation / symbols
+      alphabetic     — core content is all letters
+      mixed          — everything else (letters + digits, letters + punct, etc.)
     """
 
     ANNOTATOR_LABEL = "Token Type"
@@ -34,13 +37,14 @@ class TokenTypeAnnotationProvider(AnnotationProvider):
             return 'special'
         if tok.startswith('##'):
             return 'subword-suffix'
+        # Classify by core content — strip word-boundary markers first
         core = tok.lstrip('Ġ▁').strip()
+        if not core:
+            return 'punctuation'
         if core.isdigit():
             return 'numeric'
-        if self._PUNCT.match(tok):
+        if self._PUNCT.match(core):
             return 'punctuation'
-        if tok.startswith(('Ġ', '▁')):
-            return 'space-prefix'
         if core.isalpha():
             return 'alphabetic'
         return 'mixed'

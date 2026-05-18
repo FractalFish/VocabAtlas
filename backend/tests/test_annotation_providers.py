@@ -239,10 +239,14 @@ def test_token_type_categories():
         ("42px",          "mixed"),
         ("...",           "punctuation"),
         ("##ing",         "subword-suffix"),
-        ("Ġhello",        "space-prefix"),
-        ("▁world",        "space-prefix"),
+        # BPE prefix stripped before classifying — Ġhello and hello both → alphabetic
+        ("Ġhello",        "alphabetic"),
+        ("▁world",        "alphabetic"),
         ("hello",         "alphabetic"),
+        # Ġ42 → core "42" → numeric
         ("Ġ42",           "numeric"),
+        # Ġ... → core "..." → punctuation
+        ("Ġ...",          "punctuation"),
     ]
     for tok, expected in cases:
         _, labels = provider.annotate([tok])

@@ -196,7 +196,7 @@ const TrajectorySidebar: React.FC = () => {
                             {info.clusterId !== -1 && (
                               <button
                                 className="trajectory-cluster-id-badge"
-                                title={`Go to cluster ${info.clusterId}`}
+                                title={`Vocabulary cluster ${info.clusterId} — based on the token's static embedding, not the trajectory position shown in the 3D view`}
                                 onClick={e => {
                                   e.stopPropagation()
                                   setSelectedClusterIds(isHl ? [] : [info.clusterId])
@@ -206,7 +206,7 @@ const TrajectorySidebar: React.FC = () => {
                               </button>
                             )}
                             {info.clusterId === -1 && (
-                              <span className="trajectory-noise-badge">noise</span>
+                              <span className="trajectory-noise-badge" title="Token not assigned to any cluster (noise)">noise</span>
                             )}
                             <button
                               className={`trajectory-cluster-badge ${isHl ? 'active' : ''}`}
@@ -218,7 +218,7 @@ const TrajectorySidebar: React.FC = () => {
                                 e.stopPropagation()
                                 setSelectedClusterIds(isHl ? [] : [info.clusterId])
                               }}
-                              title={info.supersense ?? `Cluster ${info.clusterId}`}
+                              title={`Vocabulary cluster: ${info.supersense ?? `Cluster ${info.clusterId}`} — reflects the token's static embedding cluster, not where the model's hidden state is`}
                             >
                               {label}
                             </button>
@@ -255,7 +255,9 @@ const TrajectorySidebar: React.FC = () => {
                         </div>
                       )}
                       {step.topKTokens.length > 0 && (() => {
-                        const tokens = step.topKTokens
+                        // Exclude the chosen token — it's already shown as the step header
+                        const tokens = step.topKTokens.filter(t => t.id !== step.token.id)
+                        if (tokens.length === 0) return null
                         const maxLogit = Math.max(...tokens.map(t => t.logit))
                         const minLogit = Math.min(...tokens.map(t => t.logit))
                         const logitRange = maxLogit - minLogit || 1
