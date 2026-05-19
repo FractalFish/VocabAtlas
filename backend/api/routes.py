@@ -1222,25 +1222,10 @@ async def cluster_vocabulary(
         logger.exception("HDBSCAN failed unexpectedly")
         raise HTTPException(status_code=500, detail=f"HDBSCAN failed: {e}")
 
-    # Assign noise tokens to their nearest cluster centroid so that every token
-    # is in a cluster. HDBSCAN's noise label (-1) represents genuine structural
-    # ambiguity, but for labelling and NMI/ARI we need complete coverage.
-    _raw_clusters = sorted(c for c in set(cluster_labels.tolist()) if c != -1)
-    noise_mask = cluster_labels == -1
-    if noise_mask.any() and _raw_clusters:
-        centroids = np.stack([
-            positions[cluster_labels == cid].mean(axis=0)
-            for cid in _raw_clusters
-        ])
-        noise_pos = positions[noise_mask]
-        dists = np.linalg.norm(noise_pos[:, np.newaxis] - centroids[np.newaxis], axis=2)
-        cluster_labels = cluster_labels.copy()
-        cluster_labels[noise_mask] = np.array(_raw_clusters)[dists.argmin(axis=1)]
-
     labels_list: list[int] = cluster_labels.tolist()
     unique_clusters = sorted(c for c in set(labels_list) if c != -1)
     n_clusters = len(unique_clusters)
-    noise_fraction = float((cluster_labels == -1).mean())  # 0.0 after reassignment
+    noise_fraction = float((cluster_labels == -1).mean())
 
     cluster_to_indices: dict[int, list[int]] = {cid: [] for cid in unique_clusters}
     for i, lbl in enumerate(labels_list):
