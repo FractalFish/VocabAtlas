@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
-import { getClusterPaletteColor, supersenseCSSColor, formatTokenText } from '../utils/clusterColors'
+import { getClusterPaletteColor, supersenseCSSColor, formatTokenText, shortLabel, pathTooltip } from '../utils/clusterColors'
 import { api } from '../services/api'
 import './ClusterSidebar.css'
 
@@ -13,6 +13,7 @@ function metricQuality(value: number | null, good: number, mid: number, active =
   if (!active || value === null) return ''
   return value >= good ? 'metric-good' : value >= mid ? 'metric-mid' : 'metric-poor'
 }
+
 
 const ANNOTATOR_LABELS: Record<string, string> = {
   wordnet:    'WordNet',
@@ -53,6 +54,10 @@ export const ClusterSidebar: React.FC = () => {
   const [search, setSearch] = useState('')
   const [expandedClusterIds, setExpandedClusterIds] = useState<Set<number>>(new Set())
   const [selectedAnnotator, setSelectedAnnotator] = useState<string>('wordnet')
+  const [hypernymDepth, setHypernymDepth] = useState<number>(7)
+  const [hypernymMinDepth, setHypernymMinDepth] = useState<number>(3)
+  const [minPurity, setMinPurity] = useState<number>(0.4)
+  const [includeStructural, setIncludeStructural] = useState<boolean>(false)
 
   const listRef  = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Record<number, HTMLDivElement | null>>({})
@@ -65,10 +70,10 @@ export const ClusterSidebar: React.FC = () => {
   const metrics = validationResult?.metrics ?? null
 
   const annotationMap = useMemo(() => {
-    const m = new Map<number, { supersense: string | null; pct: number }>()
+    const m = new Map<number, { label: string | null; pct: number; path: string[] | null }>()
     const source = annotationResult?.clusterAnnotations ?? validationResult?.clusterAnnotations
     source?.forEach(a => {
-      m.set(a.clusterId, { supersense: a.dominantSupersense, pct: a.dominantSupersensePct })
+      m.set(a.clusterId, { label: a.dominantSupersense, pct: a.dominantSupersensePct, path: a.dominantPath ?? null })
     })
     return m
   }, [annotationResult, validationResult])
@@ -131,19 +136,27 @@ export const ClusterSidebar: React.FC = () => {
     return seen
   }, [trajectory.steps, tokenIdToCluster])
 
-  // Clear stale results when annotator changes so prior labels don't mislead
+  // Clear stale results when annotator or WordNet depth changes so prior results don't mislead
   useEffect(() => {
     setAnnotationResult(null)
     setValidationResult(null)
     setAnnotationError(null)
     setValidationError(null)
-  }, [selectedAnnotator]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedAnnotator, hypernymDepth, hypernymMinDepth, minPurity, includeStructural]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // WordNet always uses the hypernym annotator at configurable depth
+  const resolvedAnnotator = selectedAnnotator === 'wordnet' ? 'wordnet_synset' : selectedAnnotator
+  const resolvedDepth = selectedAnnotator === 'wordnet' ? hypernymDepth : undefined
+  // Human-readable label for metric cards — includes depth for WordNet
+  const annotatorDisplayLabel = selectedAnnotator === 'wordnet'
+    ? `WordNet (depth ${hypernymMinDepth}–${hypernymDepth}, purity ≥${minPurity})`
+    : (ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator)
 
   const handleAnnotate = async () => {
     setAnnotationLoading(true)
     setAnnotationError(null)
     try {
-      const result = await api.annotateVocabulary(selectedAnnotator)
+      const result = await api.annotateVocabulary(resolvedAnnotator, resolvedDepth, selectedAnnotator === 'wordnet' ? includeStructural : undefined, selectedAnnotator === 'wordnet' ? hypernymMinDepth : undefined, selectedAnnotator === 'wordnet' ? minPurity : undefined)
       setAnnotationResult(result)
     } catch (err: unknown) {
       setAnnotationError(err instanceof Error ? err.message : 'Annotation failed')
@@ -156,7 +169,7 @@ export const ClusterSidebar: React.FC = () => {
     setValidationLoading(true)
     setValidationError(null)
     try {
-      const result = await api.validateVocabulary(selectedAnnotator)
+      const result = await api.validateVocabulary(resolvedAnnotator, resolvedDepth, selectedAnnotator === 'wordnet' ? includeStructural : undefined, selectedAnnotator === 'wordnet' ? hypernymMinDepth : undefined, selectedAnnotator === 'wordnet' ? minPurity : undefined)
       setAnnotationResult({
         annotator: selectedAnnotator,
         clusterAnnotations: result.clusterAnnotations,
@@ -192,7 +205,7 @@ export const ClusterSidebar: React.FC = () => {
   const filteredClusters = clusters.filter(c => {
     if (!search) return true
     const term = search.toLowerCase()
-    if (annotationMap.get(c.id)?.supersense?.toLowerCase().includes(term)) return true
+    if (annotationMap.get(c.id)?.label?.toLowerCase().includes(term)) return true
     return c.topTokens.some(t => t.toLowerCase().includes(term))
   })
 
@@ -227,7 +240,7 @@ export const ClusterSidebar: React.FC = () => {
             <span>{pct(noiseFraction)}</span>
           </div>
 
-          {/* Annotator selector + actions */}
+          {/* Annotator selector */}
           <div className="cluster-annotation-row">
             <select
               className="cluster-annotator-select"
@@ -254,11 +267,75 @@ export const ClusterSidebar: React.FC = () => {
               {validationLoading ? 'Validating…' : 'Validate'}
             </button>
           </div>
+
+          {/* WordNet parameters — shown on a separate row */}
+          {selectedAnnotator === 'wordnet' && (
+            <div className="cluster-annotation-params">
+              <label className="cluster-depth-label" title="Minimum search depth — prevents the optimizer from picking a trivially shallow ancestor like 'entity' that would have near-100% purity but no semantic value.">
+                min depth
+                <input
+                  type="number"
+                  className="cluster-depth-input"
+                  min={1}
+                  max={hypernymDepth}
+                  value={hypernymMinDepth}
+                  onChange={e => setHypernymMinDepth(Math.max(1, Math.min(hypernymDepth, parseInt(e.target.value) || 3)))}
+                  disabled={annotationLoading || validationLoading}
+                />
+              </label>
+              <label className="cluster-depth-label" title="Maximum search depth in the WordNet hypernym tree. The optimizer scores all depths in [min, max] by depth × purity and picks the winner per cluster — so this caps specificity rather than fixing it globally.">
+                max depth
+                <input
+                  type="number"
+                  className="cluster-depth-input"
+                  min={hypernymMinDepth}
+                  max={15}
+                  value={hypernymDepth}
+                  onChange={e => setHypernymDepth(Math.max(hypernymMinDepth, Math.min(15, parseInt(e.target.value) || 7)))}
+                  disabled={annotationLoading || validationLoading}
+                />
+              </label>
+              <label className="cluster-depth-label" title="Minimum purity floor: a depth is only eligible if the dominant label covers at least this fraction of the cluster's labelled tokens. Among eligible depths the deepest (most specific) wins. If none qualify, the highest-purity depth is used as fallback.">
+                min purity
+                <input
+                  type="number"
+                  className="cluster-depth-input"
+                  min={0.1}
+                  max={1.0}
+                  step={0.05}
+                  value={minPurity}
+                  onChange={e => setMinPurity(Math.max(0.1, Math.min(1.0, parseFloat(e.target.value) || 0.4)))}
+                  disabled={annotationLoading || validationLoading}
+                />
+              </label>
+              <label
+                className="cluster-depth-label"
+                title="Include structural labels (numeric, punctuation) for tokens WordNet cannot cover. Widens NMI/ARI coverage but introduces a mixed taxonomy — note this in the thesis if enabled."
+              >
+                <input
+                  type="checkbox"
+                  checked={includeStructural}
+                  onChange={e => setIncludeStructural(e.target.checked)}
+                  disabled={annotationLoading || validationLoading}
+                  style={{ marginRight: '0.2rem' }}
+                />
+                +struct
+              </label>
+            </div>
+          )}
           {annotationResult && (
             <div className="cluster-annotation-coverage">
               {selectedAnnotator === 'token_type'
                 ? '100% coverage'
                 : `${pct(annotationResult.wnLabelledTokens / totalTokens)} labelled`}
+              {metrics?.wnEvaluatedTokens != null && annotationResult.wnLabelledTokens > 0 && (
+                <span
+                  title="Fraction of labelled tokens that are in non-noise clusters — only these contribute to NMI/ARI"
+                  style={{ marginLeft: '0.4rem' }}
+                >
+                  · {pct(metrics.wnEvaluatedTokens / annotationResult.wnLabelledTokens)} in clusters
+                </span>
+              )}
             </div>
           )}
           {annotationError && (
@@ -272,19 +349,19 @@ export const ClusterSidebar: React.FC = () => {
             <div className="metrics-grid">
               <div
                 className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25, selectedAnnotator === 'wordnet')}`}
-                title={`Normalised Mutual Information — cluster alignment with ${ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator} labels. Range [0–1]; higher is better. Thresholds (green/yellow) are calibrated for WordNet only.`}
+                title={`Normalised Mutual Information — cluster alignment with ${annotatorDisplayLabel} labels. Range [0–1]; higher is better. Thresholds (green/yellow) are calibrated for WordNet only.`}
               >
                 <span className="metric-label">NMI</span>
                 <span className="metric-value">{fmt(metrics.nmi, 2)}</span>
-                <span className="metric-sub">vs {ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator} [0–1]</span>
+                <span className="metric-sub">vs {annotatorDisplayLabel} [0–1]</span>
               </div>
               <div
                 className={`metric-card ${metricQuality(metrics.ari, 0.5, 0.25, selectedAnnotator === 'wordnet')}`}
-                title={`Adjusted Rand Index — cluster/${ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator} agreement corrected for chance. Range [−1–1]; higher is better (0 = random). Thresholds calibrated for WordNet only.`}
+                title={`Adjusted Rand Index — cluster/${annotatorDisplayLabel} agreement corrected for chance. Range [−1–1]; higher is better (0 = random). Thresholds calibrated for WordNet only.`}
               >
                 <span className="metric-label">ARI</span>
                 <span className="metric-value">{fmt(metrics.ari, 2)}</span>
-                <span className="metric-sub">vs {ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator} [−1–1]</span>
+                <span className="metric-sub">vs {annotatorDisplayLabel} [−1–1]</span>
               </div>
               {metrics.silhouette !== null && (
                 <div
@@ -323,9 +400,9 @@ export const ClusterSidebar: React.FC = () => {
                     className="cluster-visit-chip"
                     style={{ borderColor: getClusterPaletteColor(cid, clusterResult.clusters) }}
                     onClick={() => setSelectedClusterIds([cid])}
-                    title={ann?.supersense ?? `Cluster ${cid}`}
+                    title={pathTooltip(ann?.label, ann?.path) || `Cluster ${cid}`}
                   >
-                    {ann?.supersense?.split('.')[1] ?? cid}
+                    {shortLabel(ann?.label) || cid}
                   </button>
                 )
               })}
@@ -382,10 +459,11 @@ export const ClusterSidebar: React.FC = () => {
                     </span>
                     <span
                       className="cluster-supersense"
-                      style={ann?.supersense ? { color: supersenseCSSColor(ann.supersense) } : { color: '#555' }}
+                      style={ann?.label ? { color: supersenseCSSColor(ann.label) } : { color: '#555' }}
+                      title={pathTooltip(ann?.label, ann?.path) || undefined}
                     >
-                      {ann?.supersense ?? `Cluster ${cluster.id}`}
-                      {ann?.supersense && (
+                      {shortLabel(ann?.label) || `Cluster ${cluster.id}`}
+                      {ann?.label && (
                         <span className="supersense-pct"> {pct(ann.pct)}</span>
                       )}
                     </span>

@@ -315,10 +315,15 @@ class ClusterValidationMetrics(BaseModel):
 
 
 class ClusterAnnotation(BaseModel):
-    """WordNet supersense annotation for a single cluster."""
+    """Annotation for a single cluster from any annotation provider."""
     cluster_id: int
     dominant_supersense: Optional[str] = None
     dominant_supersense_pct: float = 0.0
+    dominant_path: Optional[list[str]] = Field(
+        default=None,
+        description="Hypernym path from root to dominant label (WordNet labels only). "
+                    "E.g. ['entity.n.01', 'physical_entity.n.01', ..., 'artifact.n.01']"
+    )
 
 
 class VocabularyAnnotationResponse(BaseModel):

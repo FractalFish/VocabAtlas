@@ -1282,6 +1282,7 @@ def _get_cluster_annotations(
     token_texts: list[str],
     annotator: str,
     progress_callback: Optional[Callable[[float, str], None]] = None,
+    annotator_kwargs: Optional[dict] = None,
 ) -> tuple[list[ClusterAnnotation], list[int], list[str]]:
     """Run an annotation provider and build per-cluster annotations.
 
@@ -1292,7 +1293,7 @@ def _get_cluster_annotations(
     from services.annotation_providers.registry import AnnotationRegistry
     from collections import Counter
 
-    provider = AnnotationRegistry.create(annotator)
+    provider = AnnotationRegistry.create(annotator, **(annotator_kwargs or {}))
     valid_indices, labels = provider.annotate(token_texts)
 
     if progress_callback:
@@ -1305,20 +1306,107 @@ def _get_cluster_annotations(
     for i, lbl in enumerate(labels_list):
         if lbl != -1:
             cluster_to_indices[lbl].append(i)
+    # Per-cluster depth optimisation when the provider exposes full hypernym paths.
+    # For each cluster we search from max_depth downward and pick the deepest depth
+    # at which the dominant label still covers >= purity_threshold of labelled tokens.
+    # This makes labels as specific as possible while remaining representative.
+    use_path_optimisation = hasattr(provider, 'annotate_paths')
+    path_by_idx: dict[int, list[str]] = {}        # token index → full hypernym path
+    structural_by_idx: dict[int, str] = {}        # token index → structural label
+
+    if use_path_optimisation:
+        path_valid_indices, all_paths, all_structural = provider.annotate_paths(token_texts)
+        for ii, path, struct in zip(path_valid_indices, all_paths, all_structural):
+            if struct is not None:
+                structural_by_idx[ii] = struct
+            else:
+                path_by_idx[ii] = path
+        # Rebuild label_by_idx from fixed-depth cut so callers that need raw labels
+        # (e.g. NMI/ARI) still get a consistent flat list.
+        max_depth = getattr(provider, '_max_depth', 7)
+        for ii, path in path_by_idx.items():
+            label_by_idx[ii] = path[min(max_depth, len(path) - 1)] if path else "entity.n.01"
+        for ii, lbl in structural_by_idx.items():
+            label_by_idx[ii] = lbl
+
+    max_depth = getattr(provider, '_max_depth', 7)
+
     annotations: list[ClusterAnnotation] = []
     for idx, cid in enumerate(unique_clusters):
         member_indices = cluster_to_indices[cid]
-        supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
         dominant = None
         dominant_pct = 0.0
-        if supersenses:
-            most_common, count = Counter(supersenses).most_common(1)[0]
-            dominant = most_common
-            dominant_pct = count / len(supersenses)
+        dominant_path = None
+
+        if use_path_optimisation:
+            # Collect paths and structural labels for this cluster's members
+            member_paths = [path_by_idx[i] for i in member_indices if i in path_by_idx]
+            member_structural = [structural_by_idx[i] for i in member_indices if i in structural_by_idx]
+
+            # Full scan over [min_depth, max_depth] — no early stopping.
+            # Objective: deepest depth where purity >= min_purity (most specific
+            # label that is still representative). Fallback: highest-purity depth
+            # in the range when no depth meets the floor.
+            min_depth_val = getattr(provider, '_min_depth', 3)
+            min_purity = getattr(provider, '_min_purity', 0.4)
+            best_label = None        # deepest depth meeting purity floor
+            best_pct = 0.0
+            best_depth_seen = -1
+            fallback_label = None    # highest-purity depth (used if floor never met)
+            fallback_pct = 0.0
+
+            for depth in range(min_depth_val, max_depth + 1):
+                depth_labels = [p[min(depth, len(p) - 1)] for p in member_paths] + member_structural
+                if not depth_labels:
+                    continue
+                most_common, count = Counter(depth_labels).most_common(1)[0]
+                purity = count / len(depth_labels)
+                if purity >= min_purity and depth > best_depth_seen:
+                    best_depth_seen = depth
+                    best_label = most_common
+                    best_pct = purity
+                if purity > fallback_pct:
+                    fallback_pct = purity
+                    fallback_label = most_common
+
+            if best_label is None:
+                best_label = fallback_label
+                best_pct = fallback_pct
+
+            dominant = best_label
+            dominant_pct = best_pct
+
+            # Resolve the path for the dominant synset label (for tooltip display)
+            if dominant and "." in dominant:
+                try:
+                    from nltk.corpus import wordnet as wn
+                    syn = wn.synset(dominant)
+                    hp = syn.hypernym_paths()
+                    if hp:
+                        dominant_path = [s.name() for s in min(hp, key=len)]
+                except Exception:
+                    pass
+        else:
+            supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
+            if supersenses:
+                most_common, count = Counter(supersenses).most_common(1)[0]
+                dominant = most_common
+                dominant_pct = count / len(supersenses)
+                if dominant and "." in dominant:
+                    try:
+                        from nltk.corpus import wordnet as wn
+                        syn = wn.synset(dominant)
+                        hp = syn.hypernym_paths()
+                        if hp:
+                            dominant_path = [s.name() for s in min(hp, key=len)]
+                    except Exception:
+                        pass
+
         annotations.append(ClusterAnnotation(
             cluster_id=cid,
             dominant_supersense=dominant,
             dominant_supersense_pct=dominant_pct,
+            dominant_path=dominant_path,
         ))
         if progress_callback and idx == len(unique_clusters) // 2:
             progress_callback(0.75, f"Summarizing cluster {cid}...")
@@ -1344,7 +1432,7 @@ def _require_fresh_cluster_state():
 
 
 @router.get("/vocabulary/annotate", response_model=VocabularyAnnotationResponse)
-async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
+async def annotate_vocabulary_clusters(annotator: str = "wordnet", annotator_depth: Optional[int] = None, min_depth: Optional[int] = None, min_purity: float = 0.4, include_structural: bool = False):
     """Annotate clusters using the specified annotator (default: wordnet).
 
     Requires GET /vocabulary/cluster to have been called first.
@@ -1373,11 +1461,19 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
     tracker.set_annotating_vocabulary(len(proj_state["token_texts"]))
     loop = asyncio.get_event_loop()
     try:
+        annotator_kwargs: dict = {"min_purity": min_purity}
+        if annotator_depth is not None:
+            annotator_kwargs["depth"] = annotator_depth
+        if min_depth is not None:
+            annotator_kwargs["min_depth"] = min_depth
+        if include_structural:
+            annotator_kwargs["include_structural"] = True
         annotations, valid_indices, _labels = await loop.run_in_executor(
             None,
             lambda: _get_cluster_annotations(
                 cluster_state.labels, proj_state["token_texts"], annotator,
                 progress_callback=lambda pct, msg: tracker.set_model_progress(f"Annotating... {msg}", pct),
+                annotator_kwargs=annotator_kwargs,
             ),
         )
     except RuntimeError as e:
@@ -1394,7 +1490,7 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
 
 
 @router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
-async def validate_vocabulary_clusters(annotator: str = "wordnet"):
+async def validate_vocabulary_clusters(annotator: str = "wordnet", annotator_depth: Optional[int] = None, min_depth: Optional[int] = None, min_purity: float = 0.4, include_structural: bool = False):
     """Run NMI/ARI scoring on already-computed clusters.
 
     Requires GET /vocabulary/cluster to have been called first.
@@ -1436,10 +1532,16 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet"):
     # Annotations via registry (single call — reuse indices/labels for NMI/ARI)
     tracker = get_status_tracker()
     tracker.set_annotating_vocabulary(len(token_texts))
+    annotator_kwargs: dict = {}
+    if annotator_depth is not None:
+        annotator_kwargs["depth"] = annotator_depth
+    if include_structural:
+        annotator_kwargs["include_structural"] = True
     try:
         annotations, valid_indices, wn_labels = await loop.run_in_executor(
             None,
-            lambda: _get_cluster_annotations(cluster_labels, token_texts, annotator),
+            lambda: _get_cluster_annotations(cluster_labels, token_texts, annotator,
+                                             annotator_kwargs=annotator_kwargs),
         )
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))

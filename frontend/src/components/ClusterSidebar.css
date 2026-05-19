@@ -57,6 +57,37 @@
 }
 .cluster-annotator-select:disabled { opacity: 0.5; cursor: not-allowed; }
 .cluster-annotator-select:focus { outline: none; border-color: #4a8abf; }
+.cluster-annotation-params {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+  padding: 0.3rem 0.4rem;
+  background: #111820;
+  border: 1px solid #1e3040;
+  border-radius: 4px;
+}
+.cluster-depth-label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  color: #7ab;
+  white-space: nowrap;
+}
+.cluster-depth-input {
+  background: #1a2530;
+  border: 1px solid #2a4a5a;
+  border-radius: 4px;
+  color: #c8d8e8;
+  font-size: 0.72rem;
+  padding: 0.2rem 0.3rem;
+  width: 3rem;
+  text-align: center;
+}
+.cluster-depth-input:disabled { opacity: 0.5; }
+.cluster-depth-input:focus { outline: none; border-color: #4a8abf; }
 .cluster-annotate-btn {
   background: #1e2a35;
   border: 1px solid #2a4a5a;

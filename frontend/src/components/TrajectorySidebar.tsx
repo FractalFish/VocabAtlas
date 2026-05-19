@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
-import { getClusterPaletteColor, supersenseCSSColor } from '../utils/clusterColors'
+import { getClusterPaletteColor, supersenseCSSColor, shortLabel, pathTooltip } from '../utils/clusterColors'
 import './TrajectorySidebar.css'
 
 function formatProbability(prob: number): string {
@@ -35,16 +35,19 @@ const TrajectorySidebar: React.FC = () => {
   const selectedClusterIds      = useStore(s => s.selectedClusterIds)
   const setSelectedClusterIds   = useStore(s => s.setSelectedClusterIds)
 
-  // token id → {clusterId, supersense}
+  // token id → {clusterId, supersense, path}
   const tokenClusterInfo = useMemo(() => {
-    const m = new Map<number, { clusterId: number; supersense: string | null }>()
+    const m = new Map<number, { clusterId: number; supersense: string | null; path: string[] | null }>()
     if (!clusterResult || !vocabularyPositions) return m
-    const annMap = new Map<number, string | null>()
+    const annMap = new Map<number, { supersense: string | null; path: string[] | null }>()
     const annotationSource = annotationResult?.clusterAnnotations ?? validationResult?.clusterAnnotations
-    annotationSource?.forEach(a => annMap.set(a.clusterId, a.dominantSupersense))
+    annotationSource?.forEach(a => annMap.set(a.clusterId, { supersense: a.dominantSupersense, path: a.dominantPath ?? null }))
     vocabularyPositions.tokens.forEach((tok, i) => {
       const cid = clusterResult.tokenClusterIds[i]
-      if (cid !== -1) m.set(tok.id, { clusterId: cid, supersense: annMap.get(cid) ?? null })
+      if (cid !== -1) {
+        const ann = annMap.get(cid)
+        m.set(tok.id, { clusterId: cid, supersense: ann?.supersense ?? null, path: ann?.path ?? null })
+      }
     })
     return m
   }, [clusterResult, annotationResult, validationResult, vocabularyPositions])
@@ -190,7 +193,7 @@ const TrajectorySidebar: React.FC = () => {
                         const info = tokenClusterInfo.get(step.token.id)
                         if (!info) return null
                         const isHl = selectedClusterIds.includes(info.clusterId)
-                        const label = info.supersense?.split('.')[1] ?? `C${info.clusterId}`
+                        const label = shortLabel(info.supersense) || `C${info.clusterId}`
                         return (
                           <>
                             {info.clusterId !== -1 && (
@@ -218,7 +221,7 @@ const TrajectorySidebar: React.FC = () => {
                                 e.stopPropagation()
                                 setSelectedClusterIds(isHl ? [] : [info.clusterId])
                               }}
-                              title={`Vocabulary cluster: ${info.supersense ?? `Cluster ${info.clusterId}`} — reflects the token's static embedding cluster, not where the model's hidden state is`}
+                              title={`${pathTooltip(info.supersense, info.path) || `Cluster ${info.clusterId}`}\n(static embedding cluster — not the trajectory position)`}
                             >
                               {label}
                             </button>

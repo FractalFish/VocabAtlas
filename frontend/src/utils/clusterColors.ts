@@ -33,6 +33,33 @@ export function formatTokenText(text: string): string {
     .replace(/\n/g, '↵') // literal newline
 }
 
+/**
+ * Produce a short human-readable label from any annotator output.
+ *   WordNet synset  "organism.n.01" → "organism"
+ *   WordNet supersense "noun.animal" → "animal"
+ *   POS / token type "NOUN", "alphabetic" → unchanged
+ */
+export function shortLabel(label: string | null | undefined): string {
+  if (!label) return ''
+  const parts = label.split('.')
+  if (parts.length === 3 && parts[1].length === 1) return parts[0]
+  if (parts.length === 2) return parts[1]
+  return label
+}
+
+/**
+ * Build a hover tooltip string for an annotation label.
+ * When a hypernym path is available, renders the full ancestry chain:
+ *   "artifact\nentity → physical_entity → object → whole → artifact"
+ */
+export function pathTooltip(label: string | null | undefined, path: string[] | null | undefined): string {
+  if (!label) return ''
+  const short = shortLabel(label)
+  if (!path || path.length === 0) return short
+  const chain = path.map(shortLabel).join(' → ')
+  return `${short}\n${chain}`
+}
+
 const GOLDEN = 0.618033988749895
 
 /** Deterministic hue (0–360) for a cluster id, using golden-ratio spacing. */

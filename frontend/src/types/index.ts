@@ -83,6 +83,7 @@ export interface VocabularyPositions {
   tokens: VocabularyToken[]
   isCached: boolean
   projectionMethod?: string
+  embeddingSpace?: string
 }
 
 export interface VocabularyStatus {
@@ -137,6 +138,7 @@ export interface ClusterAnnotation {
   clusterId: number
   dominantSupersense: string | null
   dominantSupersensePct: number
+  dominantPath: string[] | null
 }
 
 export interface VocabularyValidationResult {

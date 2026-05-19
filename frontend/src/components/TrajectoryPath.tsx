@@ -111,9 +111,12 @@ function buildVocabPositionMap(
 
 // Spread trajectory nodes that are too close together to prevent interaction bleed.
 // Nodes within `threshold` world units get arranged in concentric rings.
+// Indices in `locked` are never moved — used for vocab-grounded steps that must
+// align exactly with the vocabulary cloud.
 function separateClosePositions(
   rawPositions: [number, number, number][],
   threshold: number,
+  locked?: Set<number>,
 ): [number, number, number][] {
   if (threshold <= 0) return rawPositions
   const result = rawPositions.map(([x, y, z]) => [x, y, z] as [number, number, number])
@@ -121,6 +124,7 @@ function separateClosePositions(
   const thresholdSq = threshold * threshold
 
   for (let i = 1; i < result.length; i++) {
+    if (locked?.has(i)) continue
     let conflicts = 0
     for (let j = 0; j < i; j++) {
       const dx = result[j][0] - result[i][0]
@@ -425,7 +429,17 @@ export function TrajectoryPath() {
   )
 
   const positions = useMemo(() => {
+    // For input_embedding vocabulary: step positions are static token lookups, so use
+    // the vocabulary map directly. This guarantees trajectory nodes align with the
+    // vocabulary cloud and the cluster-chip hover — the server position3d is identical
+    // but the spreading below would move it away from the canonical vocab position.
+    const isInputEmbedding = vocabularyPositions?.embeddingSpace === 'input_embeddings'
+
     const raw = steps.map((step, idx) => {
+      if (isInputEmbedding) {
+        const vocabPos = vocabPositionMap.get(step.token.id)
+        if (vocabPos) return vocabPos
+      }
       if (step.position3d &&
           Array.isArray(step.position3d) &&
           step.position3d.length === 3 &&
@@ -437,8 +451,13 @@ export function TrajectoryPath() {
       const radius = 1 + t * 2
       return [Math.cos(angle) * radius, t * 3 - 1.5, Math.sin(angle) * radius] as [number, number, number]
     })
-    return separateClosePositions(raw, nodeOverlapSpread)
-  }, [steps, nodeOverlapSpread])
+
+    // Lock vocab-grounded positions so spreading never moves them off their canonical spot
+    const locked = isInputEmbedding
+      ? new Set(steps.reduce<number[]>((acc, s, i) => { if (vocabPositionMap.has(s.token.id)) acc.push(i); return acc }, []))
+      : undefined
+    return separateClosePositions(raw, nodeOverlapSpread, locked)
+  }, [steps, nodeOverlapSpread, vocabPositionMap, vocabularyPositions])
   
   const linePoints = useMemo(() => positions.map(p => new THREE.Vector3(...p)), [positions])
 
