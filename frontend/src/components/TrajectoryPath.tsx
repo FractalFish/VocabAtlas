@@ -341,7 +341,7 @@ function BranchVisualization({
           : 0.3 + glowIntensity * 0.2
 
         return (
-          <group key={index}>
+          <group key={token.id}>
             <Line
               points={linePoints}
               color={branchColor}
@@ -519,7 +519,7 @@ export function TrajectoryPath() {
         />
       ))}
       
-      {/* Dynamic branches based on probability mass — geometric positions local to each step node */}
+      {/* Dynamic branches — each alternative sits at its vocabulary UMAP position, falling back to a geometric ring around the step node */}
       {showTopKAlternatives && steps.map((step, idx) => (
         <BranchVisualization
           key={`branch-${idx}`}

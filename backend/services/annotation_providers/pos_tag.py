@@ -52,20 +52,16 @@ class POSTagAnnotationProvider(AnnotationProvider):
 
     def annotate(self, token_texts: list[str]) -> tuple[list[int], list[str]]:
         import nltk
-        for pkg in ('averaged_perceptron_tagger', 'averaged_perceptron_tagger_eng'):
+        for pkg in ('averaged_perceptron_tagger_eng', 'averaged_perceptron_tagger'):
             try:
                 nltk.data.find(f'taggers/{pkg}')
                 break
             except LookupError:
-                try:
-                    nltk.download(pkg, quiet=True)
-                    break
-                except Exception:
-                    continue
+                continue
         else:
             raise RuntimeError(
                 "NLTK POS tagger not available. "
-                "Pre-install at build time: python -m nltk.downloader averaged_perceptron_tagger"
+                "Pre-install at build time: python -m nltk.downloader averaged_perceptron_tagger_eng"
             )
 
         valid_indices: list[int] = []
