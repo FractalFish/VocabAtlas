@@ -1118,12 +1118,19 @@ async def get_vocabulary_positions(
             def _get_token_info():
                 tok = provider.get_tokenizer()
                 vocab = tok.get_vocab() if hasattr(tok, "get_vocab") else tok
-                # Match the ordering used when embeddings were extracted:
-                # get_vocab_embeddings_numpy iterates in dict insertion order (not sorted)
+                # Match the ordering used when embeddings were originally extracted:
+                # input_embeddings: dict insertion order (get_vocab_embeddings_numpy)
+                # last_hidden_states: sorted by token ID (get_vocab_last_hidden_states_numpy)
+                if embedding_space == "last_hidden_states":
+                    if isinstance(next(iter(vocab.keys())), str):
+                        items = sorted(vocab.items(), key=lambda x: x[1])  # HF: (str, int)
+                    else:
+                        items = sorted(vocab.items(), key=lambda x: x[0])  # mock: (int, str)
+                else:
+                    items = vocab.items()
                 token_texts = []
                 token_ids = []
-                for k, v in vocab.items():
-                    # HF tokenizer: (token_str, token_id); mock: (token_id, token_str)
+                for k, v in items:
                     if isinstance(k, str):
                         token_texts.append(k)
                         token_ids.append(v)

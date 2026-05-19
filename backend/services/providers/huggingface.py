@@ -421,7 +421,9 @@ class HuggingFaceProvider(ModelProvider):
         total = len(vocab)
         hidden_size = self._model.config.hidden_size
 
-        # Sort by token ID for deterministic ordering (matches get_vocab_embeddings_numpy)
+        # Sort by token ID for deterministic ordering.
+        # Note: get_vocab_embeddings_numpy does NOT sort — it uses dict insertion order.
+        # The cache-hit path in routes.py must match this ordering per embedding_space.
         items = sorted(vocab.items(), key=lambda x: x[1])
         token_texts = [t for t, _ in items]
         token_ids = [i for _, i in items]
