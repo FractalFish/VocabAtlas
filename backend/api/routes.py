@@ -1116,7 +1116,8 @@ async def get_vocabulary_positions(
         else:
             # Projection is cached — fetch token texts/IDs from tokenizer (cheap)
             def _get_token_info():
-                vocab = provider.get_tokenizer()
+                tok = provider.get_tokenizer()
+                vocab = tok.get_vocab() if hasattr(tok, "get_vocab") else tok
                 items = sorted(vocab.items(), key=lambda x: x[1])
                 return [t for t, _ in items], [i for _, i in items]
             loop = asyncio.get_running_loop()
