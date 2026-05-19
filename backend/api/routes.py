@@ -1063,40 +1063,42 @@ async def get_vocabulary_positions(
             cache_key_parts.append(f"{k}={v}")
         cache_key = ":".join(cache_key_parts)
 
-        # Extract embeddings (needed for both cache hit and miss)
-        status.set_extracting_embeddings(vocab_size)
-        loop = asyncio.get_running_loop()
-
-        if embedding_space == "last_hidden_states" and hasattr(provider, "get_vocab_last_hidden_states_numpy"):
-            vocab_embeddings = await loop.run_in_executor(
-                None,
-                lambda: provider.get_vocab_last_hidden_states_numpy(
-                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
-                )
-            )
-        elif hasattr(provider, 'get_vocab_embeddings_numpy'):
-            vocab_embeddings = await loop.run_in_executor(
-                None,
-                lambda: provider.get_vocab_embeddings_numpy(
-                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
-                )
-            )
-        else:
-            vocab_embeddings = await loop.run_in_executor(
-                None,
-                lambda: provider.get_vocab_embeddings(
-                    progress_callback=lambda p, t: status.set_extraction_progress(p, t)
-                )
-            )
-
-        token_texts, token_ids, embeddings_array = vocab_embeddings
-
-        # Try to load projection from cache
+        # Try to load projection from cache first — if hit, skip expensive extraction
         is_cached = False
         if not force_refit and projection_provider.load(cache_key):
             is_cached = True
             status.set_ready()
-        else:
+        
+        if not is_cached:
+            # Extract embeddings (needed for projection fitting)
+            status.set_extracting_embeddings(vocab_size)
+            loop = asyncio.get_running_loop()
+
+            if embedding_space == "last_hidden_states" and hasattr(provider, "get_vocab_last_hidden_states_numpy"):
+                vocab_embeddings = await loop.run_in_executor(
+                    None,
+                    lambda: provider.get_vocab_last_hidden_states_numpy(
+                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                    )
+                )
+            elif hasattr(provider, 'get_vocab_embeddings_numpy'):
+                vocab_embeddings = await loop.run_in_executor(
+                    None,
+                    lambda: provider.get_vocab_embeddings_numpy(
+                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                    )
+                )
+            else:
+                vocab_embeddings = await loop.run_in_executor(
+                    None,
+                    lambda: provider.get_vocab_embeddings(
+                        progress_callback=lambda p, t: status.set_extraction_progress(p, t)
+                    )
+                )
+
+            token_texts, token_ids, embeddings_array = vocab_embeddings
+
+            # Fit projection
             logger.info(
                 "Fitting vocabulary projection (%s) for %s (%d tokens)...",
                 projection, cache_model_name, vocab_size
@@ -1111,6 +1113,26 @@ async def get_vocabulary_positions(
             # Cluster labels from a previous projection are no longer valid
             clear_cluster_state()
             status.set_ready()
+        else:
+            # Projection is cached — fetch token texts/IDs from tokenizer (cheap)
+            def _get_token_info():
+                tok = provider.get_tokenizer()
+                vocab = tok.get_vocab() if hasattr(tok, "get_vocab") else tok
+                # Match the ordering used when embeddings were extracted:
+                # get_vocab_embeddings_numpy iterates in dict insertion order (not sorted)
+                token_texts = []
+                token_ids = []
+                for k, v in vocab.items():
+                    # HF tokenizer: (token_str, token_id); mock: (token_id, token_str)
+                    if isinstance(k, str):
+                        token_texts.append(k)
+                        token_ids.append(v)
+                    else:
+                        token_texts.append(v)
+                        token_ids.append(k)
+                return token_texts, token_ids
+            loop = asyncio.get_running_loop()
+            token_texts, token_ids = await loop.run_in_executor(None, _get_token_info)
 
         positions = projection_provider.get_positions()
         if positions is None:
