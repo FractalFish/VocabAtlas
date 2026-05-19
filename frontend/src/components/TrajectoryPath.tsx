@@ -74,33 +74,30 @@ function filterTokensByProbabilityMass(
   return { filtered, count: filtered.length }
 }
 
-// Calculate branch positions around a main position (FALLBACK - used when vocabulary positions unavailable)
-function calculateFallbackBranchPositions(
+// Geometric fallback positions — only used for tokens not found in vocabulary.
+function calculateBranchPositions(
   mainPosition: [number, number, number],
   branchCount: number,
   branchLength: number = 0.3
 ): [number, number, number][] {
   if (branchCount === 0) return []
-  
+
   const positions: [number, number, number][] = []
   const [x, y, z] = mainPosition
-  
-  // Distribute branches in a circle around the main position
-  // NOTE: This is a geometric fallback when real UMAP positions are unavailable
+
   for (let i = 0; i < branchCount; i++) {
     const angle = (i / branchCount) * Math.PI * 2
     const branchX = x + Math.cos(angle) * branchLength
-    // Deterministic vertical variation based on index
     const branchY = y + ((i % 3) - 1) * branchLength * 0.2
     const branchZ = z + Math.sin(angle) * branchLength
     positions.push([branchX, branchY, branchZ])
   }
-  
+
   return positions
 }
 
-// Build an O(1) lookup map from token ID to position.
-// Called once per vocabulary load via useMemo, not per-lookup.
+// Build an O(1) lookup from token ID to vocabulary UMAP position.
+// Computed once at the TrajectoryPath level, passed down as a prop.
 function buildVocabPositionMap(
   vocabularyTokens: VocabularyToken[] | undefined
 ): Map<number, [number, number, number]> {
@@ -250,41 +247,37 @@ function TrajectoryNode({
   )
 }
 
-// Branch visualization component for dynamic branches based on probability mass
-// Uses REAL vocabulary UMAP positions when available for scientifically accurate visualization
+// Branch visualization component for dynamic branches based on probability mass.
+// Branch alternatives are placed at their vocabulary UMAP positions when available,
+// because step nodes also sit at exact vocabulary positions (same space, same fit).
+// Geometric positions are used only as a fallback when the vocabulary is not fitted.
 function BranchVisualization({
   step,
   stepIndex,
   mainPosition,
   topP = 0.9,
   onMetadataUpdate,
+  vocabPositionMap,
 }: {
   step: TrajectoryStep
   stepIndex: number
   mainPosition: [number, number, number]
   topP?: number
   onMetadataUpdate?: (stepIndex: number, metadata: { probMassCount: number; entropy: number }) => void
+  vocabPositionMap: Map<number, [number, number, number]>
 }) {
-  // Access vocabulary positions and interaction state from store
-  const { vocabularyPositions } = useStore()
   const hoveredAltToken = useStore((s) => s.hoveredAltToken)
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
   const setHoveredAltToken = useStore((s) => s.setHoveredAltToken)
   const setSelectedAltTokenPairs = useStore((s) => s.setSelectedAltTokenPairs)
   const toggleSelectedAltTokenPair = useStore((s) => s.toggleSelectedAltTokenPair)
   const textOpacity = useStore((s) => s.visualizationParams.textOpacity)
-  const vocabularyTokens = vocabularyPositions?.tokens
 
-  // Build O(1) position map once per vocabulary load — avoids O(N) find() per branch token
-  const vocabPositionMap = useMemo(
-    () => buildVocabPositionMap(vocabularyTokens),
-    [vocabularyTokens]
-  )
-
-  // Filter tokens by probability mass
+  // Filter tokens by probability mass — exclude the chosen token (shown as step node)
   const { filtered: filteredTokens, count: branchCount } = useMemo(() => {
-    return filterTokensByProbabilityMass(step.topKTokens, topP)
-  }, [step.topKTokens, topP])
+    const withoutChosen = step.topKTokens.filter(t => t.id !== step.token.id)
+    return filterTokensByProbabilityMass(withoutChosen, topP)
+  }, [step.topKTokens, step.token.id, topP])
 
   // Calculate entropy and normalized entropy for confidence breathing
   const { entropy, normalizedEntropy } = useMemo(() => {
@@ -304,119 +297,59 @@ function BranchVisualization({
     }
   }, [step.step, branchCount, entropy, onMetadataUpdate])
 
-  // Calculate branch positions - USE REAL VOCABULARY POSITIONS when available
+  // Place each alternative token at its vocabulary UMAP position (the token's actual location
+  // in the projected embedding space).  Fall back to a geometric ring position only when the
+  // token is absent from the vocabulary projection (should be rare).
   const branchPositionsWithTokens = useMemo(() => {
-    const result: Array<{
-      token: TokenInfo
-      position: [number, number, number]
-      isRealPosition: boolean  // Flag to indicate if this is a real UMAP position
-    }> = []
-
-    // Branch length parameters (for fallback positioning)
     const baseBranchLength = 0.3
     const maxBranchLength = 0.6
     const targetBranchLength = baseBranchLength + normalizedEntropy * (maxBranchLength - baseBranchLength)
-
-    // For each filtered token, try to get its real UMAP position
-    for (let i = 0; i < filteredTokens.length; i++) {
-      const token = filteredTokens[i]
-      const realPosition = vocabPositionMap.get(token.id) ?? null
-
-      if (realPosition) {
-        // Use real UMAP position from vocabulary cache
-        result.push({
-          token,
-          position: realPosition,
-          isRealPosition: true,
-        })
-      } else {
-        // Fallback to geometric position around main node
-        const fallbackPositions = calculateFallbackBranchPositions(
-          mainPosition,
-          filteredTokens.length,
-          targetBranchLength
-        )
-        result.push({
-          token,
-          position: fallbackPositions[i] || mainPosition,
-          isRealPosition: false,
-        })
+    const geometricFallbacks = calculateBranchPositions(mainPosition, filteredTokens.length, targetBranchLength)
+    return filteredTokens.map((token, i) => {
+      const vocabPos = vocabPositionMap.get(token.id)
+      return {
+        token,
+        position: vocabPos ?? geometricFallbacks[i] ?? mainPosition,
+        hasVocabPosition: !!vocabPos,
       }
-    }
-
-    return result
-  }, [filteredTokens, vocabPositionMap, mainPosition, normalizedEntropy])
+    })
+  }, [filteredTokens, mainPosition, normalizedEntropy, vocabPositionMap])
   
-  // Glow intensity based on confidence (inverse of normalized entropy)
   const glowIntensity = 1 - normalizedEntropy
-  
-  // Breathing animation parameters
-  const breathingAmplitude = normalizedEntropy * 0.1
-  const breathingSpeed = 2
-  
-  const groupRef = useRef<THREE.Group>(null)
-  const timeRef = useRef(0)
-  
-  // Update time and apply breathing animation to fallback positions
-  useFrame((_state, delta) => {
-    if (groupRef.current) {
-      timeRef.current += delta
-      // Apply breathing animation only to fallback positions (geometric estimates)
-      // Real UMAP positions represent fixed semantic locations and should not animate
-      const offset = Math.sin(timeRef.current * breathingSpeed) * breathingAmplitude
-      groupRef.current.children.forEach((child, index) => {
-        const branchData = branchPositionsWithTokens[index]
-        if (branchData && !branchData.isRealPosition) {
-          // Set absolute Y offset (sine wave around 0) — never use += here, it accumulates
-          child.position.y = offset
-        }
-      })
-    }
-  })
-  
+
   if (branchCount === 0) return null
   
   return (
-    <group ref={groupRef}>
-      {/* Render branches */}
+    <group>
       {branchPositionsWithTokens.map((item, index) => {
-        const { token, position, isRealPosition } = item
-        
-        // Create line from main position to branch position
+        const { token, position, hasVocabPosition } = item
+
         const linePoints = [
           new THREE.Vector3(...mainPosition),
           new THREE.Vector3(...position),
         ]
-        
-        // Color based on token probability
+
         const branchColor = probabilityToColor(token.probability)
-        
-        // Different styling for real vs fallback positions
-        const nodeOpacity = isRealPosition 
-          ? 0.6 + glowIntensity * 0.3  // More visible for real positions
-          : 0.3 + glowIntensity * 0.3  // Less visible for fallback
-        
-        const lineStyle = isRealPosition ? false : true  // Dashed for fallback, solid for real
-        
         const isAltHovered = hoveredAltToken?.stepIndex === stepIndex && hoveredAltToken?.tokenId === token.id
         const isAltSelected = selectedAltTokenPairs.some(p => p.stepIndex === stepIndex && p.tokenId === token.id)
         const isActive = isAltHovered || isAltSelected
-        const nodeRadius = isRealPosition
-          ? (isActive ? 0.04 : 0.025)
-          : (isActive ? 0.035 : 0.02)
+        // Tokens at known vocabulary positions get larger, more opaque nodes;
+        // geometric fallbacks are smaller and dimmer to signal the approximation.
+        const nodeRadius = hasVocabPosition ? (isActive ? 0.04 : 0.025) : (isActive ? 0.035 : 0.02)
+        const nodeOpacity = hasVocabPosition
+          ? 0.6 + glowIntensity * 0.3
+          : 0.3 + glowIntensity * 0.2
 
         return (
           <group key={index}>
-            {/* Branch line */}
             <Line
               points={linePoints}
               color={branchColor}
-              lineWidth={isRealPosition ? (isActive ? 2.5 : 1.5) : (isActive ? 2 : 1)}
-              dashed={lineStyle}
-              opacity={isActive ? 1 : (isRealPosition ? 0.7 : 0.4)}
+              lineWidth={hasVocabPosition ? (isActive ? 2.5 : 1.5) : (isActive ? 2 : 1)}
+              dashed={!hasVocabPosition}
+              opacity={isActive ? 1 : (hasVocabPosition ? 0.7 : 0.4)}
             />
 
-            {/* Branch node */}
             <mesh
               position={position}
               onPointerOver={(e) => { e.stopPropagation(); setHoveredAltToken({ stepIndex, tokenId: token.id }) }}
@@ -440,7 +373,6 @@ function BranchVisualization({
               />
             </mesh>
 
-            {/* Ring indicates selected (not just hovered) — hidden while hovering */}
             {isAltSelected && !isAltHovered && (
               <mesh position={position}>
                 <torusGeometry args={[nodeRadius * 1.7, nodeRadius * 0.25, 8, 24]} />
@@ -448,7 +380,6 @@ function BranchVisualization({
               </mesh>
             )}
 
-            {/* Label on hover or selection — matches main token label style */}
             {isActive && (
               <Html
                 center
@@ -485,6 +416,13 @@ export function TrajectoryPath() {
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
   const nodeOverlapSpread = useStore((s) => s.visualizationParams.nodeOverlapSpread)
   const showTopKAlternatives = useStore((s) => s.visualizationParams.showTopKAlternatives)
+  const vocabularyPositions = useStore((s) => s.vocabularyPositions)
+
+  // Build once per vocabulary load — O(1) lookup for branch positioning
+  const vocabPositionMap = useMemo(
+    () => buildVocabPositionMap(vocabularyPositions?.tokens),
+    [vocabularyPositions]
+  )
 
   const positions = useMemo(() => {
     const raw = steps.map((step, idx) => {
@@ -581,7 +519,7 @@ export function TrajectoryPath() {
         />
       ))}
       
-      {/* Dynamic branches based on probability mass - using REAL vocabulary positions */}
+      {/* Dynamic branches based on probability mass — geometric positions local to each step node */}
       {showTopKAlternatives && steps.map((step, idx) => (
         <BranchVisualization
           key={`branch-${idx}`}
@@ -589,6 +527,7 @@ export function TrajectoryPath() {
           stepIndex={idx}
           mainPosition={positions[idx]}
           topP={0.9}
+          vocabPositionMap={vocabPositionMap}
         />
       ))}
       

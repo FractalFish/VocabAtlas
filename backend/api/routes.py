@@ -1121,7 +1121,9 @@ async def get_vocabulary_positions(
             "positions": positions,
             "token_texts": token_texts,
             "token_ids": token_ids,
+            "token_id_to_index": {int(token_ids[i]): i for i in range(len(token_ids))},
             "model_name": cache_model_name,
+            "embedding_space": embedding_space,
             "projection_method": projection,
             "cache_key": cache_key,
             "provider": projection_provider,
@@ -1242,8 +1244,16 @@ async def cluster_vocabulary(
         ))
     clusters_out.sort(key=lambda c: c.size, reverse=True)
 
-    # Store labels server-side for the subsequent validate call
+    # Store labels server-side for the subsequent validate call.
+    # token_id_to_cluster is the canonical lookup used by generate_trajectory_stream —
+    # built once here from the same index as the projection, eliminating the off-by-index
+    # bug that arose from treating token_id as a raw array index.
     embedding_space = _projection_state["projection_method"] if _projection_state else "projection"
+    token_ids_list: list = _projection_state["token_ids"]
+    token_id_to_cluster: dict = {
+        int(token_ids_list[i]): int(cluster_labels[i])
+        for i in range(len(cluster_labels))
+    }
     set_cluster_state(VocabularyClusterState(
         labels=cluster_labels,
         model_hash=_projection_state["cache_key"] if _projection_state else "",
@@ -1252,6 +1262,7 @@ async def cluster_vocabulary(
         min_cluster_size=min_cluster_size,
         min_samples=min_samples,
         embedding_space=embedding_space,
+        token_id_to_cluster=token_id_to_cluster,
     ))
 
     return VocabularyClusterResponse(
@@ -1465,21 +1476,26 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet"):
 def _get_cluster_id_for_token(token_id: int) -> int | None:
     """Return the vocabulary cluster ID for a given token ID.
 
-    Looks up the token in the globally-stored VocabularyClusterState.
+    Uses the exact token_id → cluster_id map built at clustering time.
     Preserves noise labels (-1). Returns None if clustering has not been
-    performed, the token_id is out of bounds, or any error occurs.
+    performed or the token is absent from the map.
     """
     try:
         state = get_cluster_state()
         if state is None:
             return None
-        labels = state.labels
-        if token_id < 0 or token_id >= len(labels):
-            return None
-        return int(labels[token_id])
+        return state.token_id_to_cluster.get(token_id)
     except Exception:
         logger.exception("Cluster ID lookup failed for token_id=%s", token_id)
         return None
+
+
+# Maps vocabulary embedding space parameter names (API values, plural) to the
+# canonical step-level tag (singular) used in GenerationStep.embedding_space.
+_VOCAB_SPACE_TO_STEP_SPACE: dict[str, str] = {
+    "input_embeddings": "input_embedding",
+    "last_hidden_states": "last_hidden_state",
+}
 
 
 def _compute_trajectory_positions(
@@ -1488,55 +1504,99 @@ def _compute_trajectory_positions(
     min_dist: float = 0.1,
 ) -> list[list[float] | None]:
     """Compute 3D positions for trajectory steps.
-    
-    Uses vocabulary UMAP transform() if available for consistent coordinates.
-    Falls back to per-trajectory fit_transform() if vocabulary UMAP not fitted.
-    
-    Args:
-        steps: List of GenerationStep objects with embeddings
-        n_neighbors: UMAP n_neighbors (used only for fallback)
-        min_dist: UMAP min_dist parameter (used only for fallback)
-        
-    Returns:
-        List of [x, y, z] positions, or None for steps without embeddings
-    """
-    # Collect embeddings from steps
-    embeddings = []
-    embedding_indices = []  # Track which steps have embeddings
-    
-    for i, step in enumerate(steps):
-        if step.embedding is not None:
-            embeddings.append(step.embedding)
-            embedding_indices.append(i)
-    
-    if len(embeddings) == 0:
-        logger.warning("No embeddings for trajectory positions")
-        return [None] * len(steps)
-    
-    # Use the fitted projection provider for consistent coordinate space
-    if _projection_state is not None:
-        provider = _projection_state["provider"]
-        try:
-            logger.debug("Using %s transform for %d trajectory embeddings",
-                         _projection_state.get("projection_method", "projection"), len(embeddings))
-            positions_3d = provider.transform(np.array(embeddings))
 
+    Routing is determined by each step's embedding_space tag and the vocabulary
+    embedding space in use:
+
+    - "input_embedding" steps: always use the exact token_id → vocabulary-index
+      lookup. The step embedding is the static matrix row that was used to fit
+      the vocabulary UMAP, so transform() would only add approximation error.
+
+    - Contextual steps (e.g. "last_hidden_state") where the vocabulary was fitted
+      on the same space: project via transform() into the fitted UMAP space.
+      This gives each generated token its geometrically correct contextual position.
+
+    - Contextual steps where the vocabulary was fitted on a different space: fall
+      back to the exact token_id lookup and log a warning. Calling transform() with
+      the wrong embedding type is geometrically undefined and silently wrong.
+
+    Falls back to per-trajectory fit_transform() when no vocabulary projection
+    is available.
+    """
+    if _projection_state is not None:
+        token_id_to_index: dict | None = _projection_state.get("token_id_to_index")
+        vocab_embedding_space: str = _projection_state.get("embedding_space", "input_embeddings")
+        # Normalise to the singular tag used on GenerationStep.embedding_space
+        vocab_step_space: str = _VOCAB_SPACE_TO_STEP_SPACE.get(
+            vocab_embedding_space, vocab_embedding_space
+        )
+
+        if token_id_to_index is not None:
+            vocab_positions: np.ndarray = _projection_state["positions"]
             result: list[list[float] | None] = [None] * len(steps)
-            for idx, pos in zip(embedding_indices, positions_3d):
-                result[idx] = pos.tolist()
+            transform_needed: list[tuple[int, list[float]]] = []
+            mismatched_spaces: set[str] = set()
+
+            for i, step in enumerate(steps):
+                if step.embedding_space == "input_embedding":
+                    # Static embedding: exact lookup, no approximation.
+                    idx = token_id_to_index.get(step.token.id)
+                    result[i] = vocab_positions[idx].tolist() if idx is not None else None
+                elif step.embedding is not None:
+                    if step.embedding_space == vocab_step_space:
+                        # Matching contextual space: project into vocabulary UMAP.
+                        transform_needed.append((i, step.embedding))
+                    else:
+                        # Mismatch: projecting the wrong embedding type into this
+                        # UMAP space is geometrically undefined. Fall back to exact
+                        # lookup so positions stay consistent with the vocabulary cloud.
+                        mismatched_spaces.add(step.embedding_space)
+                        idx = token_id_to_index.get(step.token.id)
+                        result[i] = vocab_positions[idx].tolist() if idx is not None else None
+
+            if mismatched_spaces:
+                logger.warning(
+                    "Embedding space mismatch: vocabulary fitted on '%s' but trajectory "
+                    "carries %s. Falling back to exact token-id lookup. "
+                    "Re-fit the vocabulary using the same embedding space for contextual positions.",
+                    vocab_embedding_space, mismatched_spaces,
+                )
+
+            if transform_needed:
+                try:
+                    provider = _projection_state["provider"]
+                    indices, embeddings_batch = zip(*transform_needed)
+                    projected = provider.transform(np.array(embeddings_batch))
+                    for idx, pos in zip(indices, projected):
+                        result[idx] = pos.tolist()
+                except Exception as e:
+                    logger.warning("Projection transform() failed for contextual embeddings: %s", e)
+
             return result
-        except Exception as e:
-            logger.warning("Projection transform failed: %s, falling back to fit_transform", e)
-    
-    # Fallback: fit_transform for this trajectory only (old behavior)
-    # Need at least 2 points for UMAP
+
+        # Old _projection_state without token_id_to_index — fall back to transform()
+        embeddings = [s.embedding for s in steps if s.embedding is not None]
+        embedding_indices = [i for i, s in enumerate(steps) if s.embedding is not None]
+        if embeddings:
+            try:
+                provider = _projection_state["provider"]
+                positions_3d = provider.transform(np.array(embeddings))
+                result = [None] * len(steps)
+                for idx, pos in zip(embedding_indices, positions_3d):
+                    result[idx] = pos.tolist()
+                return result
+            except Exception as e:
+                logger.warning("Projection transform failed: %s", e)
+
+    # No vocabulary projection — fit_transform on this trajectory only
+    embeddings = [s.embedding for s in steps if s.embedding is not None]
+    embedding_indices = [i for i, s in enumerate(steps) if s.embedding is not None]
+
     if len(embeddings) < 2:
         logger.warning("Not enough embeddings for UMAP (%d), returning None positions", len(embeddings))
         return [None] * len(steps)
-    
-    # Adjust n_neighbors for small datasets
+
     effective_neighbors = min(n_neighbors, len(embeddings) - 1)
-    
     try:
         positions_3d = reduce_dimensions(
             embeddings=embeddings,
@@ -1544,16 +1604,12 @@ def _compute_trajectory_positions(
             n_neighbors=effective_neighbors,
             min_dist=min_dist,
         )
-        
-        # Map positions back to steps
-        result: list[list[float] | None] = [None] * len(steps)
+        result = [None] * len(steps)
         for idx, pos in zip(embedding_indices, positions_3d):
             result[idx] = pos
-        
         return result
-        
     except Exception as e:
-        logger.warning("UMAP reduction failed: %s, returning None positions", e)
+        logger.warning("UMAP reduction failed: %s", e)
         return [None] * len(steps)
 
 
