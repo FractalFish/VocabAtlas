@@ -1118,8 +1118,19 @@ async def get_vocabulary_positions(
             def _get_token_info():
                 tok = provider.get_tokenizer()
                 vocab = tok.get_vocab() if hasattr(tok, "get_vocab") else tok
-                items = sorted(vocab.items(), key=lambda x: x[1])
-                return [t for t, _ in items], [i for _, i in items]
+                # Match the ordering used when embeddings were extracted:
+                # get_vocab_embeddings_numpy iterates in dict insertion order (not sorted)
+                token_texts = []
+                token_ids = []
+                for k, v in vocab.items():
+                    # HF tokenizer: (token_str, token_id); mock: (token_id, token_str)
+                    if isinstance(k, str):
+                        token_texts.append(k)
+                        token_ids.append(v)
+                    else:
+                        token_texts.append(v)
+                        token_ids.append(k)
+                return token_texts, token_ids
             loop = asyncio.get_running_loop()
             token_texts, token_ids = await loop.run_in_executor(None, _get_token_info)
 
