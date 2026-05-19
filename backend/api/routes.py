@@ -1248,7 +1248,7 @@ async def cluster_vocabulary(
     # token_id_to_cluster is the canonical lookup used by generate_trajectory_stream —
     # built once here from the same index as the projection, eliminating the off-by-index
     # bug that arose from treating token_id as a raw array index.
-    embedding_space = _projection_state["projection_method"] if _projection_state else "projection"
+    embedding_space = _projection_state.get("embedding_space") if _projection_state else None
     token_ids_list: list = _projection_state["token_ids"]
     token_id_to_cluster: dict = {
         int(token_ids_list[i]): int(cluster_labels[i])
@@ -1497,6 +1497,10 @@ _VOCAB_SPACE_TO_STEP_SPACE: dict[str, str] = {
     "last_hidden_states": "last_hidden_state",
 }
 
+# Tracks (vocab_space, frozenset(step_spaces)) pairs already warned about so the
+# mismatch message fires once per session instead of once per generate call.
+_mismatch_warned: set[tuple[str, frozenset]] = set()
+
 
 def _compute_trajectory_positions(
     steps: list,
@@ -1555,12 +1559,15 @@ def _compute_trajectory_positions(
                         result[i] = vocab_positions[idx].tolist() if idx is not None else None
 
             if mismatched_spaces:
-                logger.warning(
-                    "Embedding space mismatch: vocabulary fitted on '%s' but trajectory "
-                    "carries %s. Falling back to exact token-id lookup. "
-                    "Re-fit the vocabulary using the same embedding space for contextual positions.",
-                    vocab_embedding_space, mismatched_spaces,
-                )
+                warn_key = (vocab_embedding_space, frozenset(mismatched_spaces))
+                if warn_key not in _mismatch_warned:
+                    _mismatch_warned.add(warn_key)
+                    logger.warning(
+                        "Embedding space mismatch: vocabulary fitted on '%s' but trajectory "
+                        "carries %s. Falling back to exact token-id lookup. "
+                        "Re-fit the vocabulary using the same embedding space for contextual positions.",
+                        vocab_embedding_space, mismatched_spaces,
+                    )
 
             if transform_needed:
                 try:
@@ -1573,20 +1580,6 @@ def _compute_trajectory_positions(
                     logger.warning("Projection transform() failed for contextual embeddings: %s", e)
 
             return result
-
-        # Old _projection_state without token_id_to_index — fall back to transform()
-        embeddings = [s.embedding for s in steps if s.embedding is not None]
-        embedding_indices = [i for i, s in enumerate(steps) if s.embedding is not None]
-        if embeddings:
-            try:
-                provider = _projection_state["provider"]
-                positions_3d = provider.transform(np.array(embeddings))
-                result = [None] * len(steps)
-                for idx, pos in zip(embedding_indices, positions_3d):
-                    result[idx] = pos.tolist()
-                return result
-            except Exception as e:
-                logger.warning("Projection transform failed: %s", e)
 
     # No vocabulary projection — fit_transform on this trajectory only
     embeddings = [s.embedding for s in steps if s.embedding is not None]
