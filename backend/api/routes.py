@@ -1116,6 +1116,7 @@ async def get_vocabulary_positions(
             status.set_ready()
         else:
             # Projection is cached — use stored token IDs or fetch from tokenizer
+            loop = asyncio.get_running_loop()
             stored_ids = projection_provider.get_token_ids()
             if stored_ids is not None and len(stored_ids) > 0:
                 token_ids = stored_ids.tolist()
