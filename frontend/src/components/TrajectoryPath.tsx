@@ -585,13 +585,15 @@ export function TrajectoryPath() {
         />
       ))}
 
-      {/* Dynamic branches — render only for the last occurrence at each unique position */}
-      {showTopKAlternatives && uniqueNodes.map(({ step, position, lastIndex }) => (
+      {/* Dynamic branches — render for every original step so alternatives are always
+          available. Multiple BranchVisualizations at the same coordinate overlap
+          harmlessly (same lines + alt positions), so there is no visual clutter. */}
+      {showTopKAlternatives && steps.map((step, idx) => (
         <BranchVisualization
-          key={`branch-${lastIndex}`}
+          key={`branch-${idx}`}
           step={step}
-          stepIndex={lastIndex}
-          mainPosition={position}
+          stepIndex={idx}
+          mainPosition={positions[idx]}
           topP={0.9}
           vocabPositionMap={vocabPositionMap}
         />
