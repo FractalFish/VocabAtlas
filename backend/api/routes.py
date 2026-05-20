@@ -1779,6 +1779,11 @@ async def generate_trajectory_stream(
     Uses the provider's Top-p/k hybrid sampling path for backward-compatible generation.
     """
     try:
+        # Determine the active embedding space from global _projection_state if available
+        active_space = None
+        if _projection_state is not None:
+            active_space = _projection_state.get("embedding_space")
+
         # Generate full trajectory (provider.generate is synchronous)
         # Run in thread pool to avoid blocking
         loop = asyncio.get_running_loop()
@@ -1792,6 +1797,7 @@ async def generate_trajectory_stream(
                 top_p=top_p,
                 stop_sequences=stop_sequences,
                 repetition_window=repetition_window,
+                embedding_space=active_space,
             )
         )
         

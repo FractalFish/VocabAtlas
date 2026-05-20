@@ -154,6 +154,7 @@ class ModelProvider(ABC):
         top_p: float = 0.9,
         stop_sequences: Optional[List[str]] = None,
         repetition_window: Optional[int] = None,
+        embedding_space: Optional[str] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with top-k logits at each step.
 
