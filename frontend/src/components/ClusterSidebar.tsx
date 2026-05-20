@@ -56,6 +56,9 @@ export const ClusterSidebar: React.FC = () => {
   const [isOpen, setIsOpen] = useState(true)
   const [search, setSearch] = useState('')
   const [expandedClusterIds, setExpandedClusterIds] = useState<Set<number>>(new Set())
+  const [clusterTokenSearch, setClusterTokenSearch] = useState<Record<number, string>>({})
+  const [clusterTokenPage, setClusterTokenPage] = useState<Record<number, number>>({})
+  const TOKEN_PAGE_SIZE = 100
   const [selectedAnnotator, setSelectedAnnotator] = useState<string>('wordnet')
   const [hypernymDepth, setHypernymDepth] = useState<number>(7)
   const [hypernymMinDepth, setHypernymMinDepth] = useState<number>(3)
@@ -476,7 +479,7 @@ export const ClusterSidebar: React.FC = () => {
                           return next
                         })
                       } else {
-                        setSelectedClusterIds([cluster.id])
+                        // Regular click: only expand/collapse, no persistent selection
                         setExpandedClusterIds(prev => {
                           const next = new Set(prev)
                           if (next.has(cluster.id)) next.delete(cluster.id)
@@ -554,9 +557,8 @@ export const ClusterSidebar: React.FC = () => {
                                       e.stopPropagation()
                                       if (e.ctrlKey || e.metaKey) {
                                         toggleSelectedStepIndex(s.step)
-                                      } else {
-                                        setSelectedStepIndices([s.step])
                                       }
+                                      // Regular click does nothing — selection is only via Ctrl+click
                                     }}
                                   >
                                     <span className="cluster-step-num">{s.step + 1}</span>
@@ -573,35 +575,84 @@ export const ClusterSidebar: React.FC = () => {
                         <div className="cluster-item-section-label">
                           Tokens
                           <span className="cluster-token-count">
-                            {cluster.topTokens.length < cluster.size
-                              ? ` (${cluster.topTokens.length} of ${cluster.size.toLocaleString()})`
-                              : ` (${cluster.size.toLocaleString()})`}
+                            {` (${cluster.size.toLocaleString()})`}
                           </span>
                         </div>
-                        <div className="cluster-token-grid">
-                          {clusterMembers.get(cluster.id)?.slice(0, 100).map((tok) => {
-                            const isHovered = hoveredVocabTokenId === tok.id
-                            const isSelected = selectedVocabTokenIds.includes(tok.id)
-                            return (
-                              <span
-                                key={tok.id}
-                                className={`cluster-token-chip ${isHovered ? 'hovered' : ''} ${isSelected ? 'selected' : ''}`}
-                                onMouseEnter={() => setHoveredVocabTokenId(tok.id)}
-                                onMouseLeave={() => setHoveredVocabTokenId(null)}
-                                onClick={e => {
-                                  e.stopPropagation()
-                                  if (e.ctrlKey || e.metaKey) {
-                                    toggleSelectedVocabTokenId(tok.id)
-                                  } else {
-                                    setSelectedVocabTokenIds([tok.id])
-                                  }
-                                }}
-                              >
-                                {formatTokenText(tok.text)}
-                              </span>
-                            )
-                          })}
-                        </div>
+                        {/* Per-cluster token search */}
+                        <input
+                          className="cluster-token-search"
+                          placeholder="Search tokens…"
+                          value={clusterTokenSearch[cluster.id] || ''}
+                          onChange={e => {
+                            setClusterTokenSearch(prev => ({ ...prev, [cluster.id]: e.target.value }))
+                            setClusterTokenPage(prev => ({ ...prev, [cluster.id]: 0 }))
+                          }}
+                          onClick={e => e.stopPropagation()}
+                        />
+                        {(() => {
+                          const allTokens = clusterMembers.get(cluster.id) ?? []
+                          const term = (clusterTokenSearch[cluster.id] || '').toLowerCase().trim()
+                          const filtered = term
+                            ? allTokens.filter(tok => tok.text.toLowerCase().includes(term))
+                            : allTokens
+                          const page = clusterTokenPage[cluster.id] || 0
+                          const totalPages = Math.max(1, Math.ceil(filtered.length / TOKEN_PAGE_SIZE))
+                          const currentPage = Math.min(page, totalPages - 1)
+                          const start = currentPage * TOKEN_PAGE_SIZE
+                          const end = Math.min(start + TOKEN_PAGE_SIZE, filtered.length)
+                          const pageTokens = filtered.slice(start, end)
+
+                          return (
+                            <>
+                              <div className="cluster-token-grid">
+                                {pageTokens.map((tok) => {
+                                  const isHovered = hoveredVocabTokenId === tok.id
+                                  const isSelected = selectedVocabTokenIds.includes(tok.id)
+                                  return (
+                                    <span
+                                      key={tok.id}
+                                      className={`cluster-token-chip ${isHovered ? 'hovered' : ''} ${isSelected ? 'selected' : ''}`}
+                                      onMouseEnter={() => setHoveredVocabTokenId(tok.id)}
+                                      onMouseLeave={() => setHoveredVocabTokenId(null)}
+                                      onClick={e => {
+                                        e.stopPropagation()
+                                        if (e.ctrlKey || e.metaKey) {
+                                          toggleSelectedVocabTokenId(tok.id)
+                                        }
+                                        // Regular click does nothing — selection is only via Ctrl+click
+                                      }}
+                                    >
+                                      {formatTokenText(tok.text)}
+                                    </span>
+                                  )
+                                })}
+                              </div>
+                              {filtered.length > TOKEN_PAGE_SIZE && (
+                                <div className="cluster-token-pagination">
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setClusterTokenPage(prev => ({ ...prev, [cluster.id]: Math.max(0, currentPage - 1) }))
+                                    }}
+                                    disabled={currentPage === 0}
+                                  >
+                                    ← Prev
+                                  </button>
+                                  <span>{start + 1}–{end} of {filtered.length.toLocaleString()}</span>
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setClusterTokenPage(prev => ({ ...prev, [cluster.id]: Math.min(totalPages - 1, currentPage + 1) }))
+                                    }}
+                                    disabled={currentPage >= totalPages - 1}
+                                  >
+                                    Next →
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )
+                        })()}
                       </div>
                     </div>
                   )}

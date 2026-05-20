@@ -56,10 +56,21 @@ function VocabularyCloud() {
     const baseColor = new THREE.Color('#4a5568')
     const selectedSet = new Set(selectedClusterIds)
 
+    // Apply node overlap spread multiplier (0→1x, 0.5→6x) to adjust distance
+    // between tokens in 3D space. Scale relative to centroid to keep the cloud centered.
+    const spread = 1 + visualizationParams.nodeOverlapSpread * 10
+    const centroid = tokens.reduce(
+      (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+      { x: 0, y: 0, z: 0 }
+    )
+    centroid.x /= tokens.length
+    centroid.y /= tokens.length
+    centroid.z /= tokens.length
+
     tokens.forEach((token, idx) => {
-      pos[idx * 3] = token.position[0]
-      pos[idx * 3 + 1] = token.position[1]
-      pos[idx * 3 + 2] = token.position[2]
+      pos[idx * 3] = centroid.x + (token.position[0] - centroid.x) * spread
+      pos[idx * 3 + 1] = centroid.y + (token.position[1] - centroid.y) * spread
+      pos[idx * 3 + 2] = centroid.z + (token.position[2] - centroid.z) * spread
 
       if (validationClusterInfo) {
         const { colorMap } = validationClusterInfo
@@ -108,9 +119,13 @@ function VocabularyCloud() {
         chunkSize={500}
         lodDistances={visualizationParams.lodDistances}
         onPointClick={(index) => {
-          const token = vocabularyPositions.tokens[index]
-          if (token) {
-            setSelectedEmbedding(selectedEmbedding === token.id ? null : token.id)
+          // Clicking a token in 3D selects its cluster (same behavior as sidebar)
+          if (clusterResult) {
+            const clusterId = clusterResult.tokenClusterIds[index]
+            if (clusterId !== -1) {
+              const { toggleSelectedClusterId } = useStore.getState()
+              toggleSelectedClusterId(clusterId)
+            }
           }
         }}
       />

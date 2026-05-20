@@ -405,6 +405,48 @@
   letter-spacing: 0;
 }
 
+.cluster-token-search {
+  width: 100%;
+  background: #181820;
+  border: 1px solid #2a2a3a;
+  border-radius: 3px;
+  color: #aaa;
+  font-size: 0.72rem;
+  padding: 0.2rem 0.4rem;
+  margin-bottom: 0.3rem;
+  outline: none;
+}
+.cluster-token-search:focus { border-color: #444; }
+.cluster-token-search::placeholder { color: #555; }
+
+.cluster-token-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.3rem;
+  font-size: 0.7rem;
+  color: #666;
+}
+.cluster-token-pagination button {
+  background: #1a1a25;
+  border: 1px solid #2a2a3a;
+  color: #888;
+  font-size: 0.7rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cluster-token-pagination button:hover:not(:disabled) {
+  background: #252535;
+  border-color: #444;
+  color: #ccc;
+}
+.cluster-token-pagination button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .cluster-token-grid {
   display: flex;
   flex-wrap: wrap;
