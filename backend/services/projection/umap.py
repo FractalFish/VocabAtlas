@@ -85,7 +85,7 @@ class UMAPProjection(ProjectionProvider):
             "min": 0,
             "max": 2147483647,
             "step": 1,
-            "default": 42,
+            "default": 123,
             "hint": "Reproducibility seed",
         },
     ]
