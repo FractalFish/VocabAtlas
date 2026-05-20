@@ -45,6 +45,8 @@ export const ClusterSidebar: React.FC = () => {
   const setValidationResult     = useStore(s => s.setValidationResult)
   const setValidationLoading    = useStore(s => s.setValidationLoading)
   const setValidationError      = useStore(s => s.setValidationError)
+  const clearClusterResult      = useStore(s => s.clearClusterResult)
+  const clearAnnotationResult   = useStore(s => s.clearAnnotationResult)
   const hoveredVocabTokenId        = useStore(s => s.hoveredVocabTokenId)
   const setHoveredVocabTokenId     = useStore(s => s.setHoveredVocabTokenId)
   const selectedVocabTokenIds      = useStore(s => s.selectedVocabTokenIds)
@@ -250,7 +252,16 @@ export const ClusterSidebar: React.FC = () => {
         <div className="cluster-sidebar-header">
           <div className="cluster-sidebar-title-row">
             <h2>Clusters</h2>
-            <span className="cluster-count-badge">{nClusters}</span>
+            <div className="cluster-header-actions">
+              <span className="cluster-count-badge">{nClusters}</span>
+              <button
+                className="cluster-clear-btn"
+                onClick={clearClusterResult}
+                title="Clear clusters"
+              >
+                ✕
+              </button>
+            </div>
           </div>
 
           <div className="cluster-noise-row">
@@ -287,6 +298,15 @@ export const ClusterSidebar: React.FC = () => {
             >
               {validationLoading ? 'Validating…' : 'Validate'}
             </button>
+            {(annotationResult || validationResult) && (
+              <button
+                className="cluster-clear-annotations-btn"
+                onClick={clearAnnotationResult}
+                title="Clear annotations"
+              >
+                ✕
+              </button>
+            )}
           </div>
 
           {/* WordNet Concept parameters — only for the synset annotator */}

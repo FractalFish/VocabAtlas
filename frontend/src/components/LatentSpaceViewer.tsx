@@ -65,8 +65,8 @@ function VocabularyCloud() {
         const { colorMap } = validationClusterInfo
         const clusterId = clusterResult!.tokenClusterIds[idx] ?? -1
         if (clusterId === -1) {
-          // Noise points: dim gray
-          col[idx * 3] = 0.15; col[idx * 3 + 1] = 0.15; col[idx * 3 + 2] = 0.2
+          // Noise points: visible gray (was 0.15/0.15/0.2 which was nearly black)
+          col[idx * 3] = 0.35; col[idx * 3 + 1] = 0.35; col[idx * 3 + 2] = 0.4
         } else {
           const c = colorMap.get(clusterId) ?? baseColor
           if (selectedSet.size > 0) {
@@ -75,7 +75,8 @@ function VocabularyCloud() {
               col[idx * 3 + 1] = Math.min(c.g * 1.8 + 0.1, 1)
               col[idx * 3 + 2] = Math.min(c.b * 1.8 + 0.1, 1)
             } else {
-              col[idx * 3] = c.r * 0.2; col[idx * 3 + 1] = c.g * 0.2; col[idx * 3 + 2] = c.b * 0.2
+              // Unselected clusters: subdued but still visible (was 0.2, too dark)
+              col[idx * 3] = c.r * 0.4; col[idx * 3 + 1] = c.g * 0.4; col[idx * 3 + 2] = c.b * 0.4
             }
           } else {
             col[idx * 3] = c.r * 0.75; col[idx * 3 + 1] = c.g * 0.75; col[idx * 3 + 2] = c.b * 0.75

@@ -21,9 +21,11 @@ export function Step3_Projection() {
   const modelName = useStore((s) => s.modelName)
   const embeddingSpace = useStore((s) => (s.pipeline.steps[1].config.embeddingSpace as string | undefined) ?? 'input_embeddings')
   const setVocabularyPositions = useStore((s) => s.setVocabularyPositions)
+  const clearVocabularyPositions = useStore((s) => s.clearVocabularyPositions)
   const setVocabularyLoading = useStore((s) => s.setVocabularyLoading)
   const setVocabularyError = useStore((s) => s.setVocabularyError)
   const invalidatePipelineSteps = useStore((s) => s.invalidatePipelineSteps)
+  const vocabularyPositions = useStore((s) => s.vocabularyPositions)
 
   const { config, updateConfig, activate, complete, fail } = usePipelineStep(2)
 
@@ -179,6 +181,15 @@ export function Step3_Projection() {
         >
           {computing ? 'Computing...' : 'Compute Projection'}
         </button>
+        {vocabularyPositions && (
+          <button
+            className="pipeline-btn danger"
+            onClick={clearVocabularyPositions}
+            title="Clear vocabulary projection"
+          >
+            Clear
+          </button>
+        )}
       </div>
     </div>
   )

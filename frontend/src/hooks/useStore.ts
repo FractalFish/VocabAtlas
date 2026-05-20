@@ -111,16 +111,19 @@ interface AppState {
   setVocabularyPositions: (positions: VocabularyPositions | null) => void
   setVocabularyLoading: (loading: boolean) => void
   setVocabularyError: (error: string | null) => void
+  clearVocabularyPositions: () => void
 
   // Cluster actions
   setClusterResult: (result: VocabularyClusterResult | null) => void
   setClusterLoading: (loading: boolean) => void
   setClusterError: (error: string | null) => void
+  clearClusterResult: () => void
 
   // Annotation actions
   setAnnotationResult: (result: VocabularyAnnotationResult | null) => void
   setAnnotationLoading: (loading: boolean) => void
   setAnnotationError: (error: string | null) => void
+  clearAnnotationResult: () => void
 
   // Validation actions
   setValidationResult: (result: VocabularyValidationResult | null) => void
@@ -357,6 +360,14 @@ export const useStore = create<AppState>((set) => ({
   }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
+  clearVocabularyPositions: () => set({
+    vocabularyPositions: null,
+    clusterResult: null,
+    annotationResult: null,
+    validationResult: null,
+    selectedClusterIds: [],
+    selectedVocabTokenIds: [],
+  }),
 
   // Cluster actions — re-clustering clears stale annotation + validation + selection
   setClusterResult: (clusterResult) => set({
@@ -367,11 +378,23 @@ export const useStore = create<AppState>((set) => ({
   }),
   setClusterLoading: (clusterLoading) => set({ clusterLoading }),
   setClusterError: (clusterError) => set({ clusterError }),
+  clearClusterResult: () => set({
+    clusterResult: null,
+    annotationResult: null,
+    validationResult: null,
+    selectedClusterIds: [],
+  }),
 
   // Annotation actions
   setAnnotationResult: (annotationResult) => set({ annotationResult }),
   setAnnotationLoading: (annotationLoading) => set({ annotationLoading }),
   setAnnotationError: (annotationError) => set({ annotationError }),
+  clearAnnotationResult: () => set({
+    annotationResult: null,
+    validationResult: null,
+    annotationError: null,
+    validationError: null,
+  }),
 
   // Validation actions
   setValidationResult: (validationResult) => set({ validationResult }),
