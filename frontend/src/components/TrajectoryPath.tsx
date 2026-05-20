@@ -153,6 +153,8 @@ function TrajectoryNode({
   onSelectStep,
   baseNodeSize = 0.03,
   textOpacity = 1.0,
+  visitCount = 1,
+  originalIndices,
 }: {
   step: TrajectoryStep
   position: [number, number, number]
@@ -161,12 +163,20 @@ function TrajectoryNode({
   onSelectStep?: (stepIndex: number) => void
   baseNodeSize?: number
   textOpacity?: number
+  visitCount?: number
+  originalIndices: number[]
 }) {
   const [isLocalHovered, setIsLocalHovered] = useState(false)
 
-  // Per-node selectors — each node only re-renders when its own state changes
-  const isExternallyHovered = useStore((s) => s.hoveredStepIndex === step.step)
-  const isMultiSelected = useStore((s) => s.selectedStepIndices.includes(step.step))
+  // For deduplicated nodes, hover/select applies if ANY of the original indices match
+  const isExternallyHovered = useStore((s) =>
+    originalIndices.length === 1
+      ? s.hoveredStepIndex === originalIndices[0]
+      : originalIndices.includes(s.hoveredStepIndex ?? -1)
+  )
+  const isMultiSelected = useStore((s) =>
+    originalIndices.some(idx => s.selectedStepIndices.includes(idx))
+  )
   const setHoveredStepIndex = useStore((s) => s.setHoveredStepIndex)
   const toggleSelectedStepIndex = useStore((s) => s.toggleSelectedStepIndex)
   const setSelectedStepIndices = useStore((s) => s.setSelectedStepIndices)
@@ -189,19 +199,23 @@ function TrajectoryNode({
   // Format probability for label
   const probPercent = (step.token.probability * 100).toFixed(1)
 
+  // Use the last index as the canonical step for callbacks (sidebar scroll, etc.)
+  const canonicalStepIndex = originalIndices[originalIndices.length - 1]
+
   return (
     <group position={position}>
       {/* Node sphere — size and color based on probability */}
       <mesh
-        onPointerOver={(e) => { e.stopPropagation(); setIsLocalHovered(true); setHoveredStepIndex(step.step) }}
+        onPointerOver={(e) => { e.stopPropagation(); setIsLocalHovered(true); setHoveredStepIndex(canonicalStepIndex) }}
         onPointerOut={() => { setIsLocalHovered(false); setHoveredStepIndex(null) }}
         onClick={(e) => {
           e.stopPropagation()
           if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) {
-            toggleSelectedStepIndex(step.step)
+            // Toggle all original indices for multi-select
+            originalIndices.forEach(idx => toggleSelectedStepIndex(idx))
           } else {
-            setSelectedStepIndices([step.step])
-            if (onSelectStep) onSelectStep(step.step)
+            setSelectedStepIndices(originalIndices)
+            if (onSelectStep) onSelectStep(canonicalStepIndex)
           }
         }}
       >
@@ -242,6 +256,7 @@ function TrajectoryNode({
             opacity: textOpacity,
           }}>
             {step.token.text || '␣'} <span style={{ opacity: 0.7 }}>({probPercent}%)</span>
+            {visitCount > 1 && <span style={{ fontWeight: 'bold', marginLeft: '4px', color: '#d63031' }}>×{visitCount}</span>}
           </div>
         </Html>
       )}
@@ -461,6 +476,36 @@ export function TrajectoryPath() {
   
   const linePoints = useMemo(() => positions.map(p => new THREE.Vector3(...p)), [positions])
 
+  // Deduplicate nodes by position — same token (or any token) at the same 3D coordinate
+  // should render once with a visit count, not multiple overlapping spheres.
+  // We keep the trajectory line connecting all original steps (it naturally overlaps at
+  // duplicate positions), but render only one sphere + label per unique coordinate.
+  const uniqueNodes = useMemo(() => {
+    const map = new Map<string, { step: TrajectoryStep; count: number; indices: number[] }>()
+    for (let i = 0; i < steps.length; i++) {
+      const pos = positions[i]
+      // Round to 6 decimals for floating-point equality key
+      const key = `${pos[0].toFixed(6)},${pos[1].toFixed(6)},${pos[2].toFixed(6)}`
+      const existing = map.get(key)
+      if (existing) {
+        existing.count++
+        existing.indices.push(i)
+        // Always keep the latest occurrence's step data (color, probability, etc.)
+        existing.step = steps[i]
+      } else {
+        map.set(key, { step: steps[i], count: 1, indices: [i] })
+      }
+    }
+    return Array.from(map.values()).map(({ step, count, indices }) => ({
+      step,
+      position: positions[indices[indices.length - 1]],
+      count,
+      isCurrentStep: indices.some(idx => idx === currentStep),
+      lastIndex: indices[indices.length - 1],
+      indices,
+    }))
+  }, [steps, positions, currentStep])
+
   // Compute which edge indices should be highlighted
   const highlightedEdgeIndices = useMemo(() => {
     const set = new Set<number>()
@@ -524,27 +569,29 @@ export function TrajectoryPath() {
         )
       })}
       
-      {/* Trajectory nodes with labels and top-k on click */}
-      {steps.map((step, idx) => (
+      {/* Trajectory nodes — deduplicated by position; same coordinate renders once with visit count */}
+      {uniqueNodes.map(({ step, position, count, isCurrentStep, lastIndex, indices }) => (
         <TrajectoryNode
-          key={idx}
+          key={`${lastIndex}-${indices[0]}`}
           step={step}
-          position={positions[idx]}
-          isCurrentStep={idx === currentStep}
+          position={position}
+          isCurrentStep={isCurrentStep}
           isGenerating={isGenerating}
           onSelectStep={setSelectedStepIndex}
           baseNodeSize={visualizationParams.nodeSize}
           textOpacity={visualizationParams.textOpacity}
+          visitCount={count}
+          originalIndices={indices}
         />
       ))}
-      
-      {/* Dynamic branches — each alternative sits at its vocabulary UMAP position, falling back to a geometric ring around the step node */}
-      {showTopKAlternatives && steps.map((step, idx) => (
+
+      {/* Dynamic branches — render only for the last occurrence at each unique position */}
+      {showTopKAlternatives && uniqueNodes.map(({ step, position, lastIndex }) => (
         <BranchVisualization
-          key={`branch-${idx}`}
+          key={`branch-${lastIndex}`}
           step={step}
-          stepIndex={idx}
-          mainPosition={positions[idx]}
+          stepIndex={lastIndex}
+          mainPosition={position}
           topP={0.9}
           vocabPositionMap={vocabPositionMap}
         />
