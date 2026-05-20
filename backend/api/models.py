@@ -320,6 +320,7 @@ class ClusterAnnotation(BaseModel):
     cluster_id: int
     dominant_supersense: Optional[str] = None
     dominant_supersense_pct: float = 0.0
+    coverage: float = Field(default=0.0, description="Fraction of cluster tokens that received any label from the annotator (0-1).")
     dominant_path: Optional[list[str]] = Field(
         default=None,
         description="Hypernym path from root to dominant label (WordNet labels only). "

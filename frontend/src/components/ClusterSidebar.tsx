@@ -70,10 +70,10 @@ export const ClusterSidebar: React.FC = () => {
   const metrics = validationResult?.metrics ?? null
 
   const annotationMap = useMemo(() => {
-    const m = new Map<number, { label: string | null; pct: number; path: string[] | null }>()
+    const m = new Map<number, { label: string | null; pct: number; coverage: number; path: string[] | null }>()
     const source = annotationResult?.clusterAnnotations ?? validationResult?.clusterAnnotations
     source?.forEach(a => {
-      m.set(a.clusterId, { label: a.dominantSupersense, pct: a.dominantSupersensePct, path: a.dominantPath ?? null })
+      m.set(a.clusterId, { label: a.dominantSupersense, pct: a.dominantSupersensePct, coverage: a.coverage, path: a.dominantPath ?? null })
     })
     return m
   }, [annotationResult, validationResult])
@@ -473,6 +473,14 @@ export const ClusterSidebar: React.FC = () => {
                       {shortLabel(ann?.label) || `Cluster ${cluster.id}`}
                       {ann?.label && (
                         <span className="supersense-pct"> {pct(ann.pct)}</span>
+                      )}
+                      {ann?.label != null && ann.coverage > 0 && (
+                        <span
+                          className="supersense-coverage"
+                          title={`${Math.round(ann.coverage * cluster.size)} of ${cluster.size} tokens received a label`}
+                        >
+                          {' '}({Math.round(ann.coverage * cluster.size)}/{cluster.size} annotated)
+                        </span>
                       )}
                     </span>
                     <span className="cluster-size">{cluster.size.toLocaleString()}</span>

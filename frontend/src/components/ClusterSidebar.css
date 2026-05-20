@@ -275,6 +275,11 @@
   font-family: monospace;
   white-space: nowrap;
 }
+.cluster-row-top .supersense-coverage {
+  font-size: 0.68rem;
+  color: #555;
+  white-space: nowrap;
+}
 
 .cluster-tokens {
   margin-top: 0.3rem;

@@ -1384,6 +1384,8 @@ def _get_cluster_annotations(
             fallback_label = None    # highest-purity depth (used if floor never met)
             fallback_pct = 0.0
 
+            cluster_total = len(member_indices)
+            fallback_depth = -1
             for depth in range(min_depth_val, max_depth + 1):
                 depth_labels = [p[min(depth, len(p) - 1)] for p in member_paths] + member_structural
                 if not depth_labels:
@@ -1397,13 +1399,24 @@ def _get_cluster_annotations(
                 if purity > fallback_pct:
                     fallback_pct = purity
                     fallback_label = most_common
+                    fallback_depth = depth
 
             if best_label is None:
                 best_label = fallback_label
                 best_pct = fallback_pct
+                best_depth_seen = fallback_depth
 
             dominant = best_label
-            dominant_pct = best_pct
+            # Display percentage against the full cluster so 100% means the whole cluster agrees
+            if member_paths or member_structural:
+                chosen_depth = best_depth_seen if best_depth_seen >= 0 else fallback_depth
+                depth_labels = [p[min(chosen_depth, len(p) - 1)] for p in member_paths] + member_structural
+                best_count = Counter(depth_labels).get(dominant, 0) if dominant else 0
+                dominant_pct = best_count / cluster_total if cluster_total else 0.0
+                coverage = len(depth_labels) / cluster_total
+            else:
+                dominant_pct = 0.0
+                coverage = 0.0
 
             # Resolve the path for the dominant synset label (for tooltip display)
             if dominant and "." in dominant:
@@ -1416,11 +1429,13 @@ def _get_cluster_annotations(
                 except Exception:
                     pass
         else:
+            cluster_total = len(member_indices)
             supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
             if supersenses:
                 most_common, count = Counter(supersenses).most_common(1)[0]
                 dominant = most_common
-                dominant_pct = count / len(supersenses)
+                dominant_pct = count / cluster_total if cluster_total else 0.0
+                coverage = len(supersenses) / cluster_total
                 if dominant and "." in dominant:
                     try:
                         from nltk.corpus import wordnet as wn
@@ -1430,11 +1445,15 @@ def _get_cluster_annotations(
                             dominant_path = [s.name() for s in min(hp, key=len)]
                     except Exception:
                         pass
+            else:
+                dominant_pct = 0.0
+                coverage = 0.0
 
         annotations.append(ClusterAnnotation(
             cluster_id=cid,
             dominant_supersense=dominant,
             dominant_supersense_pct=dominant_pct,
+            coverage=coverage,
             dominant_path=dominant_path,
         ))
         if progress_callback and idx == len(unique_clusters) // 2:

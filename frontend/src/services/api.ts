@@ -314,11 +314,12 @@ export const api = {
       timeout: 120000,
     })
     const clusterAnnotations: ClusterAnnotation[] = data.cluster_annotations.map((a: {
-      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number; dominant_path: string[] | null;
+      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number; coverage: number; dominant_path: string[] | null;
     }) => ({
       clusterId: a.cluster_id,
       dominantSupersense: a.dominant_supersense,
       dominantSupersensePct: a.dominant_supersense_pct,
+      coverage: a.coverage ?? 0,
       dominantPath: a.dominant_path ?? null,
     }))
     return {
@@ -351,11 +352,12 @@ export const api = {
       wnEvaluatedTokens: data.metrics.wn_evaluated_tokens,
     }
     const clusterAnnotations: ClusterAnnotation[] = data.cluster_annotations.map((a: {
-      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number; dominant_path: string[] | null;
+      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number; coverage: number; dominant_path: string[] | null;
     }) => ({
       clusterId: a.cluster_id,
       dominantSupersense: a.dominant_supersense,
       dominantSupersensePct: a.dominant_supersense_pct,
+      coverage: a.coverage ?? 0,
       dominantPath: a.dominant_path ?? null,
     }))
     return { metrics, clusterAnnotations }

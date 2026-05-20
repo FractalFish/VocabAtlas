@@ -139,6 +139,7 @@ export interface ClusterAnnotation {
   clusterId: number
   dominantSupersense: string | null
   dominantSupersensePct: number
+  coverage: number
   dominantPath: string[] | null
 }
 
