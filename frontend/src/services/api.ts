@@ -341,6 +341,7 @@ export const api = {
     })
     const metrics: ClusterValidationMetrics = {
       nmi: data.metrics.nmi,
+      ami: data.metrics.ami,
       ari: data.metrics.ari,
       silhouette: data.metrics.silhouette,
       calinskiHarabasz: data.metrics.calinski_harabasz,

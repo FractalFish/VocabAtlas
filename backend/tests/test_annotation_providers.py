@@ -161,6 +161,7 @@ def test_annotate_stale_cluster_returns_400(injected_vocab, monkeypatch):
         min_cluster_size=5,
         min_samples=2,
         embedding_space=None,
+        token_id_to_cluster={},
     ))
     response = client.get("/api/vocabulary/annotate?annotator=mock")
     assert response.status_code == 400

@@ -1535,7 +1535,7 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet", annotator_dep
     """
     from sklearn.metrics import (
         silhouette_score, calinski_harabasz_score,
-        normalized_mutual_info_score, adjusted_rand_score,
+        normalized_mutual_info_score, adjusted_mutual_info_score, adjusted_rand_score,
     )
     import numpy as np
 
@@ -1558,12 +1558,17 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet", annotator_dep
         sil = float(silhouette_score(pts, lbs, sample_size=sample, random_state=55))
         ch = float(calinski_harabasz_score(pts, lbs))
 
-    # Annotations via registry (single call — reuse indices/labels for NMI/ARI)
+    # Annotations via registry (single call — reuse indices/labels for NMI/AMI/ARI).
+    # label_by_idx is built at fixed max_depth inside _get_cluster_annotations so that
+    # NMI/AMI/ARI are computed against a depth-consistent reference set independent of
+    # per-cluster display depth optimisation (which would introduce circular label leakage).
     tracker = get_status_tracker()
     tracker.set_annotating_vocabulary(len(token_texts))
-    annotator_kwargs: dict = {}
+    annotator_kwargs: dict = {"min_purity": min_purity}
     if annotator_depth is not None:
         annotator_kwargs["depth"] = annotator_depth
+    if min_depth is not None:
+        annotator_kwargs["min_depth"] = min_depth
     if include_structural:
         annotator_kwargs["include_structural"] = True
     try:
@@ -1582,15 +1587,16 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet", annotator_dep
     wn_mask = wn_pred != -1
     wn_evaluated = int(wn_mask.sum())
 
-    nmi = ari = None
+    nmi = ami = ari = None
     if wn_evaluated >= 10:
         true_sub = [wn_labels[i] for i in range(len(wn_labels)) if wn_mask[i]]
         pred_sub = wn_pred[wn_mask].tolist()
         nmi = float(normalized_mutual_info_score(true_sub, pred_sub))
+        ami = float(adjusted_mutual_info_score(true_sub, pred_sub))
         ari = float(adjusted_rand_score(true_sub, pred_sub))
 
     metrics = ClusterValidationMetrics(
-        nmi=nmi, ari=ari, silhouette=sil, calinski_harabasz=ch,
+        nmi=nmi, ami=ami, ari=ari, silhouette=sil, calinski_harabasz=ch,
         n_clusters=n_clusters, noise_fraction=cluster_state.noise_fraction,
         wn_labelled_tokens=wn_labelled,
         wn_evaluated_tokens=wn_evaluated,

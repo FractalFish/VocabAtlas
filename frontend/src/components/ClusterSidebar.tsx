@@ -349,10 +349,18 @@ export const ClusterSidebar: React.FC = () => {
             <div className="metrics-grid">
               <div
                 className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25, selectedAnnotator === 'wordnet')}`}
-                title={`Normalised Mutual Information — cluster alignment with ${annotatorDisplayLabel} labels. Range [0–1]; higher is better. Thresholds (green/yellow) are calibrated for WordNet only.`}
+                title={`Normalised Mutual Information — cluster alignment with ${annotatorDisplayLabel} labels. Range [0–1]; higher is better. Note: NMI is biased upward by label count — compare with AMI to detect inflation.`}
               >
                 <span className="metric-label">NMI</span>
                 <span className="metric-value">{fmt(metrics.nmi, 2)}</span>
+                <span className="metric-sub">vs {annotatorDisplayLabel} [0–1]</span>
+              </div>
+              <div
+                className={`metric-card ${metricQuality(metrics.ami, 0.4, 0.15, selectedAnnotator === 'wordnet')}`}
+                title={`Adjusted Mutual Information — NMI corrected for label-count bias. Use this alongside NMI: if AMI << NMI the improvement may be from more granular labels rather than better clustering.`}
+              >
+                <span className="metric-label">AMI</span>
+                <span className="metric-value">{fmt(metrics.ami, 2)}</span>
                 <span className="metric-sub">vs {annotatorDisplayLabel} [0–1]</span>
               </div>
               <div

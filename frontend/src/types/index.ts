@@ -125,6 +125,7 @@ export interface VocabularyAnnotationResult {
 
 export interface ClusterValidationMetrics {
   nmi: number | null
+  ami: number | null
   ari: number | null
   silhouette: number | null
   calinskiHarabasz: number | null
