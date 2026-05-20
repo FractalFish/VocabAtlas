@@ -6,13 +6,12 @@ class WordNetHypernymAnnotationProvider(AnnotationProvider):
 
     Rather than cutting the hypernym tree at a fixed global depth, the
     aggregation layer searches from ``max_depth`` downward and selects the
-    deepest depth at which the cluster's dominant label still covers at
-    least ``purity_threshold`` of its WordNet-labelled tokens.  This makes
-    each cluster's label as specific as possible while remaining
-    representative of the cluster as a whole.
+    deepest depth that has any agreement among the cluster's WordNet-
+    labelled tokens. This makes each cluster's label as specific as
+    possible; coverage is displayed separately in the UI so quality is
+    visible without a configurable purity floor.
 
     ``depth`` (the UI slider) caps how deep the search goes.
-    ``purity_threshold`` (default 0.5) is the minimum coverage fraction.
     ``include_structural`` adds "numeric"/"punctuation" labels for tokens
     WordNet cannot cover (off by default to keep NMI/ARI taxonomy clean).
     """
@@ -20,10 +19,9 @@ class WordNetHypernymAnnotationProvider(AnnotationProvider):
     ANNOTATOR_LABEL = "WordNet Concepts"
 
     def __init__(self, depth: int = 7, min_depth: int = 3,
-                 min_purity: float = 0.4, include_structural: bool = False):
+                 include_structural: bool = False):
         self._max_depth = depth
         self._min_depth = max(1, min(min_depth, depth))
-        self._min_purity = min_purity
         self._include_structural = include_structural
 
     def _ensure_wordnet(self):

@@ -46,6 +46,13 @@ from typing import Optional, AsyncGenerator, Callable
 
 import numpy as np
 
+# Work around scikit-learn 1.8.0 bug: cluster_selection_epsilon > 0 causes
+# TypeError in Cython tree code. Use standalone hdbscan when epsilon is active.
+try:
+    import hdbscan as _hdbscan_lib
+except ImportError:
+    _hdbscan_lib = None
+
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -571,6 +578,16 @@ _HDBSCAN_PARAMETER_SCHEMA = [
         "step": 1,
         "default": DEFAULT_VOCAB_MIN_SAMPLES,
         "hint": "Controls noise sensitivity. Higher values label more border tokens as noise (−1).",
+    },
+    {
+        "key": "cluster_selection_epsilon",
+        "label": "Selection Epsilon",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+        "default": 0.0,
+        "hint": "Maximum cluster spread before merging. Higher values merge nearby clusters and reduce noise. Start at 0.0 and increase if noise is too high.",
     },
     {
         "key": "cluster_selection_method",
@@ -1236,13 +1253,30 @@ async def cluster_vocabulary(
         raise HTTPException(status_code=400, detail="cluster_selection_method must be 'eom' or 'leaf'")
 
     loop = asyncio.get_event_loop()
-    hdb = HDBSCAN(
-        min_cluster_size=min_cluster_size,
-        min_samples=min_samples,
-        cluster_selection_epsilon=cluster_selection_epsilon,
-        cluster_selection_method=cluster_selection_method,
-        allow_single_cluster=True,
-    )
+
+    # sklearn 1.8.0 Cython bug: cluster_selection_epsilon > 0 triggers
+    # TypeError in traverse_upwards. Use standalone hdbscan when needed.
+    if cluster_selection_epsilon > 0.0 and _hdbscan_lib is not None:
+        hdb = _hdbscan_lib.HDBSCAN(
+            min_cluster_size=min_cluster_size,
+            min_samples=min_samples,
+            cluster_selection_epsilon=float(cluster_selection_epsilon),
+            cluster_selection_method=cluster_selection_method,
+            allow_single_cluster=True,
+            metric='euclidean',
+        )
+    else:
+        if cluster_selection_epsilon > 0.0:
+            logger.warning(
+                "cluster_selection_epsilon=%s ignored: install 'hdbscan' package to use epsilon > 0 with scikit-learn 1.8.0",
+                cluster_selection_epsilon,
+            )
+        hdb = HDBSCAN(
+            min_cluster_size=min_cluster_size,
+            min_samples=min_samples,
+            cluster_selection_method=cluster_selection_method,
+            allow_single_cluster=True,
+        )
     try:
         cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
     except ValueError as e:
@@ -1336,9 +1370,9 @@ def _get_cluster_annotations(
         if lbl != -1:
             cluster_to_indices[lbl].append(i)
     # Per-cluster depth optimisation when the provider exposes full hypernym paths.
-    # For each cluster we search from max_depth downward and pick the deepest depth
-    # at which the dominant label still covers >= purity_threshold of labelled tokens.
-    # This makes labels as specific as possible while remaining representative.
+    # For each cluster we search from min_depth to max_depth and pick the deepest
+    # depth that has any agreement. Coverage is shown in the UI separately so the
+    # user can judge quality without a configurable purity floor.
     use_path_optimisation = hasattr(provider, 'annotate_paths')
     path_by_idx: dict[int, list[str]] = {}        # token index → full hypernym path
     structural_by_idx: dict[int, str] = {}        # token index → structural label
@@ -1372,49 +1406,46 @@ def _get_cluster_annotations(
             member_paths = [path_by_idx[i] for i in member_indices if i in path_by_idx]
             member_structural = [structural_by_idx[i] for i in member_indices if i in structural_by_idx]
 
-            # Full scan over [min_depth, max_depth] — no early stopping.
-            # Objective: deepest depth where purity >= min_purity (most specific
-            # label that is still representative). Fallback: highest-purity depth
-            # in the range when no depth meets the floor.
-            min_depth_val = getattr(provider, '_min_depth', 3)
-            min_purity = getattr(provider, '_min_purity', 0.4)
-            best_label = None        # deepest depth meeting purity floor
-            best_pct = 0.0
-            best_depth_seen = -1
-            fallback_label = None    # highest-purity depth (used if floor never met)
-            fallback_pct = 0.0
-
             cluster_total = len(member_indices)
-            fallback_depth = -1
-            for depth in range(min_depth_val, max_depth + 1):
-                depth_labels = [p[min(depth, len(p) - 1)] for p in member_paths] + member_structural
-                if not depth_labels:
-                    continue
-                most_common, count = Counter(depth_labels).most_common(1)[0]
-                purity = count / len(depth_labels)
-                if purity >= min_purity and depth > best_depth_seen:
-                    best_depth_seen = depth
-                    best_label = most_common
-                    best_pct = purity
-                if purity > fallback_pct:
-                    fallback_pct = purity
-                    fallback_label = most_common
-                    fallback_depth = depth
 
-            if best_label is None:
-                best_label = fallback_label
-                best_pct = fallback_pct
-                best_depth_seen = fallback_depth
+            if member_paths:
+                # Full scan over [min_depth, max_depth] — maximize depth × purity.
+                # Only hypernym paths participate; structural labels are excluded so
+                # a handful of "numeric" tokens can't override a semantic majority.
+                min_depth_val = getattr(provider, '_min_depth', 3)
+                best_score = -1.0
+                best_label = None
+                best_pct = 0.0
+                best_depth_seen = -1
 
-            dominant = best_label
-            # Display percentage against the full cluster so 100% means the whole cluster agrees
-            if member_paths or member_structural:
-                chosen_depth = best_depth_seen if best_depth_seen >= 0 else fallback_depth
-                depth_labels = [p[min(chosen_depth, len(p) - 1)] for p in member_paths] + member_structural
+                for depth in range(min_depth_val, max_depth + 1):
+                    depth_labels = [p[min(depth, len(p) - 1)] for p in member_paths]
+                    if not depth_labels:
+                        continue
+                    most_common, count = Counter(depth_labels).most_common(1)[0]
+                    purity = count / len(depth_labels)
+                    score = depth * purity
+                    if score > best_score:
+                        best_score = score
+                        best_depth_seen = depth
+                        best_label = most_common
+                        best_pct = purity
+
+                dominant = best_label
+                # Display percentage against the full cluster so 100% means the whole cluster agrees
+                chosen_depth = best_depth_seen if best_depth_seen >= 0 else min_depth_val
+                depth_labels = [p[min(chosen_depth, len(p) - 1)] for p in member_paths]
                 best_count = Counter(depth_labels).get(dominant, 0) if dominant else 0
                 dominant_pct = best_count / cluster_total if cluster_total else 0.0
-                coverage = len(depth_labels) / cluster_total
+                coverage = (len(member_paths) + len(member_structural)) / cluster_total
+            elif member_structural:
+                # No hypernym paths — fall back to dominant structural label
+                most_common, count = Counter(member_structural).most_common(1)[0]
+                dominant = most_common
+                dominant_pct = count / cluster_total if cluster_total else 0.0
+                coverage = len(member_structural) / cluster_total
             else:
+                dominant = None
                 dominant_pct = 0.0
                 coverage = 0.0
 
@@ -1480,7 +1511,7 @@ def _require_fresh_cluster_state():
 
 
 @router.get("/vocabulary/annotate", response_model=VocabularyAnnotationResponse)
-async def annotate_vocabulary_clusters(annotator: str = "wordnet", annotator_depth: Optional[int] = None, min_depth: Optional[int] = None, min_purity: float = 0.4, include_structural: bool = False):
+async def annotate_vocabulary_clusters(annotator: str = "wordnet", annotator_depth: Optional[int] = None, min_depth: Optional[int] = None, include_structural: bool = False):
     """Annotate clusters using the specified annotator (default: wordnet).
 
     Requires GET /vocabulary/cluster to have been called first.
@@ -1509,7 +1540,7 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet", annotator_dep
     tracker.set_annotating_vocabulary(len(proj_state["token_texts"]))
     loop = asyncio.get_event_loop()
     try:
-        annotator_kwargs: dict = {"min_purity": min_purity}
+        annotator_kwargs: dict = {}
         if annotator_depth is not None:
             annotator_kwargs["depth"] = annotator_depth
         if min_depth is not None:
@@ -1538,7 +1569,7 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet", annotator_dep
 
 
 @router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
-async def validate_vocabulary_clusters(annotator: str = "wordnet", annotator_depth: Optional[int] = None, min_depth: Optional[int] = None, min_purity: float = 0.4, include_structural: bool = False):
+async def validate_vocabulary_clusters(annotator: str = "wordnet", annotator_depth: Optional[int] = None, min_depth: Optional[int] = None, include_structural: bool = False):
     """Run NMI/ARI scoring on already-computed clusters.
 
     Requires GET /vocabulary/cluster to have been called first.
@@ -1583,7 +1614,7 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet", annotator_dep
     # per-cluster display depth optimisation (which would introduce circular label leakage).
     tracker = get_status_tracker()
     tracker.set_annotating_vocabulary(len(token_texts))
-    annotator_kwargs: dict = {"min_purity": min_purity}
+    annotator_kwargs: dict = {}
     if annotator_depth is not None:
         annotator_kwargs["depth"] = annotator_depth
     if min_depth is not None:
