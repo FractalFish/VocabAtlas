@@ -7,8 +7,11 @@ Install with: pip install transformers torch
 """
 from functools import lru_cache
 from typing import List, Dict, Optional, Callable, TYPE_CHECKING
+import logging
 import os
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 # Lazy imports - only import when actually needed
 if TYPE_CHECKING:
@@ -464,6 +467,7 @@ class HuggingFaceProvider(ModelProvider):
         top_p: float = 0.9,
         stop_sequences: Optional[List[str]] = None,
         repetition_window: Optional[int] = None,
+        embedding_space: Optional[str] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with top-p/top-k logits at each step.
 
@@ -502,6 +506,7 @@ class HuggingFaceProvider(ModelProvider):
             raise RuntimeError("Model not loaded")
 
         torch = _import_torch()
+        use_last_hidden_state = embedding_space in ("last_hidden_states", "last_hidden_state")
         
         # Encode prompt
         input_ids = self._tokenizer.encode(prompt, return_tensors="pt").to(self.device)
@@ -520,7 +525,8 @@ class HuggingFaceProvider(ModelProvider):
                 outputs = self._model(
                     current_input_ids,
                     past_key_values=past_key_values,
-                    use_cache=True
+                    use_cache=True,
+                    output_hidden_states=use_last_hidden_state
                 )
                 past_key_values = outputs.past_key_values
                 logits = outputs.logits[:, -1, :]  # Only last position
@@ -578,10 +584,23 @@ class HuggingFaceProvider(ModelProvider):
                         probability=original_prob,  # Original probability, not re-normalized
                     ))
 
-                # Get embedding for this token if available
+                # Get embedding or hidden state for this token
                 embedding = None
-                if self._embedding_matrix is not None:
-                    embedding = self._embedding_matrix[next_token_id].cpu().numpy().tolist()
+                step_space = "input_embedding"
+                
+                if use_last_hidden_state and hasattr(outputs, "hidden_states") and outputs.hidden_states is not None:
+                    try:
+                        # Extract the representation for the last position predicting the next token
+                        # outputs.hidden_states[-1] has shape: (1, seq_len, hidden_size)
+                        embedding = outputs.hidden_states[-1][0, -1, :].cpu().numpy().tolist()
+                        step_space = "last_hidden_state"
+                    except Exception as e:
+                        logger.warning("Step %d: hidden state extraction failed, falling back to input_embedding: %s", step, e)
+                
+                if embedding is None:
+                    if self._embedding_matrix is not None:
+                        embedding = self._embedding_matrix[next_token_id].cpu().numpy().tolist()
+                        step_space = "input_embedding"
 
                 # Create generation step with entropy
                 generation_step = GenerationStep(
@@ -595,6 +614,7 @@ class HuggingFaceProvider(ModelProvider):
                     top_k_tokens=top_k_tokens,
                     embedding=embedding,
                     entropy=entropy,  # Shannon entropy of full distribution
+                    embedding_space=step_space,
                 )
                 steps.append(generation_step)
 
