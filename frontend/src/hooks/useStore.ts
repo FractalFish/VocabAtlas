@@ -9,6 +9,7 @@ interface VisualizationParams {
   lodDistances: [number, number, number, number]
   nodeOverlapSpread: number
   showTopKAlternatives: boolean
+  showTopKOnInteractionOnly: boolean
 }
 
 interface GenerationParams {
@@ -137,6 +138,7 @@ interface AppState {
   setLodDistances: (lodDistances: [number, number, number, number]) => void
   setNodeOverlapSpread: (nodeOverlapSpread: number) => void
   setShowTopKAlternatives: (show: boolean) => void
+  setShowTopKOnInteractionOnly: (show: boolean) => void
 
   // Generation parameters actions
   setGenerationParams: (params: Partial<GenerationParams>) => void
@@ -203,6 +205,7 @@ export const DEFAULT_VIS_PARAMS = {
   lodDistances: [0, 10, 25, 50] as [number, number, number, number],
   nodeOverlapSpread: 0.1,
   showTopKAlternatives: true,
+  showTopKOnInteractionOnly: false,
 }
 
 export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
@@ -405,6 +408,9 @@ export const useStore = create<AppState>((set) => ({
   })),
   setShowTopKAlternatives: (showTopKAlternatives) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, showTopKAlternatives }
+  })),
+  setShowTopKOnInteractionOnly: (showTopKOnInteractionOnly) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, showTopKOnInteractionOnly }
   })),
 
   // Generation parameters actions

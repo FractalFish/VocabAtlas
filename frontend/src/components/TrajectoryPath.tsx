@@ -435,6 +435,7 @@ export function TrajectoryPath() {
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
   const nodeOverlapSpread = useStore((s) => s.visualizationParams.nodeOverlapSpread)
   const showTopKAlternatives = useStore((s) => s.visualizationParams.showTopKAlternatives)
+  const showTopKOnInteractionOnly = useStore((s) => s.visualizationParams.showTopKOnInteractionOnly)
   const vocabularyPositions = useStore((s) => s.vocabularyPositions)
 
   // Build once per vocabulary load — O(1) lookup for branch positioning
@@ -585,19 +586,25 @@ export function TrajectoryPath() {
         />
       ))}
 
-      {/* Dynamic branches — render for every original step so alternatives are always
-          available. Multiple BranchVisualizations at the same coordinate overlap
-          harmlessly (same lines + alt positions), so there is no visual clutter. */}
-      {showTopKAlternatives && steps.map((step, idx) => (
-        <BranchVisualization
-          key={`branch-${idx}`}
-          step={step}
-          stepIndex={idx}
-          mainPosition={positions[idx]}
-          topP={0.9}
-          vocabPositionMap={vocabPositionMap}
-        />
-      ))}
+      {/* Dynamic branches — render for every original step. When
+          showTopKOnInteractionOnly is enabled, only show branches for hovered or
+          selected steps to reduce visual clutter. */}
+      {showTopKAlternatives && steps.map((step, idx) => {
+        const isHovered = hoveredStepIndex === idx
+        const isSelected = selectedStepIndices.includes(idx)
+        const shouldShow = !showTopKOnInteractionOnly || isHovered || isSelected
+        if (!shouldShow) return null
+        return (
+          <BranchVisualization
+            key={`branch-${idx}`}
+            step={step}
+            stepIndex={idx}
+            mainPosition={positions[idx]}
+            topP={0.9}
+            vocabPositionMap={vocabPositionMap}
+          />
+        )
+      })}
       
       {/* Animated highlight sphere during generation */}
       {isGenerating && currentStep >= 0 && (

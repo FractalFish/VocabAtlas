@@ -139,6 +139,7 @@ function VisualizationControls() {
     setNodeOverlapSpread,
     setAutoRotate,
     setShowTopKAlternatives,
+    setShowTopKOnInteractionOnly,
     setAutoRotateSpeed,
     setShowAxes,
     setShowGrid,
@@ -326,6 +327,11 @@ function VisualizationControls() {
           label="Show top-k alternatives"
           checked={visualizationParams.showTopKAlternatives}
           onChange={setShowTopKAlternatives}
+        />
+        <ToggleControl
+          label="Show top-k only on hover / select"
+          checked={visualizationParams.showTopKOnInteractionOnly}
+          onChange={setShowTopKOnInteractionOnly}
         />
       </section>
 
