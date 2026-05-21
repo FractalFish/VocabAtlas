@@ -169,18 +169,25 @@ function ChunkLOD({
     }
   }, [geometry])
   
-  // High detail: instanced spheres for ALL LOD-0 chunks (removed chunk.count < 1000 guard
-  // that was causing large nearby chunks to render as flat squares instead of spheres)
-  if (lodLevel === 0) {
+  // High detail: instanced spheres (only for small chunks nearby)
+  if (lodLevel === 0 && chunk.count < 1000) {
     return <HighDetailChunk chunk={chunk} onPointClick={onPointClick} />
   }
   
-  // All other levels: circular points (not squares) with varying sizes
-  const pointSize = lodLevel === 1 ? 0.05 : lodLevel === 2 ? 0.03 : 0.015
+  // All other levels: points with varying sizes
+  const pointSize = lodLevel === 0 ? 0.08 : lodLevel === 1 ? 0.05 : lodLevel === 2 ? 0.03 : 0.015
   const opacity = lodLevel === 3 ? 0.3 : lodLevel === 2 ? 0.5 : 0.7
   
   return (
-    <CircularPoints geometry={geometry} size={pointSize} opacity={opacity} />
+    <points geometry={geometry}>
+      <pointsMaterial
+        size={pointSize}
+        vertexColors
+        sizeAttenuation
+        transparent
+        opacity={opacity}
+      />
+    </points>
   )
 }
 
@@ -222,47 +229,6 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
       <sphereGeometry args={[0.04, 6, 6]} />
       <meshBasicMaterial vertexColors />
     </instancedMesh>
-  )
-}
-
-// Circular point texture — prevents square artifacts from pointsMaterial.
-// Created once and reused across all point clouds.
-const circleTexture = (() => {
-  const size = 64
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  const ctx = canvas.getContext('2d')!
-  ctx.beginPath()
-  ctx.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2)
-  ctx.fillStyle = 'white'
-  ctx.fill()
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.needsUpdate = true
-  return tex
-})()
-
-function CircularPoints({
-  geometry,
-  size,
-  opacity,
-}: {
-  geometry: THREE.BufferGeometry
-  size: number
-  opacity: number
-}) {
-  return (
-    <points geometry={geometry}>
-      <pointsMaterial
-        size={size}
-        vertexColors
-        sizeAttenuation
-        transparent
-        opacity={opacity}
-        map={circleTexture}
-        alphaTest={0.5}
-        depthWrite={false}
-      />
-    </points>
   )
 }
 

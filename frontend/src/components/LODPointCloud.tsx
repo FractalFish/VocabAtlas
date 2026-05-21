@@ -7,21 +7,6 @@ import { useStore } from '../hooks/useStore'
 // Throttle threshold to avoid constant re-renders
 const DISTANCE_UPDATE_THRESHOLD = 0.5
 
-// Circular point texture — prevents square artifacts from pointsMaterial default.
-const circleTexture = (() => {
-  const size = 64
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  const ctx = canvas.getContext('2d')!
-  ctx.beginPath()
-  ctx.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2)
-  ctx.fillStyle = 'white'
-  ctx.fill()
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.needsUpdate = true
-  return tex
-})()
-
 interface VisualizationParams {
   nodeSize: number
   linkThickness: number
@@ -96,16 +81,7 @@ function DetailPoints({ positions, colors, size, onClick, textOpacity = 1.0 }: {
       onPointerOver={() => document.body.style.cursor = 'pointer'}
       onPointerOut={() => document.body.style.cursor = 'auto'}
     >
-      <pointsMaterial
-        size={size}
-        vertexColors
-        sizeAttenuation
-        transparent
-        opacity={textOpacity}
-        map={circleTexture}
-        alphaTest={0.5}
-        depthWrite={false}
-      />
+      <pointsMaterial size={size} vertexColors sizeAttenuation transparent opacity={textOpacity} />
     </points>
   )
 }
