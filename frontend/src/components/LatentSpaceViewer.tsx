@@ -439,7 +439,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     if (shouldFocus) {
       hasFocusedThisGeneration.current = true
       const { centroid, radius } = focusTarget
-      const distance = radius * 2.5
+      const distance = radius * 2.5 / Math.sqrt(3)
       startAnim(
         new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
         new THREE.Vector3(centroid[0], centroid[1], centroid[2])
@@ -456,9 +456,10 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     if (!justChanged || !focusTarget || !controlsRef.current) return
     if (trajectory.steps.length > 0) return  // trajectory takes priority
     const { centroid, radius } = focusTarget
-    const distance = radius * 2.5
+    // 0.6 gives a tighter initial framing on first vocab load
+    const distance = radius * 2.5 * 0.6 / Math.sqrt(3)
     startAnim(
-      new THREE.Vector3(centroid[0] + distance * 0.6, centroid[1] + distance * 0.6, centroid[2] + distance * 0.6),
+      new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
       new THREE.Vector3(centroid[0], centroid[1], centroid[2])
     )
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -479,7 +480,8 @@ function CameraController({ controlsRef }: CameraControllerProps) {
   useEffect(() => {
     if (!cameraFocusBounds) return
     const { centroid, radius } = cameraFocusBounds
-    const distance = Math.max(radius * 2.5, 5)
+    // Divide by sqrt(3) so the diagonal offset lands the camera at exactly `distance` from centroid
+    const distance = Math.max(radius * 2.5, 5) / Math.sqrt(3)
     startAnim(
       new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
       new THREE.Vector3(...centroid)
@@ -492,7 +494,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
   useEffect(() => {
     if (refocusRequestId === 0 || !focusTarget) return
     const { centroid, radius } = focusTarget
-    const distance = radius * 2.5
+    const distance = radius * 2.5 / Math.sqrt(3)
     startAnim(
       new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
       new THREE.Vector3(centroid[0], centroid[1], centroid[2])
