@@ -1,4 +1,4 @@
-# Latent_Lens - 3D Visualization of LLM Generation Trajectories
+# VocabAtlas - 3D Visualization of LLM Generation Trajectories
 
 A KTH degree project (VT26) for visualizing LLM latent space and generation trajectories using dynamic Level-of-Detail (LOD) rendering.
 
@@ -56,7 +56,7 @@ Quick access to visualization presets:
 ## Project Structure
 
 ```
-Latent_Lens/
+VocabAtlas/
 ├── backend/
 │   ├── api/           # FastAPI routes & models
 │   ├── services/      # Business logic
