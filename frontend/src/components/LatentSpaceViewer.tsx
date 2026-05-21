@@ -279,7 +279,7 @@ interface CameraControllerProps {
 
 function CameraController({ controlsRef }: CameraControllerProps) {
   const { camera } = useThree()
-  const { trajectory, embeddings, vocabularyPositions, cameraFocusTarget, setCameraFocusTarget, cameraFocusBounds, setCameraFocusBounds, refocusRequestId } = useStore()
+  const { trajectory, embeddings, vocabularyPositions, visualizationParams, cameraFocusTarget, setCameraFocusTarget, cameraFocusBounds, setCameraFocusBounds, refocusRequestId } = useStore()
   const hasFocusedThisGeneration = useRef(false)
   const prevIsGenerating = useRef(false)
 
