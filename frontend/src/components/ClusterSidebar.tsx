@@ -94,15 +94,31 @@ export const ClusterSidebar: React.FC = () => {
     return m
   }, [vocabularyPositions, tokenClusterIds])
 
+  const visualizationParams = useStore(s => s.visualizationParams)
+
   const clusterBoundsMap = useMemo(() => {
     const m = new Map<number, { centroid: [number, number, number]; radius: number }>()
     if (!vocabularyPositions) return m
+    const tokens = vocabularyPositions.tokens
+    const spread = visualizationParams.vocabSpread
+    const centroid = tokens.reduce(
+      (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+      { x: 0, y: 0, z: 0 }
+    )
+    centroid.x /= tokens.length
+    centroid.y /= tokens.length
+    centroid.z /= tokens.length
+    const scalePos = (p: [number, number, number]): [number, number, number] => [
+      centroid.x + (p[0] - centroid.x) * spread,
+      centroid.y + (p[1] - centroid.y) * spread,
+      centroid.z + (p[2] - centroid.z) * spread,
+    ]
     const accumulator = new Map<number, { sx: number; sy: number; sz: number; indices: number[] }>()
     tokenClusterIds.forEach((cid, i) => {
       if (cid === -1) return
       if (!accumulator.has(cid)) accumulator.set(cid, { sx: 0, sy: 0, sz: 0, indices: [] })
       const acc = accumulator.get(cid)!
-      const [x, y, z] = vocabularyPositions.tokens[i].position
+      const [x, y, z] = scalePos(vocabularyPositions.tokens[i].position)
       acc.sx += x; acc.sy += y; acc.sz += z; acc.indices.push(i)
     })
     accumulator.forEach((acc, cid) => {
@@ -110,14 +126,14 @@ export const ClusterSidebar: React.FC = () => {
       const cx = acc.sx / n, cy = acc.sy / n, cz = acc.sz / n
       let maxR = 0
       acc.indices.forEach(i => {
-        const [x, y, z] = vocabularyPositions.tokens[i].position
+        const [x, y, z] = scalePos(vocabularyPositions.tokens[i].position)
         const d = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2)
         if (d > maxR) maxR = d
       })
       m.set(cid, { centroid: [cx, cy, cz], radius: Math.max(maxR, 1) })
     })
     return m
-  }, [vocabularyPositions, tokenClusterIds])
+  }, [vocabularyPositions, tokenClusterIds, visualizationParams.vocabSpread])
 
   // cluster id → actual member tokens (avoids ambiguous text lookup)
   const clusterMembers = useMemo(() => {

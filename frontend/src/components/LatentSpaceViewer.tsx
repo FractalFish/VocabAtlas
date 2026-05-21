@@ -16,12 +16,29 @@ import { formatTokenText, CLUSTER_PALETTE } from '../utils/clusterColors'
 function VocabularyCloud() {
   const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, selectedClusterIds, hoveredVocabTokenId, selectedVocabTokenIds } = useStore()
 
-  // Token id → 3D position / text for hover and selection highlighting
+  // Token id → scaled 3D position for hover and selection highlighting
+  // Must use the same vocabSpread as the visual cloud to stay aligned.
   const tokenIdToPosition = useMemo(() => {
     const m = new Map<number, [number, number, number]>()
-    vocabularyPositions?.tokens.forEach(t => m.set(t.id, t.position))
+    const tokens = vocabularyPositions?.tokens
+    if (!tokens || tokens.length === 0) return m
+    const spread = visualizationParams.vocabSpread
+    const centroid = tokens.reduce(
+      (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+      { x: 0, y: 0, z: 0 }
+    )
+    centroid.x /= tokens.length
+    centroid.y /= tokens.length
+    centroid.z /= tokens.length
+    tokens.forEach(t => {
+      m.set(t.id, [
+        centroid.x + (t.position[0] - centroid.x) * spread,
+        centroid.y + (t.position[1] - centroid.y) * spread,
+        centroid.z + (t.position[2] - centroid.z) * spread,
+      ])
+    })
     return m
-  }, [vocabularyPositions])
+  }, [vocabularyPositions, visualizationParams.vocabSpread])
 
   const tokenIdToText = useMemo(() => {
     const m = new Map<number, string>()
@@ -56,9 +73,9 @@ function VocabularyCloud() {
     const baseColor = new THREE.Color('#4a5568')
     const selectedSet = new Set(selectedClusterIds)
 
-    // Apply node overlap spread multiplier (0→1x, 0.5→6x) to adjust distance
-    // between tokens in 3D space. Scale relative to centroid to keep the cloud centered.
-    const spread = 1 + visualizationParams.nodeOverlapSpread * 10
+    // Apply vocabSpread to adjust distance between tokens in 3D space.
+    // Scale relative to centroid to keep the cloud centered.
+    const spread = visualizationParams.vocabSpread
     const centroid = tokens.reduce(
       (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
       { x: 0, y: 0, z: 0 }

@@ -97,14 +97,26 @@ function calculateBranchPositions(
 }
 
 // Build an O(1) lookup from token ID to vocabulary UMAP position.
-// Computed once at the TrajectoryPath level, passed down as a prop.
+// Positions are scaled by vocabSpread so trajectory nodes align with the visual cloud.
 function buildVocabPositionMap(
-  vocabularyTokens: VocabularyToken[] | undefined
+  vocabularyTokens: VocabularyToken[] | undefined,
+  spread = 1.0
 ): Map<number, [number, number, number]> {
   const map = new Map<number, [number, number, number]>()
-  if (!vocabularyTokens) return map
+  if (!vocabularyTokens || vocabularyTokens.length === 0) return map
+  const centroid = vocabularyTokens.reduce(
+    (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+    { x: 0, y: 0, z: 0 }
+  )
+  centroid.x /= vocabularyTokens.length
+  centroid.y /= vocabularyTokens.length
+  centroid.z /= vocabularyTokens.length
   for (const t of vocabularyTokens) {
-    map.set(t.id, t.position)
+    map.set(t.id, [
+      centroid.x + (t.position[0] - centroid.x) * spread,
+      centroid.y + (t.position[1] - centroid.y) * spread,
+      centroid.z + (t.position[2] - centroid.z) * spread,
+    ])
   }
   return map
 }
@@ -440,15 +452,13 @@ export function TrajectoryPath() {
 
   // Build once per vocabulary load — O(1) lookup for branch positioning
   const vocabPositionMap = useMemo(
-    () => buildVocabPositionMap(vocabularyPositions?.tokens),
-    [vocabularyPositions]
+    () => buildVocabPositionMap(vocabularyPositions?.tokens, visualizationParams.vocabSpread),
+    [vocabularyPositions, visualizationParams.vocabSpread]
   )
 
   const positions = useMemo(() => {
     // For input_embedding vocabulary: step positions are static token lookups, so use
-    // the vocabulary map directly. This guarantees trajectory nodes align with the
-    // vocabulary cloud and the cluster-chip hover — the server position3d is identical
-    // but the spreading below would move it away from the canonical vocab position.
+    // the vocabulary map directly. vocabPositionMap already has scaled positions.
     const isInputEmbedding = vocabularyPositions?.embeddingSpace === 'input_embeddings'
 
     const raw = steps.map((step, idx) => {

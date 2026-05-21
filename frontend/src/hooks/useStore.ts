@@ -8,6 +8,7 @@ interface VisualizationParams {
   labelFadeDistance: number
   lodDistances: [number, number, number, number]
   nodeOverlapSpread: number
+  vocabSpread: number
   showTopKAlternatives: boolean
   showTopKOnInteractionOnly: boolean
 }
@@ -140,6 +141,7 @@ interface AppState {
   setLabelFadeDistance: (labelFadeDistance: number) => void
   setLodDistances: (lodDistances: [number, number, number, number]) => void
   setNodeOverlapSpread: (nodeOverlapSpread: number) => void
+  setVocabSpread: (vocabSpread: number) => void
   setShowTopKAlternatives: (show: boolean) => void
   setShowTopKOnInteractionOnly: (show: boolean) => void
 
@@ -207,6 +209,7 @@ export const DEFAULT_VIS_PARAMS = {
   labelFadeDistance: 30,
   lodDistances: [0, 10, 25, 50] as [number, number, number, number],
   nodeOverlapSpread: 0.1,
+  vocabSpread: 1.0,
   showTopKAlternatives: true,
   showTopKOnInteractionOnly: false,
 }
@@ -428,6 +431,9 @@ export const useStore = create<AppState>((set) => ({
   })),
   setNodeOverlapSpread: (nodeOverlapSpread) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, nodeOverlapSpread }
+  })),
+  setVocabSpread: (vocabSpread) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, vocabSpread }
   })),
   setShowTopKAlternatives: (showTopKAlternatives) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, showTopKAlternatives }

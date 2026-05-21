@@ -137,6 +137,7 @@ function VisualizationControls() {
     setLabelFadeDistance,
     setVisualizationParams,
     setNodeOverlapSpread,
+    setVocabSpread,
     setAutoRotate,
     setShowTopKAlternatives,
     setShowTopKOnInteractionOnly,
@@ -322,6 +323,15 @@ function VisualizationControls() {
           step={0.01}
           onChange={setNodeOverlapSpread}
           formatValue={(v) => v.toFixed(2)}
+        />
+        <SliderControl
+          label="Vocabulary Spread"
+          value={visualizationParams.vocabSpread}
+          min={0.5}
+          max={5}
+          step={0.1}
+          onChange={setVocabSpread}
+          formatValue={(v) => `${v.toFixed(1)}x`}
         />
         <ToggleControl
           label="Show top-k alternatives"
