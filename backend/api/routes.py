@@ -1124,39 +1124,50 @@ async def get_vocabulary_positions(
             await loop.run_in_executor(
                 None,
                 lambda: projection_provider.fit(embeddings_array, cache_key,
-                    progress_callback=lambda e, t, phase="epoch": status.set_umap_progress(e, t, phase))
+                    progress_callback=lambda e, t, phase="epoch": status.set_umap_progress(e, t, phase),
+                    token_ids=np.array(token_ids, dtype=np.int64))
             )
             is_cached = False
             # Cluster labels from a previous projection are no longer valid
             clear_cluster_state()
             status.set_ready()
         else:
-            # Projection is cached — fetch token texts/IDs from tokenizer (cheap)
-            def _get_token_info():
-                tok = provider.get_tokenizer()
-                vocab = tok.get_vocab() if hasattr(tok, "get_vocab") else tok
-                # Match the ordering used when embeddings were originally extracted:
-                # input_embeddings: dict insertion order (get_vocab_embeddings_numpy)
-                # last_hidden_states: sorted by token ID (get_vocab_last_hidden_states_numpy)
-                if embedding_space == "last_hidden_states":
-                    if isinstance(next(iter(vocab.keys())), str):
-                        items = sorted(vocab.items(), key=lambda x: x[1])  # HF: (str, int)
-                    else:
-                        items = sorted(vocab.items(), key=lambda x: x[0])  # mock: (int, str)
-                else:
-                    items = vocab.items()
-                token_texts = []
-                token_ids = []
-                for k, v in items:
-                    if isinstance(k, str):
-                        token_texts.append(k)
-                        token_ids.append(v)
-                    else:
-                        token_texts.append(v)
-                        token_ids.append(k)
-                return token_texts, token_ids
+            # Projection is cached — use stored token IDs or fetch from tokenizer
             loop = asyncio.get_running_loop()
-            token_texts, token_ids = await loop.run_in_executor(None, _get_token_info)
+            stored_ids = projection_provider.get_token_ids()
+            if stored_ids is not None and len(stored_ids) > 0:
+                token_ids = stored_ids.tolist()
+                token_texts = await loop.run_in_executor(
+                    None,
+                    lambda: [provider.get_tokenizer().decode([int(tid)]) for tid in token_ids]
+                )
+            else:
+                # Legacy cache without stored token IDs — fetch from tokenizer
+                def _get_token_info():
+                    tok = provider.get_tokenizer()
+                    vocab = tok.get_vocab() if hasattr(tok, "get_vocab") else tok
+                    # Match the ordering used when embeddings were originally extracted:
+                    # input_embeddings: dict insertion order (get_vocab_embeddings_numpy)
+                    # last_hidden_states: sorted by token ID (get_vocab_last_hidden_states_numpy)
+                    if embedding_space == "last_hidden_states":
+                        if isinstance(next(iter(vocab.keys())), str):
+                            items = sorted(vocab.items(), key=lambda x: x[1])  # HF: (str, int)
+                        else:
+                            items = sorted(vocab.items(), key=lambda x: x[0])  # mock: (int, str)
+                    else:
+                        items = vocab.items()
+                    token_texts = []
+                    token_ids = []
+                    for k, v in items:
+                        if isinstance(k, str):
+                            token_texts.append(k)
+                            token_ids.append(v)
+                        else:
+                            token_texts.append(v)
+                            token_ids.append(k)
+                    return token_texts, token_ids
+                loop = asyncio.get_running_loop()
+                token_texts, token_ids = await loop.run_in_executor(None, _get_token_info)
 
         positions = projection_provider.get_positions()
         if positions is None:
@@ -1810,6 +1821,11 @@ async def generate_trajectory_stream(
     Uses the provider's Top-p/k hybrid sampling path for backward-compatible generation.
     """
     try:
+        # Determine the active embedding space from global _projection_state if available
+        active_space = None
+        if _projection_state is not None:
+            active_space = _projection_state.get("embedding_space")
+
         # Generate full trajectory (provider.generate is synchronous)
         # Run in thread pool to avoid blocking
         loop = asyncio.get_running_loop()
@@ -1823,6 +1839,7 @@ async def generate_trajectory_stream(
                 top_p=top_p,
                 stop_sequences=stop_sequences,
                 repetition_window=repetition_window,
+                embedding_space=active_space,
             )
         )
         

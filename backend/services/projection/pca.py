@@ -74,7 +74,7 @@ class PCAProjection(ProjectionProvider):
         )
 
     def fit(self, embeddings: np.ndarray, cache_key: str,
-            progress_callback = None) -> np.ndarray:
+            progress_callback = None, token_ids = None) -> np.ndarray:
         self._scaler = StandardScaler()
         scaled_embeddings = self._scaler.fit_transform(embeddings)
 
