@@ -127,6 +127,13 @@ const TrajectorySidebar: React.FC = () => {
             <h2>Generated Tokens</h2>
             <div className="trajectory-header-actions">
               <button
+                className="refocus-btn"
+                onClick={() => refocusTrajectory()}
+                title="Re-centre camera on trajectory"
+              >
+                Re-focus
+              </button>
+              <button
                 className="clear-trajectory-btn"
                 onClick={clearTrajectory}
                 title="Clear trajectory"

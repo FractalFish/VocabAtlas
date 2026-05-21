@@ -80,10 +80,53 @@ function VisualizationControls() {
     setAmbientIntensity,
     setFov,
     setSceneParams,
-    refocusTrajectory,
+    vocabularyPositions,
+    setCameraFocusBounds,
   } = useStore()
 
   const { width: panelWidth, sidebarRef: panelRef, handleMouseDown: handleResizeDown } = useResizable('ll-viz-controls', 0.15, 'left', 200, 500)
+
+  const handleRefocusVocabulary = useCallback(() => {
+    if (!vocabularyPositions || vocabularyPositions.tokens.length === 0) return
+    const spread = visualizationParams.vocabSpread
+    const tokens = vocabularyPositions.tokens
+    const rawCentroid = tokens.reduce(
+      (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+      { x: 0, y: 0, z: 0 }
+    )
+    rawCentroid.x /= tokens.length
+    rawCentroid.y /= tokens.length
+    rawCentroid.z /= tokens.length
+
+    // Scale points relative to centroid, then compute new centroid and radius
+    const scaledPoints = tokens.map(t => [
+      rawCentroid.x + (t.position[0] - rawCentroid.x) * spread,
+      rawCentroid.y + (t.position[1] - rawCentroid.y) * spread,
+      rawCentroid.z + (t.position[2] - rawCentroid.z) * spread,
+    ] as [number, number, number])
+
+    const centroid: [number, number, number] = [0, 0, 0]
+    scaledPoints.forEach(p => {
+      centroid[0] += p[0]
+      centroid[1] += p[1]
+      centroid[2] += p[2]
+    })
+    centroid[0] /= scaledPoints.length
+    centroid[1] /= scaledPoints.length
+    centroid[2] /= scaledPoints.length
+
+    let maxDist = 0
+    scaledPoints.forEach(p => {
+      const dist = Math.sqrt(
+        (p[0] - centroid[0]) ** 2 +
+        (p[1] - centroid[1]) ** 2 +
+        (p[2] - centroid[2]) ** 2
+      )
+      maxDist = Math.max(maxDist, dist)
+    })
+
+    setCameraFocusBounds({ centroid, radius: Math.max(maxDist, 2) })
+  }, [vocabularyPositions, visualizationParams.vocabSpread, setCameraFocusBounds])
 
   const handleReset = useCallback(() => {
     setVisualizationParams(DEFAULT_VIS_PARAMS)
@@ -143,8 +186,8 @@ function VisualizationControls() {
         </button>
         <button
           className="refocus-btn"
-          onClick={refocusTrajectory}
-          title="Re-centre camera"
+          onClick={handleRefocusVocabulary}
+          title="Re-centre camera on vocabulary"
         >
           Re-focus
         </button>

@@ -318,50 +318,73 @@ function CameraController({ controlsRef }: CameraControllerProps) {
   })
   
   // Compute focus target from trajectory or embeddings or vocabulary.
-  // Must apply vocabSpread so camera focuses on the *visual* positions, not raw.
+  // Must resolve trajectory positions exactly as TrajectoryPath does:
+  // for input_embeddings, use vocabPositionMap; otherwise use step.position3d.
   const focusTarget = useMemo(() => {
     // Priority: trajectory steps > embeddings > vocabulary > origin
-    const rawPoints: [number, number, number][] = []
+    const points: [number, number, number][] = []
 
     if (trajectory.steps.length > 0) {
+      const isInputEmbedding = vocabularyPositions?.embeddingSpace === 'input_embeddings'
+      // Build vocab map with current spread so focus aligns with rendered nodes
+      const tokenMap = new Map<number, [number, number, number]>()
+      if (isInputEmbedding && vocabularyPositions) {
+        const tokens = vocabularyPositions.tokens
+        const spread = visualizationParams.vocabSpread
+        const c = tokens.reduce(
+          (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+          { x: 0, y: 0, z: 0 }
+        )
+        c.x /= tokens.length; c.y /= tokens.length; c.z /= tokens.length
+        tokens.forEach(t => {
+          tokenMap.set(t.id, [
+            c.x + (t.position[0] - c.x) * spread,
+            c.y + (t.position[1] - c.y) * spread,
+            c.z + (t.position[2] - c.z) * spread,
+          ])
+        })
+      }
+
       trajectory.steps.forEach(step => {
-        if (step.position3d) {
-          rawPoints.push(step.position3d)
+        if (isInputEmbedding) {
+          const vocabPos = tokenMap.get(step.token.id)
+          if (vocabPos) {
+            points.push(vocabPos)
+            return
+          }
+        }
+        if (step.position3d && Array.isArray(step.position3d) && step.position3d.length === 3 && step.position3d.every(v => typeof v === 'number' && !isNaN(v))) {
+          points.push(step.position3d as [number, number, number])
         }
       })
     } else if (embeddings.length > 0) {
       embeddings.forEach(emb => {
-        if (emb.position) rawPoints.push(emb.position)
+        if (emb.position) points.push(emb.position)
       })
     } else if (vocabularyPositions && vocabularyPositions.tokens.length > 0) {
+      // Vocabulary cloud fallback: apply vocabSpread scaling
+      const spread = visualizationParams.vocabSpread
+      const c = vocabularyPositions.tokens.reduce(
+        (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+        { x: 0, y: 0, z: 0 }
+      )
+      c.x /= vocabularyPositions.tokens.length
+      c.y /= vocabularyPositions.tokens.length
+      c.z /= vocabularyPositions.tokens.length
       vocabularyPositions.tokens.forEach(token => {
-        rawPoints.push(token.position)
+        points.push([
+          c.x + (token.position[0] - c.x) * spread,
+          c.y + (token.position[1] - c.y) * spread,
+          c.z + (token.position[2] - c.z) * spread,
+        ])
       })
     }
 
-    if (rawPoints.length === 0) {
+    if (points.length === 0) {
       return null
     }
 
-    // Apply the same vocabSpread scaling used by the visual cloud
-    const spread = visualizationParams.vocabSpread
-    const rawCentroid: [number, number, number] = [0, 0, 0]
-    rawPoints.forEach(p => {
-      rawCentroid[0] += p[0]
-      rawCentroid[1] += p[1]
-      rawCentroid[2] += p[2]
-    })
-    rawCentroid[0] /= rawPoints.length
-    rawCentroid[1] /= rawPoints.length
-    rawCentroid[2] /= rawPoints.length
-
-    const points = rawPoints.map(p => [
-      rawCentroid[0] + (p[0] - rawCentroid[0]) * spread,
-      rawCentroid[1] + (p[1] - rawCentroid[1]) * spread,
-      rawCentroid[2] + (p[2] - rawCentroid[2]) * spread,
-    ] as [number, number, number])
-
-    // Compute centroid of scaled points
+    // Compute centroid
     const centroid: [number, number, number] = [0, 0, 0]
     points.forEach(p => {
       centroid[0] += p[0]
@@ -376,9 +399,9 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     let maxDist = 0
     points.forEach(p => {
       const dist = Math.sqrt(
-        Math.pow(p[0] - centroid[0], 2) +
-        Math.pow(p[1] - centroid[1], 2) +
-        Math.pow(p[2] - centroid[2], 2)
+        (p[0] - centroid[0]) ** 2 +
+        (p[1] - centroid[1]) ** 2 +
+        (p[2] - centroid[2]) ** 2
       )
       maxDist = Math.max(maxDist, dist)
     })
