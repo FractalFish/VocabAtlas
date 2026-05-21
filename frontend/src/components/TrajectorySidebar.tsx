@@ -20,7 +20,6 @@ const TrajectorySidebar: React.FC = () => {
     hoveredAltToken,
     setHoveredAltToken,
     selectedStepIndices,
-    setSelectedStepIndices,
     toggleSelectedStepIndex,
     selectedAltTokenPairs,
     toggleSelectedAltTokenPair,
@@ -180,8 +179,8 @@ const TrajectorySidebar: React.FC = () => {
                   onClick={(e) => {
                     if (e.ctrlKey || e.metaKey) {
                       toggleSelectedStepIndex(step.step)
+                      setExpandedSteps(prev => { const next = new Set(prev); next.add(step.step); return next })
                     } else {
-                      setSelectedStepIndices([step.step])
                       toggleExpanded(step.step)
                     }
                   }}
