@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions, VocabularyClusterResult, VocabularyValidationResult, VocabularyAnnotationResult } from '../types'
 
 interface VisualizationParams {
@@ -239,7 +240,9 @@ export const DEFAULT_SCENE_PARAMS = {
   fov: 50,
 }
 
-export const useStore = create<AppState>((set) => ({
+export const useStore = create(
+  persist<AppState>(
+    (set) => ({
   embeddings: [],
   clusters: [],
   modelProvider: 'huggingface',
@@ -590,4 +593,12 @@ export const useStore = create<AppState>((set) => ({
         : [...s.selectedAltTokenPairs, { stepIndex, tokenId }],
     }
   }),
-}))
+}),  // close state object & arrow function
+{
+  name: 'latent-lens-store',
+  partialize: (state) => ({
+    visualizationParams: state.visualizationParams,
+    sceneParams: state.sceneParams,
+  }),
+}
+))
