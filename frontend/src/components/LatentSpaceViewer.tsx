@@ -317,33 +317,51 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     if (anim.t >= 1) anim.active = false
   })
   
-  // Compute focus target from trajectory or embeddings or vocabulary
+  // Compute focus target from trajectory or embeddings or vocabulary.
+  // Must apply vocabSpread so camera focuses on the *visual* positions, not raw.
   const focusTarget = useMemo(() => {
     // Priority: trajectory steps > embeddings > vocabulary > origin
-    const points: [number, number, number][] = []
-    
+    const rawPoints: [number, number, number][] = []
+
     if (trajectory.steps.length > 0) {
       trajectory.steps.forEach(step => {
         if (step.position3d) {
-          points.push(step.position3d)
+          rawPoints.push(step.position3d)
         }
       })
     } else if (embeddings.length > 0) {
       embeddings.forEach(emb => {
-        if (emb.position) points.push(emb.position)
+        if (emb.position) rawPoints.push(emb.position)
       })
     } else if (vocabularyPositions && vocabularyPositions.tokens.length > 0) {
-      // Use vocabulary centroid as fallback focus target
       vocabularyPositions.tokens.forEach(token => {
-        points.push(token.position)
+        rawPoints.push(token.position)
       })
     }
-    
-    if (points.length === 0) {
+
+    if (rawPoints.length === 0) {
       return null
     }
-    
-    // Compute centroid
+
+    // Apply the same vocabSpread scaling used by the visual cloud
+    const spread = visualizationParams.vocabSpread
+    const rawCentroid: [number, number, number] = [0, 0, 0]
+    rawPoints.forEach(p => {
+      rawCentroid[0] += p[0]
+      rawCentroid[1] += p[1]
+      rawCentroid[2] += p[2]
+    })
+    rawCentroid[0] /= rawPoints.length
+    rawCentroid[1] /= rawPoints.length
+    rawCentroid[2] /= rawPoints.length
+
+    const points = rawPoints.map(p => [
+      rawCentroid[0] + (p[0] - rawCentroid[0]) * spread,
+      rawCentroid[1] + (p[1] - rawCentroid[1]) * spread,
+      rawCentroid[2] + (p[2] - rawCentroid[2]) * spread,
+    ] as [number, number, number])
+
+    // Compute centroid of scaled points
     const centroid: [number, number, number] = [0, 0, 0]
     points.forEach(p => {
       centroid[0] += p[0]
@@ -353,7 +371,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     centroid[0] /= points.length
     centroid[1] /= points.length
     centroid[2] /= points.length
-    
+
     // Compute bounding sphere radius for camera distance
     let maxDist = 0
     points.forEach(p => {
@@ -364,9 +382,9 @@ function CameraController({ controlsRef }: CameraControllerProps) {
       )
       maxDist = Math.max(maxDist, dist)
     })
-    
+
     return { centroid, radius: Math.max(maxDist, 2), pointCount: points.length }
-  }, [trajectory.steps, embeddings, vocabularyPositions])
+  }, [trajectory.steps, embeddings, vocabularyPositions, visualizationParams.vocabSpread])
   
   useEffect(() => {
     const { isGenerating } = trajectory
