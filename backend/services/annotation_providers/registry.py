@@ -1,6 +1,9 @@
 from .base import AnnotationProvider
 from .wordnet import WordNetAnnotationProvider
+from .wordnet_hypernym import WordNetHypernymAnnotationProvider
 from .mock import MockAnnotationProvider
+from .token_type import TokenTypeAnnotationProvider
+from .pos_tag import POSTagAnnotationProvider
 
 
 class AnnotationRegistry:
@@ -13,15 +16,20 @@ class AnnotationRegistry:
 
     _providers: dict[str, type[AnnotationProvider]] = {
         "wordnet": WordNetAnnotationProvider,
+        "wordnet_synset": WordNetHypernymAnnotationProvider,
+        "pos": POSTagAnnotationProvider,
+        "token_type": TokenTypeAnnotationProvider,
         "mock": MockAnnotationProvider,
     }
 
     @classmethod
-    def create(cls, annotator: str) -> AnnotationProvider:
+    def create(cls, annotator: str, **kwargs) -> AnnotationProvider:
         """Instantiate an annotation provider by key.
 
         Args:
             annotator: Canonical provider key (e.g. ``"wordnet"``).
+            **kwargs: Optional constructor arguments forwarded to the provider
+                (e.g. ``depth=5`` for ``WordNetHypernymAnnotationProvider``).
 
         Raises:
             ValueError: If *annotator* is not registered.
@@ -32,7 +40,7 @@ class AnnotationRegistry:
             raise ValueError(
                 f"Unknown annotator: '{annotator}'. Available: {available}"
             )
-        return cls._providers[key]()
+        return cls._providers[key](**kwargs)
 
     @classmethod
     def list_annotators(cls) -> list[str]:

@@ -115,6 +115,7 @@ class MockProvider(ModelProvider):
         top_p: float = 0.9,
         stop_sequences: Optional[list[str]] = None,
         repetition_window: Optional[int] = None,
+        embedding_space: Optional[str] = None,
     ) -> List[GenerationStep]:
         """Generate mock token sequence.
         

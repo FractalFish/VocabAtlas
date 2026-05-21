@@ -45,6 +45,7 @@ class VocabularyClusterState:
     min_cluster_size: int
     min_samples: int
     embedding_space: Optional[str]
+    token_id_to_cluster: dict  # {token_id: cluster_id} — exact lookup, built at cluster time
 
     def to_dict(self) -> dict:
         """Serialize to dict for joblib."""
@@ -56,11 +57,20 @@ class VocabularyClusterState:
             "min_cluster_size": self.min_cluster_size,
             "min_samples": self.min_samples,
             "embedding_space": self.embedding_space,
+            "token_id_to_cluster": self.token_id_to_cluster,
         }
 
     @classmethod
     def from_dict(cls, data: dict) -> "VocabularyClusterState":
         """Deserialize from dict."""
+        token_id_to_cluster = data.get("token_id_to_cluster")
+        if not token_id_to_cluster:
+            logger.warning(
+                "Loaded cluster state is missing token_id_to_cluster — persisted file "
+                "predates this version. Cluster badges will be unavailable until you "
+                "re-run /vocabulary/cluster."
+            )
+            token_id_to_cluster = {}
         return cls(
             labels=data["labels"],
             model_hash=data["model_hash"],
@@ -69,6 +79,7 @@ class VocabularyClusterState:
             min_cluster_size=data["min_cluster_size"],
             min_samples=data["min_samples"],
             embedding_space=data.get("embedding_space"),
+            token_id_to_cluster=token_id_to_cluster,
         )
 
 

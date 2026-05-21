@@ -462,7 +462,7 @@ describe('useStore', () => {
     const { result } = renderHook(() => useStore())
     const mockAnnotation: VocabularyAnnotationResult = {
       annotator: 'wordnet',
-      clusterAnnotations: [{ clusterId: 0, dominantSupersense: 'noun.person', dominantSupersensePct: 0.8 }],
+      clusterAnnotations: [{ clusterId: 0, dominantSupersense: 'noun.person', dominantSupersensePct: 0.8, coverage: 0.6 }],
       wnLabelledTokens: 100,
       totalTokens: 500,
     }

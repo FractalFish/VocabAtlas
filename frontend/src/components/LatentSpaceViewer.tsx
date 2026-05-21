@@ -16,12 +16,29 @@ import { formatTokenText, CLUSTER_PALETTE } from '../utils/clusterColors'
 function VocabularyCloud() {
   const { vocabularyPositions, vocabularyLoading, setSelectedEmbedding, selectedEmbedding, visualizationParams, clusterResult, selectedClusterIds, hoveredVocabTokenId, selectedVocabTokenIds } = useStore()
 
-  // Token id → 3D position / text for hover and selection highlighting
+  // Token id → scaled 3D position for hover and selection highlighting
+  // Must use the same vocabSpread as the visual cloud to stay aligned.
   const tokenIdToPosition = useMemo(() => {
     const m = new Map<number, [number, number, number]>()
-    vocabularyPositions?.tokens.forEach(t => m.set(t.id, t.position))
+    const tokens = vocabularyPositions?.tokens
+    if (!tokens || tokens.length === 0) return m
+    const spread = visualizationParams.vocabSpread
+    const centroid = tokens.reduce(
+      (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+      { x: 0, y: 0, z: 0 }
+    )
+    centroid.x /= tokens.length
+    centroid.y /= tokens.length
+    centroid.z /= tokens.length
+    tokens.forEach(t => {
+      m.set(t.id, [
+        centroid.x + (t.position[0] - centroid.x) * spread,
+        centroid.y + (t.position[1] - centroid.y) * spread,
+        centroid.z + (t.position[2] - centroid.z) * spread,
+      ])
+    })
     return m
-  }, [vocabularyPositions])
+  }, [vocabularyPositions, visualizationParams.vocabSpread])
 
   const tokenIdToText = useMemo(() => {
     const m = new Map<number, string>()
@@ -56,17 +73,28 @@ function VocabularyCloud() {
     const baseColor = new THREE.Color('#4a5568')
     const selectedSet = new Set(selectedClusterIds)
 
+    // Apply vocabSpread to adjust distance between tokens in 3D space.
+    // Scale relative to centroid to keep the cloud centered.
+    const spread = visualizationParams.vocabSpread
+    const centroid = tokens.reduce(
+      (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+      { x: 0, y: 0, z: 0 }
+    )
+    centroid.x /= tokens.length
+    centroid.y /= tokens.length
+    centroid.z /= tokens.length
+
     tokens.forEach((token, idx) => {
-      pos[idx * 3] = token.position[0]
-      pos[idx * 3 + 1] = token.position[1]
-      pos[idx * 3 + 2] = token.position[2]
+      pos[idx * 3] = centroid.x + (token.position[0] - centroid.x) * spread
+      pos[idx * 3 + 1] = centroid.y + (token.position[1] - centroid.y) * spread
+      pos[idx * 3 + 2] = centroid.z + (token.position[2] - centroid.z) * spread
 
       if (validationClusterInfo) {
         const { colorMap } = validationClusterInfo
         const clusterId = clusterResult!.tokenClusterIds[idx] ?? -1
         if (clusterId === -1) {
-          // Noise points: dim gray
-          col[idx * 3] = 0.15; col[idx * 3 + 1] = 0.15; col[idx * 3 + 2] = 0.2
+          // Noise points: visible gray (was 0.15/0.15/0.2 which was nearly black)
+          col[idx * 3] = 0.35; col[idx * 3 + 1] = 0.35; col[idx * 3 + 2] = 0.4
         } else {
           const c = colorMap.get(clusterId) ?? baseColor
           if (selectedSet.size > 0) {
@@ -75,7 +103,8 @@ function VocabularyCloud() {
               col[idx * 3 + 1] = Math.min(c.g * 1.8 + 0.1, 1)
               col[idx * 3 + 2] = Math.min(c.b * 1.8 + 0.1, 1)
             } else {
-              col[idx * 3] = c.r * 0.2; col[idx * 3 + 1] = c.g * 0.2; col[idx * 3 + 2] = c.b * 0.2
+              // Unselected clusters: subdued but still visible (was 0.2, too dark)
+              col[idx * 3] = c.r * 0.4; col[idx * 3 + 1] = c.g * 0.4; col[idx * 3 + 2] = c.b * 0.4
             }
           } else {
             col[idx * 3] = c.r * 0.75; col[idx * 3 + 1] = c.g * 0.75; col[idx * 3 + 2] = c.b * 0.75
@@ -90,7 +119,7 @@ function VocabularyCloud() {
     })
 
     return { positions: pos, colors: col }
-  }, [vocabularyPositions, validationClusterInfo, clusterResult, selectedClusterIds])
+  }, [vocabularyPositions, validationClusterInfo, clusterResult, selectedClusterIds, visualizationParams.vocabSpread])
 
   // Don't show loading message here - StatusOverlay handles it to avoid overlap
   if (vocabularyLoading) return null
@@ -106,10 +135,15 @@ function VocabularyCloud() {
         count={vocabularyPositions.tokens.length}
         chunkSize={500}
         lodDistances={visualizationParams.lodDistances}
+        opacity={visualizationParams.pointOpacity}
         onPointClick={(index) => {
-          const token = vocabularyPositions.tokens[index]
-          if (token) {
-            setSelectedEmbedding(selectedEmbedding === token.id ? null : token.id)
+          // Clicking a token in 3D selects its cluster (same behavior as sidebar)
+          if (clusterResult) {
+            const clusterId = clusterResult.tokenClusterIds[index]
+            if (clusterId !== -1) {
+              const { toggleSelectedClusterId } = useStore.getState()
+              toggleSelectedClusterId(clusterId)
+            }
           }
         }}
       />
@@ -245,7 +279,7 @@ interface CameraControllerProps {
 
 function CameraController({ controlsRef }: CameraControllerProps) {
   const { camera } = useThree()
-  const { trajectory, embeddings, vocabularyPositions, cameraFocusTarget, setCameraFocusTarget, cameraFocusBounds, setCameraFocusBounds, refocusRequestId } = useStore()
+  const { trajectory, embeddings, vocabularyPositions, visualizationParams, cameraFocusTarget, setCameraFocusTarget, cameraFocusBounds, setCameraFocusBounds, refocusRequestId } = useStore()
   const hasFocusedThisGeneration = useRef(false)
   const prevIsGenerating = useRef(false)
 
@@ -283,15 +317,44 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     if (anim.t >= 1) anim.active = false
   })
   
-  // Compute focus target from trajectory or embeddings or vocabulary
+  // Compute focus target from trajectory or embeddings or vocabulary.
+  // Must resolve trajectory positions exactly as TrajectoryPath does:
+  // for input_embeddings, use vocabPositionMap; otherwise use step.position3d.
   const focusTarget = useMemo(() => {
     // Priority: trajectory steps > embeddings > vocabulary > origin
     const points: [number, number, number][] = []
-    
+
     if (trajectory.steps.length > 0) {
+      const isInputEmbedding = vocabularyPositions?.embeddingSpace === 'input_embeddings'
+      // Build vocab map with current spread so focus aligns with rendered nodes
+      const tokenMap = new Map<number, [number, number, number]>()
+      if (isInputEmbedding && vocabularyPositions) {
+        const tokens = vocabularyPositions.tokens
+        const spread = visualizationParams.vocabSpread
+        const c = tokens.reduce(
+          (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+          { x: 0, y: 0, z: 0 }
+        )
+        c.x /= tokens.length; c.y /= tokens.length; c.z /= tokens.length
+        tokens.forEach(t => {
+          tokenMap.set(t.id, [
+            c.x + (t.position[0] - c.x) * spread,
+            c.y + (t.position[1] - c.y) * spread,
+            c.z + (t.position[2] - c.z) * spread,
+          ])
+        })
+      }
+
       trajectory.steps.forEach(step => {
-        if (step.position3d) {
-          points.push(step.position3d)
+        if (isInputEmbedding) {
+          const vocabPos = tokenMap.get(step.token.id)
+          if (vocabPos) {
+            points.push(vocabPos)
+            return
+          }
+        }
+        if (step.position3d && Array.isArray(step.position3d) && step.position3d.length === 3 && step.position3d.every(v => typeof v === 'number' && !isNaN(v))) {
+          points.push(step.position3d as [number, number, number])
         }
       })
     } else if (embeddings.length > 0) {
@@ -299,16 +362,28 @@ function CameraController({ controlsRef }: CameraControllerProps) {
         if (emb.position) points.push(emb.position)
       })
     } else if (vocabularyPositions && vocabularyPositions.tokens.length > 0) {
-      // Use vocabulary centroid as fallback focus target
+      // Vocabulary cloud fallback: apply vocabSpread scaling
+      const spread = visualizationParams.vocabSpread
+      const c = vocabularyPositions.tokens.reduce(
+        (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+        { x: 0, y: 0, z: 0 }
+      )
+      c.x /= vocabularyPositions.tokens.length
+      c.y /= vocabularyPositions.tokens.length
+      c.z /= vocabularyPositions.tokens.length
       vocabularyPositions.tokens.forEach(token => {
-        points.push(token.position)
+        points.push([
+          c.x + (token.position[0] - c.x) * spread,
+          c.y + (token.position[1] - c.y) * spread,
+          c.z + (token.position[2] - c.z) * spread,
+        ])
       })
     }
-    
+
     if (points.length === 0) {
       return null
     }
-    
+
     // Compute centroid
     const centroid: [number, number, number] = [0, 0, 0]
     points.forEach(p => {
@@ -319,20 +394,20 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     centroid[0] /= points.length
     centroid[1] /= points.length
     centroid[2] /= points.length
-    
+
     // Compute bounding sphere radius for camera distance
     let maxDist = 0
     points.forEach(p => {
       const dist = Math.sqrt(
-        Math.pow(p[0] - centroid[0], 2) +
-        Math.pow(p[1] - centroid[1], 2) +
-        Math.pow(p[2] - centroid[2], 2)
+        (p[0] - centroid[0]) ** 2 +
+        (p[1] - centroid[1]) ** 2 +
+        (p[2] - centroid[2]) ** 2
       )
       maxDist = Math.max(maxDist, dist)
     })
-    
+
     return { centroid, radius: Math.max(maxDist, 2), pointCount: points.length }
-  }, [trajectory.steps, embeddings, vocabularyPositions])
+  }, [trajectory.steps, embeddings, vocabularyPositions, visualizationParams.vocabSpread])
   
   useEffect(() => {
     const { isGenerating } = trajectory
@@ -364,7 +439,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     if (shouldFocus) {
       hasFocusedThisGeneration.current = true
       const { centroid, radius } = focusTarget
-      const distance = radius * 2.5
+      const distance = radius * 2.5 / Math.sqrt(3)
       startAnim(
         new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
         new THREE.Vector3(centroid[0], centroid[1], centroid[2])
@@ -381,9 +456,10 @@ function CameraController({ controlsRef }: CameraControllerProps) {
     if (!justChanged || !focusTarget || !controlsRef.current) return
     if (trajectory.steps.length > 0) return  // trajectory takes priority
     const { centroid, radius } = focusTarget
-    const distance = radius * 2.5
+    // 0.6 gives a tighter initial framing on first vocab load
+    const distance = radius * 2.5 * 0.6 / Math.sqrt(3)
     startAnim(
-      new THREE.Vector3(centroid[0] + distance * 0.6, centroid[1] + distance * 0.6, centroid[2] + distance * 0.6),
+      new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
       new THREE.Vector3(centroid[0], centroid[1], centroid[2])
     )
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -404,7 +480,8 @@ function CameraController({ controlsRef }: CameraControllerProps) {
   useEffect(() => {
     if (!cameraFocusBounds) return
     const { centroid, radius } = cameraFocusBounds
-    const distance = Math.max(radius * 2.5, 5)
+    // Divide by sqrt(3) so the diagonal offset lands the camera at exactly `distance` from centroid
+    const distance = Math.max(radius * 2.5, 5) / Math.sqrt(3)
     startAnim(
       new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
       new THREE.Vector3(...centroid)
@@ -417,7 +494,7 @@ function CameraController({ controlsRef }: CameraControllerProps) {
   useEffect(() => {
     if (refocusRequestId === 0 || !focusTarget) return
     const { centroid, radius } = focusTarget
-    const distance = radius * 2.5
+    const distance = radius * 2.5 / Math.sqrt(3)
     startAnim(
       new THREE.Vector3(centroid[0] + distance, centroid[1] + distance, centroid[2] + distance),
       new THREE.Vector3(centroid[0], centroid[1], centroid[2])

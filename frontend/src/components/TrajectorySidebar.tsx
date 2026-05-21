@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
-import { getClusterPaletteColor, supersenseCSSColor } from '../utils/clusterColors'
+import { getClusterPaletteColor, supersenseCSSColor, shortLabel, pathTooltip } from '../utils/clusterColors'
 import './TrajectorySidebar.css'
 
 function formatProbability(prob: number): string {
@@ -20,10 +20,10 @@ const TrajectorySidebar: React.FC = () => {
     hoveredAltToken,
     setHoveredAltToken,
     selectedStepIndices,
-    setSelectedStepIndices,
     toggleSelectedStepIndex,
     selectedAltTokenPairs,
     toggleSelectedAltTokenPair,
+    visualizationParams,
   } = useStore()
 
   const { width: rightWidth, sidebarRef: rightSidebarRef, handleMouseDown: rightResizeDown } = useResizable('ll-right-sidebar', 0.18, 'right')
@@ -35,16 +35,19 @@ const TrajectorySidebar: React.FC = () => {
   const selectedClusterIds      = useStore(s => s.selectedClusterIds)
   const setSelectedClusterIds   = useStore(s => s.setSelectedClusterIds)
 
-  // token id → {clusterId, supersense}
+  // token id → {clusterId, supersense, path}
   const tokenClusterInfo = useMemo(() => {
-    const m = new Map<number, { clusterId: number; supersense: string | null }>()
+    const m = new Map<number, { clusterId: number; supersense: string | null; path: string[] | null }>()
     if (!clusterResult || !vocabularyPositions) return m
-    const annMap = new Map<number, string | null>()
+    const annMap = new Map<number, { supersense: string | null; path: string[] | null }>()
     const annotationSource = annotationResult?.clusterAnnotations ?? validationResult?.clusterAnnotations
-    annotationSource?.forEach(a => annMap.set(a.clusterId, a.dominantSupersense))
+    annotationSource?.forEach(a => annMap.set(a.clusterId, { supersense: a.dominantSupersense, path: a.dominantPath ?? null }))
     vocabularyPositions.tokens.forEach((tok, i) => {
       const cid = clusterResult.tokenClusterIds[i]
-      if (cid !== -1) m.set(tok.id, { clusterId: cid, supersense: annMap.get(cid) ?? null })
+      if (cid !== -1) {
+        const ann = annMap.get(cid)
+        m.set(tok.id, { clusterId: cid, supersense: ann?.supersense ?? null, path: ann?.path ?? null })
+      }
     })
     return m
   }, [clusterResult, annotationResult, validationResult, vocabularyPositions])
@@ -125,8 +128,8 @@ const TrajectorySidebar: React.FC = () => {
             <div className="trajectory-header-actions">
               <button
                 className="refocus-btn"
-                onClick={refocusTrajectory}
-                title="Re-centre camera on full trajectory"
+                onClick={() => refocusTrajectory()}
+                title="Re-centre camera on trajectory"
               >
                 Re-focus
               </button>
@@ -176,8 +179,8 @@ const TrajectorySidebar: React.FC = () => {
                   onClick={(e) => {
                     if (e.ctrlKey || e.metaKey) {
                       toggleSelectedStepIndex(step.step)
+                      setExpandedSteps(prev => { const next = new Set(prev); next.add(step.step); return next })
                     } else {
-                      setSelectedStepIndices([step.step])
                       toggleExpanded(step.step)
                     }
                   }}
@@ -190,13 +193,13 @@ const TrajectorySidebar: React.FC = () => {
                         const info = tokenClusterInfo.get(step.token.id)
                         if (!info) return null
                         const isHl = selectedClusterIds.includes(info.clusterId)
-                        const label = info.supersense?.split('.')[1] ?? `C${info.clusterId}`
+                        const label = shortLabel(info.supersense) || `C${info.clusterId}`
                         return (
                           <>
                             {info.clusterId !== -1 && (
                               <button
                                 className="trajectory-cluster-id-badge"
-                                title={`Go to cluster ${info.clusterId}`}
+                                title={`Vocabulary cluster ${info.clusterId} — based on the token's static embedding, not the trajectory position shown in the 3D view`}
                                 onClick={e => {
                                   e.stopPropagation()
                                   setSelectedClusterIds(isHl ? [] : [info.clusterId])
@@ -206,7 +209,7 @@ const TrajectorySidebar: React.FC = () => {
                               </button>
                             )}
                             {info.clusterId === -1 && (
-                              <span className="trajectory-noise-badge">noise</span>
+                              <span className="trajectory-noise-badge" title="Token not assigned to any cluster (noise)">noise</span>
                             )}
                             <button
                               className={`trajectory-cluster-badge ${isHl ? 'active' : ''}`}
@@ -218,7 +221,7 @@ const TrajectorySidebar: React.FC = () => {
                                 e.stopPropagation()
                                 setSelectedClusterIds(isHl ? [] : [info.clusterId])
                               }}
-                              title={info.supersense ?? `Cluster ${info.clusterId}`}
+                              title={`${pathTooltip(info.supersense, info.path) || `Cluster ${info.clusterId}`}\n(static embedding cluster — not the trajectory position)`}
                             >
                               {label}
                             </button>
@@ -226,6 +229,38 @@ const TrajectorySidebar: React.FC = () => {
                         )
                       })()}
                     </div>
+                    <button
+                      className="trajectory-focus-btn"
+                      title="Focus camera on this node"
+                      onClick={e => {
+                        e.stopPropagation()
+                        const isInputEmbedding = vocabularyPositions?.embeddingSpace === 'input_embeddings'
+                        let targetPos: [number, number, number] | null = null
+                        if (isInputEmbedding && vocabularyPositions) {
+                          const spread = visualizationParams.vocabSpread
+                          const tokens = vocabularyPositions.tokens
+                          const c = tokens.reduce(
+                            (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+                            { x: 0, y: 0, z: 0 }
+                          )
+                          c.x /= tokens.length; c.y /= tokens.length; c.z /= tokens.length
+                          const token = tokens.find(t => t.id === step.token.id)
+                          if (token) {
+                            targetPos = [
+                              c.x + (token.position[0] - c.x) * spread,
+                              c.y + (token.position[1] - c.y) * spread,
+                              c.z + (token.position[2] - c.z) * spread,
+                            ]
+                          }
+                        }
+                        if (!targetPos && step.position3d && Array.isArray(step.position3d) && step.position3d.length === 3) {
+                          targetPos = step.position3d as [number, number, number]
+                        }
+                        if (targetPos) setCameraFocusTarget(targetPos)
+                      }}
+                    >
+                      ⊙
+                    </button>
                   </div>
                   <div>
                     <span className="trajectory-token">
@@ -255,7 +290,9 @@ const TrajectorySidebar: React.FC = () => {
                         </div>
                       )}
                       {step.topKTokens.length > 0 && (() => {
-                        const tokens = step.topKTokens
+                        // Exclude the chosen token — it's already shown as the step header
+                        const tokens = step.topKTokens.filter(t => t.id !== step.token.id)
+                        if (tokens.length === 0) return null
                         const maxLogit = Math.max(...tokens.map(t => t.logit))
                         const minLogit = Math.min(...tokens.map(t => t.logit))
                         const logitRange = maxLogit - minLogit || 1
@@ -297,17 +334,7 @@ const TrajectorySidebar: React.FC = () => {
                           </div>
                         )
                       })()}
-                      {position && (
-                        <button
-                          className="focus-node-btn"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setCameraFocusTarget(position)
-                          }}
-                        >
-                          Focus camera on this node
-                        </button>
-                      )}
+
                     </div>
                   )}
                 </div>

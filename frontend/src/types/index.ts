@@ -83,6 +83,7 @@ export interface VocabularyPositions {
   tokens: VocabularyToken[]
   isCached: boolean
   projectionMethod?: string
+  embeddingSpace?: string
 }
 
 export interface VocabularyStatus {
@@ -124,6 +125,7 @@ export interface VocabularyAnnotationResult {
 
 export interface ClusterValidationMetrics {
   nmi: number | null
+  ami: number | null
   ari: number | null
   silhouette: number | null
   calinskiHarabasz: number | null
@@ -137,6 +139,8 @@ export interface ClusterAnnotation {
   clusterId: number
   dominantSupersense: string | null
   dominantSupersensePct: number
+  coverage: number
+  dominantPath: string[] | null
 }
 
 export interface VocabularyValidationResult {

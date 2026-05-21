@@ -11,6 +11,9 @@ class AnnotationProvider(ABC):
 
     ANNOTATOR_LABEL: str = "Unknown"
 
+    def __init__(self, **kwargs):
+        pass
+
     @abstractmethod
     def annotate(self, token_texts: list[str]) -> tuple[list[int], list[str]]:
         """Assign labels to a subset of token strings.

@@ -46,6 +46,13 @@ from typing import Optional, AsyncGenerator, Callable
 
 import numpy as np
 
+# Work around scikit-learn 1.8.0 bug: cluster_selection_epsilon > 0 causes
+# TypeError in Cython tree code. Use standalone hdbscan when epsilon is active.
+try:
+    import hdbscan as _hdbscan_lib
+except ImportError:
+    _hdbscan_lib = None
+
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -571,6 +578,16 @@ _HDBSCAN_PARAMETER_SCHEMA = [
         "step": 1,
         "default": DEFAULT_VOCAB_MIN_SAMPLES,
         "hint": "Controls noise sensitivity. Higher values label more border tokens as noise (−1).",
+    },
+    {
+        "key": "cluster_selection_epsilon",
+        "label": "Selection Epsilon",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+        "default": 0.0,
+        "hint": "Maximum cluster spread before merging. Higher values merge nearby clusters and reduce noise. Start at 0.0 and increase if noise is too high.",
     },
     {
         "key": "cluster_selection_method",
@@ -1107,32 +1124,50 @@ async def get_vocabulary_positions(
             await loop.run_in_executor(
                 None,
                 lambda: projection_provider.fit(embeddings_array, cache_key,
-                    progress_callback=lambda e, t, phase="epoch": status.set_umap_progress(e, t, phase))
+                    progress_callback=lambda e, t, phase="epoch": status.set_umap_progress(e, t, phase),
+                    token_ids=np.array(token_ids, dtype=np.int64))
             )
             is_cached = False
             # Cluster labels from a previous projection are no longer valid
             clear_cluster_state()
             status.set_ready()
         else:
-            # Projection is cached — fetch token texts/IDs from tokenizer (cheap)
-            def _get_token_info():
-                tok = provider.get_tokenizer()
-                vocab = tok.get_vocab() if hasattr(tok, "get_vocab") else tok
-                # Match the ordering used when embeddings were extracted:
-                # get_vocab_embeddings_numpy iterates in dict insertion order (not sorted)
-                token_texts = []
-                token_ids = []
-                for k, v in vocab.items():
-                    # HF tokenizer: (token_str, token_id); mock: (token_id, token_str)
-                    if isinstance(k, str):
-                        token_texts.append(k)
-                        token_ids.append(v)
-                    else:
-                        token_texts.append(v)
-                        token_ids.append(k)
-                return token_texts, token_ids
+            # Projection is cached — use stored token IDs or fetch from tokenizer
             loop = asyncio.get_running_loop()
-            token_texts, token_ids = await loop.run_in_executor(None, _get_token_info)
+            stored_ids = projection_provider.get_token_ids()
+            if stored_ids is not None and len(stored_ids) > 0:
+                token_ids = stored_ids.tolist()
+                token_texts = await loop.run_in_executor(
+                    None,
+                    lambda: [provider.get_tokenizer().decode([int(tid)]) for tid in token_ids]
+                )
+            else:
+                # Legacy cache without stored token IDs — fetch from tokenizer
+                def _get_token_info():
+                    tok = provider.get_tokenizer()
+                    vocab = tok.get_vocab() if hasattr(tok, "get_vocab") else tok
+                    # Match the ordering used when embeddings were originally extracted:
+                    # input_embeddings: dict insertion order (get_vocab_embeddings_numpy)
+                    # last_hidden_states: sorted by token ID (get_vocab_last_hidden_states_numpy)
+                    if embedding_space == "last_hidden_states":
+                        if isinstance(next(iter(vocab.keys())), str):
+                            items = sorted(vocab.items(), key=lambda x: x[1])  # HF: (str, int)
+                        else:
+                            items = sorted(vocab.items(), key=lambda x: x[0])  # mock: (int, str)
+                    else:
+                        items = vocab.items()
+                    token_texts = []
+                    token_ids = []
+                    for k, v in items:
+                        if isinstance(k, str):
+                            token_texts.append(k)
+                            token_ids.append(v)
+                        else:
+                            token_texts.append(v)
+                            token_ids.append(k)
+                    return token_texts, token_ids
+                loop = asyncio.get_running_loop()
+                token_texts, token_ids = await loop.run_in_executor(None, _get_token_info)
 
         positions = projection_provider.get_positions()
         if positions is None:
@@ -1143,7 +1178,9 @@ async def get_vocabulary_positions(
             "positions": positions,
             "token_texts": token_texts,
             "token_ids": token_ids,
+            "token_id_to_index": {int(token_ids[i]): i for i in range(len(token_ids))},
             "model_name": cache_model_name,
+            "embedding_space": embedding_space,
             "projection_method": projection,
             "cache_key": cache_key,
             "provider": projection_provider,
@@ -1227,13 +1264,30 @@ async def cluster_vocabulary(
         raise HTTPException(status_code=400, detail="cluster_selection_method must be 'eom' or 'leaf'")
 
     loop = asyncio.get_event_loop()
-    hdb = HDBSCAN(
-        min_cluster_size=min_cluster_size,
-        min_samples=min_samples,
-        cluster_selection_epsilon=cluster_selection_epsilon,
-        cluster_selection_method=cluster_selection_method,
-        allow_single_cluster=True,
-    )
+
+    # sklearn 1.8.0 Cython bug: cluster_selection_epsilon > 0 triggers
+    # TypeError in traverse_upwards. Use standalone hdbscan when needed.
+    if cluster_selection_epsilon > 0.0 and _hdbscan_lib is not None:
+        hdb = _hdbscan_lib.HDBSCAN(
+            min_cluster_size=min_cluster_size,
+            min_samples=min_samples,
+            cluster_selection_epsilon=float(cluster_selection_epsilon),
+            cluster_selection_method=cluster_selection_method,
+            allow_single_cluster=True,
+            metric='euclidean',
+        )
+    else:
+        if cluster_selection_epsilon > 0.0:
+            logger.warning(
+                "cluster_selection_epsilon=%s ignored: install 'hdbscan' package to use epsilon > 0 with scikit-learn 1.8.0",
+                cluster_selection_epsilon,
+            )
+        hdb = HDBSCAN(
+            min_cluster_size=min_cluster_size,
+            min_samples=min_samples,
+            cluster_selection_method=cluster_selection_method,
+            allow_single_cluster=True,
+        )
     try:
         cluster_labels: np.ndarray = await loop.run_in_executor(None, lambda: hdb.fit_predict(positions))
     except ValueError as e:
@@ -1264,8 +1318,16 @@ async def cluster_vocabulary(
         ))
     clusters_out.sort(key=lambda c: c.size, reverse=True)
 
-    # Store labels server-side for the subsequent validate call
-    embedding_space = _projection_state["projection_method"] if _projection_state else "projection"
+    # Store labels server-side for the subsequent validate call.
+    # token_id_to_cluster is the canonical lookup used by generate_trajectory_stream —
+    # built once here from the same index as the projection, eliminating the off-by-index
+    # bug that arose from treating token_id as a raw array index.
+    embedding_space = _projection_state.get("embedding_space") if _projection_state else None
+    token_ids_list: list = _projection_state["token_ids"]
+    token_id_to_cluster: dict = {
+        int(token_ids_list[i]): int(cluster_labels[i])
+        for i in range(len(cluster_labels))
+    }
     set_cluster_state(VocabularyClusterState(
         labels=cluster_labels,
         model_hash=_projection_state["cache_key"] if _projection_state else "",
@@ -1274,6 +1336,7 @@ async def cluster_vocabulary(
         min_cluster_size=min_cluster_size,
         min_samples=min_samples,
         embedding_space=embedding_space,
+        token_id_to_cluster=token_id_to_cluster,
     ))
 
     return VocabularyClusterResponse(
@@ -1293,6 +1356,7 @@ def _get_cluster_annotations(
     token_texts: list[str],
     annotator: str,
     progress_callback: Optional[Callable[[float, str], None]] = None,
+    annotator_kwargs: Optional[dict] = None,
 ) -> tuple[list[ClusterAnnotation], list[int], list[str]]:
     """Run an annotation provider and build per-cluster annotations.
 
@@ -1303,7 +1367,7 @@ def _get_cluster_annotations(
     from services.annotation_providers.registry import AnnotationRegistry
     from collections import Counter
 
-    provider = AnnotationRegistry.create(annotator)
+    provider = AnnotationRegistry.create(annotator, **(annotator_kwargs or {}))
     valid_indices, labels = provider.annotate(token_texts)
 
     if progress_callback:
@@ -1316,20 +1380,123 @@ def _get_cluster_annotations(
     for i, lbl in enumerate(labels_list):
         if lbl != -1:
             cluster_to_indices[lbl].append(i)
+    # Per-cluster depth optimisation when the provider exposes full hypernym paths.
+    # For each cluster we search from min_depth to max_depth and pick the deepest
+    # depth that has any agreement. Coverage is shown in the UI separately so the
+    # user can judge quality without a configurable purity floor.
+    use_path_optimisation = hasattr(provider, 'annotate_paths')
+    path_by_idx: dict[int, list[str]] = {}        # token index → full hypernym path
+    structural_by_idx: dict[int, str] = {}        # token index → structural label
+
+    if use_path_optimisation:
+        path_valid_indices, all_paths, all_structural = provider.annotate_paths(token_texts)
+        for ii, path, struct in zip(path_valid_indices, all_paths, all_structural):
+            if struct is not None:
+                structural_by_idx[ii] = struct
+            else:
+                path_by_idx[ii] = path
+        # Rebuild label_by_idx from fixed-depth cut so callers that need raw labels
+        # (e.g. NMI/ARI) still get a consistent flat list.
+        max_depth = getattr(provider, '_max_depth', 7)
+        for ii, path in path_by_idx.items():
+            label_by_idx[ii] = path[min(max_depth, len(path) - 1)] if path else "entity.n.01"
+        for ii, lbl in structural_by_idx.items():
+            label_by_idx[ii] = lbl
+
+    max_depth = getattr(provider, '_max_depth', 7)
+
     annotations: list[ClusterAnnotation] = []
     for idx, cid in enumerate(unique_clusters):
         member_indices = cluster_to_indices[cid]
-        supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
         dominant = None
         dominant_pct = 0.0
-        if supersenses:
-            most_common, count = Counter(supersenses).most_common(1)[0]
-            dominant = most_common
-            dominant_pct = count / len(supersenses)
+        dominant_path = None
+
+        if use_path_optimisation:
+            # Collect paths and structural labels for this cluster's members
+            member_paths = [path_by_idx[i] for i in member_indices if i in path_by_idx]
+            member_structural = [structural_by_idx[i] for i in member_indices if i in structural_by_idx]
+
+            cluster_total = len(member_indices)
+
+            if member_paths:
+                # Full scan over [min_depth, max_depth] — maximize depth × purity.
+                # Only hypernym paths participate; structural labels are excluded so
+                # a handful of "numeric" tokens can't override a semantic majority.
+                min_depth_val = getattr(provider, '_min_depth', 3)
+                best_score = -1.0
+                best_label = None
+                best_pct = 0.0
+                best_depth_seen = -1
+
+                for depth in range(min_depth_val, max_depth + 1):
+                    depth_labels = [p[min(depth, len(p) - 1)] for p in member_paths]
+                    if not depth_labels:
+                        continue
+                    most_common, count = Counter(depth_labels).most_common(1)[0]
+                    purity = count / len(depth_labels)
+                    score = depth * purity
+                    if score > best_score:
+                        best_score = score
+                        best_depth_seen = depth
+                        best_label = most_common
+                        best_pct = purity
+
+                dominant = best_label
+                # Display percentage against the full cluster so 100% means the whole cluster agrees
+                chosen_depth = best_depth_seen if best_depth_seen >= 0 else min_depth_val
+                depth_labels = [p[min(chosen_depth, len(p) - 1)] for p in member_paths]
+                best_count = Counter(depth_labels).get(dominant, 0) if dominant else 0
+                dominant_pct = best_count / cluster_total if cluster_total else 0.0
+                coverage = (len(member_paths) + len(member_structural)) / cluster_total
+            elif member_structural:
+                # No hypernym paths — fall back to dominant structural label
+                most_common, count = Counter(member_structural).most_common(1)[0]
+                dominant = most_common
+                dominant_pct = count / cluster_total if cluster_total else 0.0
+                coverage = len(member_structural) / cluster_total
+            else:
+                dominant = None
+                dominant_pct = 0.0
+                coverage = 0.0
+
+            # Resolve the path for the dominant synset label (for tooltip display)
+            if dominant and "." in dominant:
+                try:
+                    from nltk.corpus import wordnet as wn
+                    syn = wn.synset(dominant)
+                    hp = syn.hypernym_paths()
+                    if hp:
+                        dominant_path = [s.name() for s in min(hp, key=len)]
+                except Exception:
+                    pass
+        else:
+            cluster_total = len(member_indices)
+            supersenses = [label_by_idx[i] for i in member_indices if i in label_by_idx]
+            if supersenses:
+                most_common, count = Counter(supersenses).most_common(1)[0]
+                dominant = most_common
+                dominant_pct = count / cluster_total if cluster_total else 0.0
+                coverage = len(supersenses) / cluster_total
+                if dominant and "." in dominant:
+                    try:
+                        from nltk.corpus import wordnet as wn
+                        syn = wn.synset(dominant)
+                        hp = syn.hypernym_paths()
+                        if hp:
+                            dominant_path = [s.name() for s in min(hp, key=len)]
+                    except Exception:
+                        pass
+            else:
+                dominant_pct = 0.0
+                coverage = 0.0
+
         annotations.append(ClusterAnnotation(
             cluster_id=cid,
             dominant_supersense=dominant,
             dominant_supersense_pct=dominant_pct,
+            coverage=coverage,
+            dominant_path=dominant_path,
         ))
         if progress_callback and idx == len(unique_clusters) // 2:
             progress_callback(0.75, f"Summarizing cluster {cid}...")
@@ -1355,7 +1522,7 @@ def _require_fresh_cluster_state():
 
 
 @router.get("/vocabulary/annotate", response_model=VocabularyAnnotationResponse)
-async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
+async def annotate_vocabulary_clusters(annotator: str = "wordnet", annotator_depth: Optional[int] = None, min_depth: Optional[int] = None, include_structural: bool = False):
     """Annotate clusters using the specified annotator (default: wordnet).
 
     Requires GET /vocabulary/cluster to have been called first.
@@ -1384,11 +1551,19 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
     tracker.set_annotating_vocabulary(len(proj_state["token_texts"]))
     loop = asyncio.get_event_loop()
     try:
+        annotator_kwargs: dict = {}
+        if annotator_depth is not None:
+            annotator_kwargs["depth"] = annotator_depth
+        if min_depth is not None:
+            annotator_kwargs["min_depth"] = min_depth
+        if include_structural:
+            annotator_kwargs["include_structural"] = True
         annotations, valid_indices, _labels = await loop.run_in_executor(
             None,
             lambda: _get_cluster_annotations(
                 cluster_state.labels, proj_state["token_texts"], annotator,
                 progress_callback=lambda pct, msg: tracker.set_model_progress(f"Annotating... {msg}", pct),
+                annotator_kwargs=annotator_kwargs,
             ),
         )
     except RuntimeError as e:
@@ -1405,7 +1580,7 @@ async def annotate_vocabulary_clusters(annotator: str = "wordnet"):
 
 
 @router.get("/vocabulary/validate", response_model=VocabularyValidationResponse)
-async def validate_vocabulary_clusters(annotator: str = "wordnet"):
+async def validate_vocabulary_clusters(annotator: str = "wordnet", annotator_depth: Optional[int] = None, min_depth: Optional[int] = None, include_structural: bool = False):
     """Run NMI/ARI scoring on already-computed clusters.
 
     Requires GET /vocabulary/cluster to have been called first.
@@ -1421,7 +1596,7 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet"):
     """
     from sklearn.metrics import (
         silhouette_score, calinski_harabasz_score,
-        normalized_mutual_info_score, adjusted_rand_score,
+        normalized_mutual_info_score, adjusted_mutual_info_score, adjusted_rand_score,
     )
     import numpy as np
 
@@ -1444,13 +1619,24 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet"):
         sil = float(silhouette_score(pts, lbs, sample_size=sample, random_state=55))
         ch = float(calinski_harabasz_score(pts, lbs))
 
-    # Annotations via registry (single call — reuse indices/labels for NMI/ARI)
+    # Annotations via registry (single call — reuse indices/labels for NMI/AMI/ARI).
+    # label_by_idx is built at fixed max_depth inside _get_cluster_annotations so that
+    # NMI/AMI/ARI are computed against a depth-consistent reference set independent of
+    # per-cluster display depth optimisation (which would introduce circular label leakage).
     tracker = get_status_tracker()
     tracker.set_annotating_vocabulary(len(token_texts))
+    annotator_kwargs: dict = {}
+    if annotator_depth is not None:
+        annotator_kwargs["depth"] = annotator_depth
+    if min_depth is not None:
+        annotator_kwargs["min_depth"] = min_depth
+    if include_structural:
+        annotator_kwargs["include_structural"] = True
     try:
         annotations, valid_indices, wn_labels = await loop.run_in_executor(
             None,
-            lambda: _get_cluster_annotations(cluster_labels, token_texts, annotator),
+            lambda: _get_cluster_annotations(cluster_labels, token_texts, annotator,
+                                             annotator_kwargs=annotator_kwargs),
         )
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
@@ -1462,15 +1648,16 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet"):
     wn_mask = wn_pred != -1
     wn_evaluated = int(wn_mask.sum())
 
-    nmi = ari = None
+    nmi = ami = ari = None
     if wn_evaluated >= 10:
         true_sub = [wn_labels[i] for i in range(len(wn_labels)) if wn_mask[i]]
         pred_sub = wn_pred[wn_mask].tolist()
         nmi = float(normalized_mutual_info_score(true_sub, pred_sub))
+        ami = float(adjusted_mutual_info_score(true_sub, pred_sub))
         ari = float(adjusted_rand_score(true_sub, pred_sub))
 
     metrics = ClusterValidationMetrics(
-        nmi=nmi, ari=ari, silhouette=sil, calinski_harabasz=ch,
+        nmi=nmi, ami=ami, ari=ari, silhouette=sil, calinski_harabasz=ch,
         n_clusters=n_clusters, noise_fraction=cluster_state.noise_fraction,
         wn_labelled_tokens=wn_labelled,
         wn_evaluated_tokens=wn_evaluated,
@@ -1487,21 +1674,30 @@ async def validate_vocabulary_clusters(annotator: str = "wordnet"):
 def _get_cluster_id_for_token(token_id: int) -> int | None:
     """Return the vocabulary cluster ID for a given token ID.
 
-    Looks up the token in the globally-stored VocabularyClusterState.
+    Uses the exact token_id → cluster_id map built at clustering time.
     Preserves noise labels (-1). Returns None if clustering has not been
-    performed, the token_id is out of bounds, or any error occurs.
+    performed or the token is absent from the map.
     """
     try:
         state = get_cluster_state()
         if state is None:
             return None
-        labels = state.labels
-        if token_id < 0 or token_id >= len(labels):
-            return None
-        return int(labels[token_id])
+        return state.token_id_to_cluster.get(token_id)
     except Exception:
         logger.exception("Cluster ID lookup failed for token_id=%s", token_id)
         return None
+
+
+# Maps vocabulary embedding space parameter names (API values, plural) to the
+# canonical step-level tag (singular) used in GenerationStep.embedding_space.
+_VOCAB_SPACE_TO_STEP_SPACE: dict[str, str] = {
+    "input_embeddings": "input_embedding",
+    "last_hidden_states": "last_hidden_state",
+}
+
+# Tracks (vocab_space, frozenset(step_spaces)) pairs already warned about so the
+# mismatch message fires once per session instead of once per generate call.
+_mismatch_warned: set[tuple[str, frozenset]] = set()
 
 
 def _compute_trajectory_positions(
@@ -1510,55 +1706,88 @@ def _compute_trajectory_positions(
     min_dist: float = 0.1,
 ) -> list[list[float] | None]:
     """Compute 3D positions for trajectory steps.
-    
-    Uses vocabulary UMAP transform() if available for consistent coordinates.
-    Falls back to per-trajectory fit_transform() if vocabulary UMAP not fitted.
-    
-    Args:
-        steps: List of GenerationStep objects with embeddings
-        n_neighbors: UMAP n_neighbors (used only for fallback)
-        min_dist: UMAP min_dist parameter (used only for fallback)
-        
-    Returns:
-        List of [x, y, z] positions, or None for steps without embeddings
-    """
-    # Collect embeddings from steps
-    embeddings = []
-    embedding_indices = []  # Track which steps have embeddings
-    
-    for i, step in enumerate(steps):
-        if step.embedding is not None:
-            embeddings.append(step.embedding)
-            embedding_indices.append(i)
-    
-    if len(embeddings) == 0:
-        logger.warning("No embeddings for trajectory positions")
-        return [None] * len(steps)
-    
-    # Use the fitted projection provider for consistent coordinate space
-    if _projection_state is not None:
-        provider = _projection_state["provider"]
-        try:
-            logger.debug("Using %s transform for %d trajectory embeddings",
-                         _projection_state.get("projection_method", "projection"), len(embeddings))
-            positions_3d = provider.transform(np.array(embeddings))
 
+    Routing is determined by each step's embedding_space tag and the vocabulary
+    embedding space in use:
+
+    - "input_embedding" steps: always use the exact token_id → vocabulary-index
+      lookup. The step embedding is the static matrix row that was used to fit
+      the vocabulary UMAP, so transform() would only add approximation error.
+
+    - Contextual steps (e.g. "last_hidden_state") where the vocabulary was fitted
+      on the same space: project via transform() into the fitted UMAP space.
+      This gives each generated token its geometrically correct contextual position.
+
+    - Contextual steps where the vocabulary was fitted on a different space: fall
+      back to the exact token_id lookup and log a warning. Calling transform() with
+      the wrong embedding type is geometrically undefined and silently wrong.
+
+    Falls back to per-trajectory fit_transform() when no vocabulary projection
+    is available.
+    """
+    if _projection_state is not None:
+        token_id_to_index: dict | None = _projection_state.get("token_id_to_index")
+        vocab_embedding_space: str = _projection_state.get("embedding_space", "input_embeddings")
+        # Normalise to the singular tag used on GenerationStep.embedding_space
+        vocab_step_space: str = _VOCAB_SPACE_TO_STEP_SPACE.get(
+            vocab_embedding_space, vocab_embedding_space
+        )
+
+        if token_id_to_index is not None:
+            vocab_positions: np.ndarray = _projection_state["positions"]
             result: list[list[float] | None] = [None] * len(steps)
-            for idx, pos in zip(embedding_indices, positions_3d):
-                result[idx] = pos.tolist()
+            transform_needed: list[tuple[int, list[float]]] = []
+            mismatched_spaces: set[str] = set()
+
+            for i, step in enumerate(steps):
+                if step.embedding_space == "input_embedding":
+                    # Static embedding: exact lookup, no approximation.
+                    idx = token_id_to_index.get(step.token.id)
+                    result[i] = vocab_positions[idx].tolist() if idx is not None else None
+                elif step.embedding is not None:
+                    if step.embedding_space == vocab_step_space:
+                        # Matching contextual space: project into vocabulary UMAP.
+                        transform_needed.append((i, step.embedding))
+                    else:
+                        # Mismatch: projecting the wrong embedding type into this
+                        # UMAP space is geometrically undefined. Fall back to exact
+                        # lookup so positions stay consistent with the vocabulary cloud.
+                        mismatched_spaces.add(step.embedding_space)
+                        idx = token_id_to_index.get(step.token.id)
+                        result[i] = vocab_positions[idx].tolist() if idx is not None else None
+
+            if mismatched_spaces:
+                warn_key = (vocab_embedding_space, frozenset(mismatched_spaces))
+                if warn_key not in _mismatch_warned:
+                    _mismatch_warned.add(warn_key)
+                    logger.warning(
+                        "Embedding space mismatch: vocabulary fitted on '%s' but trajectory "
+                        "carries %s. Falling back to exact token-id lookup. "
+                        "Re-fit the vocabulary using the same embedding space for contextual positions.",
+                        vocab_embedding_space, mismatched_spaces,
+                    )
+
+            if transform_needed:
+                try:
+                    provider = _projection_state["provider"]
+                    indices, embeddings_batch = zip(*transform_needed)
+                    projected = provider.transform(np.array(embeddings_batch))
+                    for idx, pos in zip(indices, projected):
+                        result[idx] = pos.tolist()
+                except Exception as e:
+                    logger.warning("Projection transform() failed for contextual embeddings: %s", e)
+
             return result
-        except Exception as e:
-            logger.warning("Projection transform failed: %s, falling back to fit_transform", e)
-    
-    # Fallback: fit_transform for this trajectory only (old behavior)
-    # Need at least 2 points for UMAP
+
+    # No vocabulary projection — fit_transform on this trajectory only
+    embeddings = [s.embedding for s in steps if s.embedding is not None]
+    embedding_indices = [i for i, s in enumerate(steps) if s.embedding is not None]
+
     if len(embeddings) < 2:
         logger.warning("Not enough embeddings for UMAP (%d), returning None positions", len(embeddings))
         return [None] * len(steps)
-    
-    # Adjust n_neighbors for small datasets
+
     effective_neighbors = min(n_neighbors, len(embeddings) - 1)
-    
     try:
         positions_3d = reduce_dimensions(
             embeddings=embeddings,
@@ -1566,16 +1795,12 @@ def _compute_trajectory_positions(
             n_neighbors=effective_neighbors,
             min_dist=min_dist,
         )
-        
-        # Map positions back to steps
-        result: list[list[float] | None] = [None] * len(steps)
+        result = [None] * len(steps)
         for idx, pos in zip(embedding_indices, positions_3d):
             result[idx] = pos
-        
         return result
-        
     except Exception as e:
-        logger.warning("UMAP reduction failed: %s, returning None positions", e)
+        logger.warning("UMAP reduction failed: %s", e)
         return [None] * len(steps)
 
 
@@ -1596,6 +1821,11 @@ async def generate_trajectory_stream(
     Uses the provider's Top-p/k hybrid sampling path for backward-compatible generation.
     """
     try:
+        # Determine the active embedding space from global _projection_state if available
+        active_space = None
+        if _projection_state is not None:
+            active_space = _projection_state.get("embedding_space")
+
         # Generate full trajectory (provider.generate is synchronous)
         # Run in thread pool to avoid blocking
         loop = asyncio.get_running_loop()
@@ -1609,6 +1839,7 @@ async def generate_trajectory_stream(
                 top_p=top_p,
                 stop_sequences=stop_sequences,
                 repetition_window=repetition_window,
+                embedding_space=active_space,
             )
         )
         

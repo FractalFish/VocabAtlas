@@ -85,7 +85,7 @@ class UMAPProjection(ProjectionProvider):
             "min": 0,
             "max": 2147483647,
             "step": 1,
-            "default": 42,
+            "default": 123,
             "hint": "Reproducibility seed",
         },
     ]
@@ -109,6 +109,7 @@ class UMAPProjection(ProjectionProvider):
         self._reducer: Optional[umap.UMAP] = None
         self._scaler: Optional[StandardScaler] = None
         self._positions: Optional[np.ndarray] = None
+        self._token_ids: Optional[np.ndarray] = None
         self._cache_key: Optional[str] = None
 
     def _get_cache_paths(self, cache_key: str) -> Tuple[Path, Path, Path]:
@@ -128,7 +129,8 @@ class UMAPProjection(ProjectionProvider):
         )
 
     def fit(self, embeddings: np.ndarray, cache_key: str,
-            progress_callback: Optional[Callable[[int, int], None]] = None) -> np.ndarray:
+            progress_callback: Optional[Callable[[int, int], None]] = None,
+            token_ids: Optional[np.ndarray] = None) -> np.ndarray:
         n_samples = embeddings.shape[0]
 
         self._scaler = StandardScaler()
@@ -204,6 +206,7 @@ class UMAPProjection(ProjectionProvider):
                 sys.stdout = _original_stdout
 
         self._cache_key = cache_key
+        self._token_ids = token_ids
         self._save_cache(cache_key)
         return self._positions
 
@@ -223,6 +226,7 @@ class UMAPProjection(ProjectionProvider):
             self._scaler = joblib.load(scaler_path)
             data = np.load(positions_path, allow_pickle=True)
             self._positions = data["positions_3d"]
+            self._token_ids = data.get("token_ids", None)
             self._cache_key = cache_key
             return True
         except Exception as exc:
@@ -238,6 +242,9 @@ class UMAPProjection(ProjectionProvider):
     def get_positions(self) -> Optional[np.ndarray]:
         return self._positions
 
+    def get_token_ids(self) -> Optional[np.ndarray]:
+        return self._token_ids
+
     def _save_cache(self, cache_key: str) -> None:
         if self._reducer is None or self._scaler is None or self._positions is None:
             return
@@ -246,7 +253,10 @@ class UMAPProjection(ProjectionProvider):
         try:
             joblib.dump(self._reducer, umap_path)
             joblib.dump(self._scaler, scaler_path)
-            np.savez_compressed(positions_path, positions_3d=self._positions)
+            save_data = {"positions_3d": self._positions}
+            if self._token_ids is not None:
+                save_data["token_ids"] = self._token_ids
+            np.savez_compressed(positions_path, **save_data)
         except (PermissionError, OSError) as exc:
             logger.error("Failed to save UMAP projection cache: %s", exc)
             raise

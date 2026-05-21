@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../hooks/useStore'
 import { useResizable } from '../hooks/useResizable'
-import { getClusterPaletteColor, supersenseCSSColor, formatTokenText } from '../utils/clusterColors'
+import { getClusterPaletteColor, supersenseCSSColor, formatTokenText, shortLabel, pathTooltip } from '../utils/clusterColors'
 import { api } from '../services/api'
 import './ClusterSidebar.css'
 
@@ -9,9 +9,17 @@ function pct(v: number) { return (v * 100).toFixed(1) + '%' }
 function fmt(v: number | null, decimals = 3) {
   return v === null ? '—' : v.toFixed(decimals)
 }
-function metricQuality(value: number | null, good: number, mid: number) {
-  if (value === null) return ''
+function metricQuality(value: number | null, good: number, mid: number, active = true) {
+  if (!active || value === null) return ''
   return value >= good ? 'metric-good' : value >= mid ? 'metric-mid' : 'metric-poor'
+}
+
+
+const ANNOTATOR_LABELS: Record<string, string> = {
+  wordnet:            'WordNet Concepts',
+  wordnet_supersense: 'WordNet Supersenses',
+  pos:                'POS Tags',
+  token_type:         'Token Type',
 }
 
 export const ClusterSidebar: React.FC = () => {
@@ -37,6 +45,8 @@ export const ClusterSidebar: React.FC = () => {
   const setValidationResult     = useStore(s => s.setValidationResult)
   const setValidationLoading    = useStore(s => s.setValidationLoading)
   const setValidationError      = useStore(s => s.setValidationError)
+  const clearClusterResult      = useStore(s => s.clearClusterResult)
+  const clearAnnotationResult   = useStore(s => s.clearAnnotationResult)
   const hoveredVocabTokenId        = useStore(s => s.hoveredVocabTokenId)
   const setHoveredVocabTokenId     = useStore(s => s.setHoveredVocabTokenId)
   const selectedVocabTokenIds      = useStore(s => s.selectedVocabTokenIds)
@@ -46,6 +56,14 @@ export const ClusterSidebar: React.FC = () => {
   const [isOpen, setIsOpen] = useState(true)
   const [search, setSearch] = useState('')
   const [expandedClusterIds, setExpandedClusterIds] = useState<Set<number>>(new Set())
+  const [clusterTokenSearch, setClusterTokenSearch] = useState<Record<number, string>>({})
+  const [clusterTokenPage, setClusterTokenPage] = useState<Record<number, number>>({})
+  const TOKEN_PAGE_SIZE = 100
+  const [selectedAnnotator, setSelectedAnnotator] = useState<string>('wordnet')
+  const [hypernymDepth, setHypernymDepth] = useState<number>(7)
+  const [hypernymMinDepth, setHypernymMinDepth] = useState<number>(3)
+  // min_purity removed from UI — backend default (0.4) is sufficient
+  const [includeStructural, setIncludeStructural] = useState<boolean>(false)
 
   const listRef  = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Record<number, HTMLDivElement | null>>({})
@@ -58,10 +76,10 @@ export const ClusterSidebar: React.FC = () => {
   const metrics = validationResult?.metrics ?? null
 
   const annotationMap = useMemo(() => {
-    const m = new Map<number, { supersense: string | null; pct: number }>()
+    const m = new Map<number, { label: string | null; pct: number; coverage: number; path: string[] | null }>()
     const source = annotationResult?.clusterAnnotations ?? validationResult?.clusterAnnotations
     source?.forEach(a => {
-      m.set(a.clusterId, { supersense: a.dominantSupersense, pct: a.dominantSupersensePct })
+      m.set(a.clusterId, { label: a.dominantSupersense, pct: a.dominantSupersensePct, coverage: a.coverage, path: a.dominantPath ?? null })
     })
     return m
   }, [annotationResult, validationResult])
@@ -76,15 +94,31 @@ export const ClusterSidebar: React.FC = () => {
     return m
   }, [vocabularyPositions, tokenClusterIds])
 
+  const visualizationParams = useStore(s => s.visualizationParams)
+
   const clusterBoundsMap = useMemo(() => {
     const m = new Map<number, { centroid: [number, number, number]; radius: number }>()
     if (!vocabularyPositions) return m
+    const tokens = vocabularyPositions.tokens
+    const spread = visualizationParams.vocabSpread
+    const centroid = tokens.reduce(
+      (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+      { x: 0, y: 0, z: 0 }
+    )
+    centroid.x /= tokens.length
+    centroid.y /= tokens.length
+    centroid.z /= tokens.length
+    const scalePos = (p: [number, number, number]): [number, number, number] => [
+      centroid.x + (p[0] - centroid.x) * spread,
+      centroid.y + (p[1] - centroid.y) * spread,
+      centroid.z + (p[2] - centroid.z) * spread,
+    ]
     const accumulator = new Map<number, { sx: number; sy: number; sz: number; indices: number[] }>()
     tokenClusterIds.forEach((cid, i) => {
       if (cid === -1) return
       if (!accumulator.has(cid)) accumulator.set(cid, { sx: 0, sy: 0, sz: 0, indices: [] })
       const acc = accumulator.get(cid)!
-      const [x, y, z] = vocabularyPositions.tokens[i].position
+      const [x, y, z] = scalePos(vocabularyPositions.tokens[i].position)
       acc.sx += x; acc.sy += y; acc.sz += z; acc.indices.push(i)
     })
     accumulator.forEach((acc, cid) => {
@@ -92,14 +126,14 @@ export const ClusterSidebar: React.FC = () => {
       const cx = acc.sx / n, cy = acc.sy / n, cz = acc.sz / n
       let maxR = 0
       acc.indices.forEach(i => {
-        const [x, y, z] = vocabularyPositions.tokens[i].position
+        const [x, y, z] = scalePos(vocabularyPositions.tokens[i].position)
         const d = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2)
         if (d > maxR) maxR = d
       })
       m.set(cid, { centroid: [cx, cy, cz], radius: Math.max(maxR, 1) })
     })
     return m
-  }, [vocabularyPositions, tokenClusterIds])
+  }, [vocabularyPositions, tokenClusterIds, visualizationParams.vocabSpread])
 
   // cluster id → actual member tokens (avoids ambiguous text lookup)
   const clusterMembers = useMemo(() => {
@@ -124,11 +158,42 @@ export const ClusterSidebar: React.FC = () => {
     return seen
   }, [trajectory.steps, tokenIdToCluster])
 
+  // Clear stale results when annotator or WordNet depth changes so prior results don't mislead
+  useEffect(() => {
+    setAnnotationResult(null)
+    setValidationResult(null)
+    setAnnotationError(null)
+    setValidationError(null)
+  }, [selectedAnnotator, hypernymDepth, hypernymMinDepth, includeStructural]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const isWordNetConcepts = selectedAnnotator === 'wordnet'
+  const isWordNetSupersenses = selectedAnnotator === 'wordnet_supersense'
+  const isWordNet = isWordNetConcepts || isWordNetSupersenses
+
+  // Map UI choices to backend annotator keys
+  const resolvedAnnotator = isWordNetConcepts
+    ? 'wordnet_synset'
+    : isWordNetSupersenses
+      ? 'wordnet'
+      : selectedAnnotator
+  const resolvedDepth = isWordNetConcepts ? hypernymDepth : undefined
+  // Human-readable label for metric cards
+  const annotatorDisplayLabel = isWordNetConcepts
+    ? `WordNet Concepts (depth ${hypernymMinDepth}–${hypernymDepth})`
+    : isWordNetSupersenses
+      ? 'WordNet Supersenses'
+      : (ANNOTATOR_LABELS[selectedAnnotator] ?? selectedAnnotator)
+
   const handleAnnotate = async () => {
     setAnnotationLoading(true)
     setAnnotationError(null)
     try {
-      const result = await api.annotateVocabulary()
+      const result = await api.annotateVocabulary(
+        resolvedAnnotator,
+        resolvedDepth,
+        isWordNetConcepts ? includeStructural : undefined,
+        isWordNetConcepts ? hypernymMinDepth : undefined,
+      )
       setAnnotationResult(result)
     } catch (err: unknown) {
       setAnnotationError(err instanceof Error ? err.message : 'Annotation failed')
@@ -141,9 +206,14 @@ export const ClusterSidebar: React.FC = () => {
     setValidationLoading(true)
     setValidationError(null)
     try {
-      const result = await api.validateVocabulary()
+      const result = await api.validateVocabulary(
+        resolvedAnnotator,
+        resolvedDepth,
+        isWordNetConcepts ? includeStructural : undefined,
+        isWordNetConcepts ? hypernymMinDepth : undefined,
+      )
       setAnnotationResult({
-        annotator: 'wordnet',
+        annotator: selectedAnnotator,
         clusterAnnotations: result.clusterAnnotations,
         wnLabelledTokens: result.metrics.wnLabelledTokens,
         totalTokens,
@@ -177,7 +247,7 @@ export const ClusterSidebar: React.FC = () => {
   const filteredClusters = clusters.filter(c => {
     if (!search) return true
     const term = search.toLowerCase()
-    if (annotationMap.get(c.id)?.supersense?.toLowerCase().includes(term)) return true
+    if (annotationMap.get(c.id)?.label?.toLowerCase().includes(term)) return true
     return c.topTokens.some(t => t.toLowerCase().includes(term))
   })
 
@@ -201,7 +271,16 @@ export const ClusterSidebar: React.FC = () => {
         <div className="cluster-sidebar-header">
           <div className="cluster-sidebar-title-row">
             <h2>Clusters</h2>
-            <span className="cluster-count-badge">{nClusters}</span>
+            <div className="cluster-header-actions">
+              <span className="cluster-count-badge">{nClusters}</span>
+              <button
+                className="cluster-clear-btn"
+                onClick={clearClusterResult}
+                title="Clear clusters"
+              >
+                ✕
+              </button>
+            </div>
           </div>
 
           <div className="cluster-noise-row">
@@ -212,8 +291,18 @@ export const ClusterSidebar: React.FC = () => {
             <span>{pct(noiseFraction)}</span>
           </div>
 
-          {/* Annotation + validation */}
+          {/* Annotator selector */}
           <div className="cluster-annotation-row">
+            <select
+              className="cluster-annotator-select"
+              value={selectedAnnotator}
+              onChange={e => setSelectedAnnotator(e.target.value)}
+              disabled={annotationLoading || validationLoading}
+            >
+              {Object.entries(ANNOTATOR_LABELS).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
             <button
               className={`cluster-annotate-btn ${annotationLoading ? 'loading' : ''}`}
               onClick={handleAnnotate}
@@ -228,12 +317,74 @@ export const ClusterSidebar: React.FC = () => {
             >
               {validationLoading ? 'Validating…' : 'Validate'}
             </button>
-            {annotationResult && (
-              <span className="cluster-annotation-coverage">
-                {pct(annotationResult.wnLabelledTokens / totalTokens)} labelled
-              </span>
+            {(annotationResult || validationResult) && (
+              <button
+                className="cluster-clear-annotations-btn"
+                onClick={clearAnnotationResult}
+                title="Clear annotations"
+              >
+                ✕
+              </button>
             )}
           </div>
+
+          {/* WordNet Concept parameters — only for the synset annotator */}
+          {isWordNetConcepts && (
+            <div className="cluster-annotation-params">
+              <label className="cluster-depth-label" title="Minimum search depth — prevents the optimizer from picking a trivially shallow ancestor like 'entity' that would have near-100% purity but no semantic value.">
+                min depth
+                <input
+                  type="number"
+                  className="cluster-depth-input"
+                  min={1}
+                  max={hypernymDepth}
+                  value={hypernymMinDepth}
+                  onChange={e => setHypernymMinDepth(Math.max(1, Math.min(hypernymDepth, parseInt(e.target.value) || 3)))}
+                  disabled={annotationLoading || validationLoading}
+                />
+              </label>
+              <label className="cluster-depth-label" title="Maximum search depth in the WordNet hypernym tree. The optimizer scores all depths in [min, max] by depth × purity and picks the winner per cluster — so this caps specificity rather than fixing it globally.">
+                max depth
+                <input
+                  type="number"
+                  className="cluster-depth-input"
+                  min={hypernymMinDepth}
+                  max={15}
+                  value={hypernymDepth}
+                  onChange={e => setHypernymDepth(Math.max(hypernymMinDepth, Math.min(15, parseInt(e.target.value) || 7)))}
+                  disabled={annotationLoading || validationLoading}
+                />
+              </label>
+              <label
+                className="cluster-depth-label"
+                title="Include structural labels (numeric, punctuation) for tokens WordNet cannot cover. Widens NMI/ARI coverage but introduces a mixed taxonomy — note this in the thesis if enabled."
+              >
+                <input
+                  type="checkbox"
+                  checked={includeStructural}
+                  onChange={e => setIncludeStructural(e.target.checked)}
+                  disabled={annotationLoading || validationLoading}
+                  style={{ marginRight: '0.2rem' }}
+                />
+                +struct
+              </label>
+            </div>
+          )}
+          {annotationResult && (
+            <div className="cluster-annotation-coverage">
+              {selectedAnnotator === 'token_type'
+                ? '100% coverage'
+                : `${pct(annotationResult.wnLabelledTokens / totalTokens)} labelled`}
+              {metrics?.wnEvaluatedTokens != null && annotationResult.wnLabelledTokens > 0 && (
+                <span
+                  title="Fraction of labelled tokens that are in non-noise clusters — only these contribute to NMI/ARI"
+                  style={{ marginLeft: '0.4rem' }}
+                >
+                  · {pct(metrics.wnEvaluatedTokens / annotationResult.wnLabelledTokens)} in clusters
+                </span>
+              )}
+            </div>
+          )}
           {annotationError && (
             <div className="cluster-annotation-error">{annotationError}</div>
           )}
@@ -244,20 +395,28 @@ export const ClusterSidebar: React.FC = () => {
           {metrics && (
             <div className="metrics-grid">
               <div
-                className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25)}`}
-                title="Normalised Mutual Information — how well cluster assignments align with WordNet supersense labels. Range [0–1]; higher is better."
+                className={`metric-card ${metricQuality(metrics.nmi, 0.5, 0.25, isWordNet)}`}
+                title={`Normalised Mutual Information — cluster alignment with ${annotatorDisplayLabel} labels. Range [0–1]; higher is better. Note: NMI is biased upward by label count — compare with AMI to detect inflation.`}
               >
                 <span className="metric-label">NMI</span>
                 <span className="metric-value">{fmt(metrics.nmi, 2)}</span>
-                <span className="metric-sub">vs WordNet [0–1]</span>
+                <span className="metric-sub">vs {annotatorDisplayLabel} [0–1]</span>
               </div>
               <div
-                className={`metric-card ${metricQuality(metrics.ari, 0.5, 0.25)}`}
-                title="Adjusted Rand Index — cluster/WordNet agreement corrected for chance. Range [−1–1]; higher is better (0 = random)."
+                className={`metric-card ${metricQuality(metrics.ami, 0.4, 0.15, isWordNet)}`}
+                title={`Adjusted Mutual Information — NMI corrected for label-count bias. Use this alongside NMI: if AMI << NMI the improvement may be from more granular labels rather than better clustering.`}
+              >
+                <span className="metric-label">AMI</span>
+                <span className="metric-value">{fmt(metrics.ami, 2)}</span>
+                <span className="metric-sub">vs {annotatorDisplayLabel} [0–1]</span>
+              </div>
+              <div
+                className={`metric-card ${metricQuality(metrics.ari, 0.5, 0.25, isWordNet)}`}
+                title={`Adjusted Rand Index — cluster/${annotatorDisplayLabel} agreement corrected for chance. Range [−1–1]; higher is better (0 = random). Thresholds calibrated for WordNet only.`}
               >
                 <span className="metric-label">ARI</span>
                 <span className="metric-value">{fmt(metrics.ari, 2)}</span>
-                <span className="metric-sub">vs WordNet [−1–1]</span>
+                <span className="metric-sub">vs {annotatorDisplayLabel} [−1–1]</span>
               </div>
               {metrics.silhouette !== null && (
                 <div
@@ -296,9 +455,9 @@ export const ClusterSidebar: React.FC = () => {
                     className="cluster-visit-chip"
                     style={{ borderColor: getClusterPaletteColor(cid, clusterResult.clusters) }}
                     onClick={() => setSelectedClusterIds([cid])}
-                    title={ann?.supersense ?? `Cluster ${cid}`}
+                    title={pathTooltip(ann?.label, ann?.path) || `Cluster ${cid}`}
                   >
-                    {ann?.supersense?.split('.')[1] ?? cid}
+                    {shortLabel(ann?.label) || cid}
                   </button>
                 )
               })}
@@ -307,7 +466,7 @@ export const ClusterSidebar: React.FC = () => {
 
           <input
             className="cluster-search"
-            placeholder="Filter by token or supersense…"
+            placeholder="Filter by token or label…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -336,7 +495,7 @@ export const ClusterSidebar: React.FC = () => {
                           return next
                         })
                       } else {
-                        setSelectedClusterIds([cluster.id])
+                        // Regular click: only expand/collapse, no persistent selection
                         setExpandedClusterIds(prev => {
                           const next = new Set(prev)
                           if (next.has(cluster.id)) next.delete(cluster.id)
@@ -355,14 +514,28 @@ export const ClusterSidebar: React.FC = () => {
                     </span>
                     <span
                       className="cluster-supersense"
-                      style={ann?.supersense ? { color: supersenseCSSColor(ann.supersense) } : { color: '#555' }}
+                      style={ann?.label ? { color: supersenseCSSColor(ann.label) } : { color: '#555' }}
+                      title={pathTooltip(ann?.label, ann?.path) || undefined}
                     >
-                      {ann?.supersense ?? `Cluster ${cluster.id}`}
-                      {ann?.supersense && (
-                        <span className="supersense-pct"> {pct(ann.pct)}</span>
+                      {shortLabel(ann?.label) || `Cluster ${cluster.id}`}
+                      {ann?.label && (
+                        <span
+                          className="supersense-pct"
+                          title={`Fraction of all ${cluster.size} tokens that match the dominant label`}
+                        >
+                          {' '}{pct(ann.pct)}
+                        </span>
+                      )}
+                      {ann?.label != null && ann.coverage > 0 && (
+                        <span
+                          className="supersense-coverage"
+                          title={`${Math.round(ann.coverage * cluster.size)} of ${cluster.size} tokens received a label`}
+                        >
+                          {' '}({Math.round(ann.coverage * cluster.size)}/{cluster.size} annotated)
+                        </span>
                       )}
                     </span>
-                    <span className="cluster-size">{cluster.size.toLocaleString()}</span>
+                    <span className="cluster-size">{cluster.size.toLocaleString()} · {pct(cluster.size / totalTokens)}</span>
                     {vocabularyPositions && (
                       <button
                         className="cluster-focus-btn"
@@ -382,9 +555,6 @@ export const ClusterSidebar: React.FC = () => {
 
                   {isExpanded && (
                     <div className="cluster-item-detail">
-                      <div className="cluster-item-stats">
-                        {cluster.size.toLocaleString()} tokens · {pct(cluster.size / totalTokens)} of vocab
-                      </div>
 
                       {trajectoryVisits.includes(cluster.id) && (
                         <div>
@@ -403,9 +573,8 @@ export const ClusterSidebar: React.FC = () => {
                                       e.stopPropagation()
                                       if (e.ctrlKey || e.metaKey) {
                                         toggleSelectedStepIndex(s.step)
-                                      } else {
-                                        setSelectedStepIndices([s.step])
                                       }
+                                      // Regular click does nothing — selection is only via Ctrl+click
                                     }}
                                   >
                                     <span className="cluster-step-num">{s.step + 1}</span>
@@ -422,35 +591,84 @@ export const ClusterSidebar: React.FC = () => {
                         <div className="cluster-item-section-label">
                           Tokens
                           <span className="cluster-token-count">
-                            {cluster.topTokens.length < cluster.size
-                              ? ` (${cluster.topTokens.length} of ${cluster.size.toLocaleString()})`
-                              : ` (${cluster.size.toLocaleString()})`}
+                            {` (${cluster.size.toLocaleString()})`}
                           </span>
                         </div>
-                        <div className="cluster-token-grid">
-                          {clusterMembers.get(cluster.id)?.slice(0, 100).map((tok) => {
-                            const isHovered = hoveredVocabTokenId === tok.id
-                            const isSelected = selectedVocabTokenIds.includes(tok.id)
-                            return (
-                              <span
-                                key={tok.id}
-                                className={`cluster-token-chip ${isHovered ? 'hovered' : ''} ${isSelected ? 'selected' : ''}`}
-                                onMouseEnter={() => setHoveredVocabTokenId(tok.id)}
-                                onMouseLeave={() => setHoveredVocabTokenId(null)}
-                                onClick={e => {
-                                  e.stopPropagation()
-                                  if (e.ctrlKey || e.metaKey) {
-                                    toggleSelectedVocabTokenId(tok.id)
-                                  } else {
-                                    setSelectedVocabTokenIds([tok.id])
-                                  }
-                                }}
-                              >
-                                {formatTokenText(tok.text)}
-                              </span>
-                            )
-                          })}
-                        </div>
+                        {/* Per-cluster token search */}
+                        <input
+                          className="cluster-token-search"
+                          placeholder="Search tokens…"
+                          value={clusterTokenSearch[cluster.id] || ''}
+                          onChange={e => {
+                            setClusterTokenSearch(prev => ({ ...prev, [cluster.id]: e.target.value }))
+                            setClusterTokenPage(prev => ({ ...prev, [cluster.id]: 0 }))
+                          }}
+                          onClick={e => e.stopPropagation()}
+                        />
+                        {(() => {
+                          const allTokens = clusterMembers.get(cluster.id) ?? []
+                          const term = (clusterTokenSearch[cluster.id] || '').toLowerCase().trim()
+                          const filtered = term
+                            ? allTokens.filter(tok => tok.text.toLowerCase().includes(term))
+                            : allTokens
+                          const page = clusterTokenPage[cluster.id] || 0
+                          const totalPages = Math.max(1, Math.ceil(filtered.length / TOKEN_PAGE_SIZE))
+                          const currentPage = Math.min(page, totalPages - 1)
+                          const start = currentPage * TOKEN_PAGE_SIZE
+                          const end = Math.min(start + TOKEN_PAGE_SIZE, filtered.length)
+                          const pageTokens = filtered.slice(start, end)
+
+                          return (
+                            <>
+                              <div className="cluster-token-grid">
+                                {pageTokens.map((tok) => {
+                                  const isHovered = hoveredVocabTokenId === tok.id
+                                  const isSelected = selectedVocabTokenIds.includes(tok.id)
+                                  return (
+                                    <span
+                                      key={tok.id}
+                                      className={`cluster-token-chip ${isHovered ? 'hovered' : ''} ${isSelected ? 'selected' : ''}`}
+                                      onMouseEnter={() => setHoveredVocabTokenId(tok.id)}
+                                      onMouseLeave={() => setHoveredVocabTokenId(null)}
+                                      onClick={e => {
+                                        e.stopPropagation()
+                                        if (e.ctrlKey || e.metaKey) {
+                                          toggleSelectedVocabTokenId(tok.id)
+                                        }
+                                        // Regular click does nothing — selection is only via Ctrl+click
+                                      }}
+                                    >
+                                      {formatTokenText(tok.text)}
+                                    </span>
+                                  )
+                                })}
+                              </div>
+                              {filtered.length > TOKEN_PAGE_SIZE && (
+                                <div className="cluster-token-pagination">
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setClusterTokenPage(prev => ({ ...prev, [cluster.id]: Math.max(0, currentPage - 1) }))
+                                    }}
+                                    disabled={currentPage === 0}
+                                  >
+                                    ← Prev
+                                  </button>
+                                  <span>{start + 1}–{end} of {filtered.length.toLocaleString()}</span>
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setClusterTokenPage(prev => ({ ...prev, [cluster.id]: Math.min(totalPages - 1, currentPage + 1) }))
+                                    }}
+                                    disabled={currentPage >= totalPages - 1}
+                                  >
+                                    Next →
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )
+                        })()}
                       </div>
                     </div>
                   )}

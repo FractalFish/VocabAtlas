@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { Html } from '@react-three/drei'
 
@@ -21,6 +20,7 @@ interface ChunkedLODPointCloudProps {
   clusterData?: ClusterData
   onPointClick?: (index: number) => void
   onClusterClick?: (clusterIndex: number) => void
+  opacity?: number
 }
 
 interface Chunk {
@@ -127,72 +127,8 @@ function createChunks(
 }
 
 // Single chunk with LOD based on camera distance
-function ChunkLOD({
-  chunk,
-  lodDistances,
-  cameraPosition,
-  onPointClick,
-}: {
-  chunk: Chunk
-  lodDistances: [number, number, number, number]
-  cameraPosition: THREE.Vector3
-  onPointClick?: (index: number) => void
-}) {
-  const distance = cameraPosition.distanceTo(chunk.centroid)
-  
-  // Determine LOD level based on distance
-  // lodDistances = [d0, d1, d2, d3] defines 4 levels:
-  // 0 = high detail (distance < d1), 1 = medium (d1 <= distance < d2), 
-  // 2 = low (d2 <= distance < d3), 3 = minimal (distance >= d3)
-  let lodLevel: number
-  if (distance < lodDistances[1]) {
-    lodLevel = 0  // High detail
-  } else if (distance < lodDistances[2]) {
-    lodLevel = 1  // Medium
-  } else if (distance < lodDistances[3]) {
-    lodLevel = 2  // Low
-  } else {
-    lodLevel = 3  // Minimal
-  }
-  
-  const geometry = useMemo(() => {
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(chunk.positions, 3))
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(chunk.colors, 3))
-    return geo
-  }, [chunk])
-  
-  // Dispose geometry on unmount to prevent memory leaks
-  useEffect(() => {
-    return () => {
-      geometry.dispose()
-    }
-  }, [geometry])
-  
-  // High detail: instanced spheres (only for small chunks nearby)
-  if (lodLevel === 0 && chunk.count < 1000) {
-    return <HighDetailChunk chunk={chunk} onPointClick={onPointClick} />
-  }
-  
-  // All other levels: points with varying sizes
-  const pointSize = lodLevel === 0 ? 0.08 : lodLevel === 1 ? 0.05 : lodLevel === 2 ? 0.03 : 0.015
-  const opacity = lodLevel === 3 ? 0.3 : lodLevel === 2 ? 0.5 : 0.7
-  
-  return (
-    <points geometry={geometry}>
-      <pointsMaterial 
-        size={pointSize} 
-        vertexColors 
-        sizeAttenuation 
-        transparent 
-        opacity={opacity}
-      />
-    </points>
-  )
-}
-
-// High detail instanced spheres for nearby chunks
-function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?: (index: number) => void }) {
+// High detail instanced spheres — always rendered, LOD disabled
+function HighDetailChunk({ chunk, onPointClick, opacity = 1.0 }: { chunk: Chunk; onPointClick?: (index: number) => void; opacity?: number }) {
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const tempObject = useMemo(() => new THREE.Object3D(), [])
   const tempColor = useMemo(() => new THREE.Color(), [])
@@ -212,13 +148,15 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
       meshRef.current.setColorAt(i, tempColor)
     }
     meshRef.current.instanceMatrix.needsUpdate = true
-    if (meshRef.current.instanceColor) meshRef.current.instanceColor.needsUpdate = true
+    // instanceColor is guaranteed to exist after setColorAt calls above
+    meshRef.current.instanceColor!.needsUpdate = true
   }, [chunk, tempObject, tempColor])
-  
+
   return (
     <instancedMesh
       ref={meshRef}
       args={[undefined, undefined, chunk.count]}
+      frustumCulled={false}
       onClick={(e) => {
         if (onPointClick && e.instanceId !== undefined) {
           e.stopPropagation()
@@ -226,8 +164,12 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
         }
       }}
     >
-      <sphereGeometry args={[0.04, 6, 6]} />
-      <meshBasicMaterial vertexColors />
+      {/* 8 segments → smoother sphere, less hexagonal. 6 was visibly low-poly. */}
+      <sphereGeometry args={[0.04, 8, 8]} />
+      {/* White base color so instance colors (set via setColorAt) show correctly.
+          vertexColors=true is wrong here: sphereGeometry has no vertex colors,
+          and it conflicts with InstancedMesh instanceColor, causing black. */}
+      <meshBasicMaterial color="#ffffff" transparent opacity={opacity} />
     </instancedMesh>
   )
 }
@@ -284,118 +226,28 @@ export function ChunkedLODPointCloud({
   colors,
   count,
   chunkSize = 500,
-  lodDistances = [0, 10, 25, 50],  // 4 boundaries for 4 LOD levels
-  clusterThreshold = 80,
   clusterData,
   onPointClick,
   onClusterClick,
+  opacity = 1.0,
 }: ChunkedLODPointCloudProps) {
-  const { camera } = useThree()
-  const [cameraPosition, setCameraPosition] = useState(() => camera.position.clone())
-  const [showClusters, setShowClusters] = useState(false)
-  const frameCountRef = useRef(0)
-  
-  // Compute overall centroid of all points
-  const overallCentroid = useMemo(() => {
-    if (count === 0) return new THREE.Vector3()
-    let sumX = 0, sumY = 0, sumZ = 0
-    for (let i = 0; i < count; i++) {
-      sumX += positions[i * 3]
-      sumY += positions[i * 3 + 1]
-      sumZ += positions[i * 3 + 2]
-    }
-    return new THREE.Vector3(sumX / count, sumY / count, sumZ / count)
-  }, [positions, count])
-  
-  // Parse cluster data — compute proportional radii from sizes
-  const clusterNodes = useMemo(() => {
-    if (!clusterData) return []
-    const { centroids, labels, colors: clusterColors, sizes } = clusterData
-    const numClusters = labels.length
-
-    // Compute median cluster size for normalisation
-    let median = 1
-    if (sizes && sizes.length > 0) {
-      const sorted = Array.from(sizes).sort((a, b) => a - b)
-      median = sorted[Math.floor(sorted.length / 2)] || 1
-    }
-
-    const BASE_RADIUS = 1.0
-    const nodes: { position: THREE.Vector3; label: string; color: THREE.Color; radius: number }[] = []
-    for (let i = 0; i < numClusters; i++) {
-      const rawSize = sizes ? sizes[i] : median
-      const radius = Math.max(0.4, Math.min(2.5, BASE_RADIUS * Math.sqrt(rawSize / median)))
-      nodes.push({
-        position: new THREE.Vector3(
-          centroids[i * 3],
-          centroids[i * 3 + 1],
-          centroids[i * 3 + 2]
-        ),
-        label: labels[i],
-        color: new THREE.Color(
-          clusterColors[i * 3],
-          clusterColors[i * 3 + 1],
-          clusterColors[i * 3 + 2]
-        ),
-        radius,
-      })
-    }
-    return nodes
-  }, [clusterData])
-  
   // Create chunks once when data changes
-  const chunks = useMemo(() => 
+  const chunks = useMemo(() =>
     createChunks(positions, colors, count, chunkSize),
     [positions, colors, count, chunkSize]
   )
-  
-  // Update camera position and cluster visibility
-  useFrame(() => {
-    frameCountRef.current++
-    if (frameCountRef.current % 10 === 0) {  // Update every 10 frames (~6 FPS LOD updates)
-      const dist = camera.position.distanceTo(cameraPosition)
-      if (dist > 2) {  // Only update if camera moved significantly
-        setCameraPosition(camera.position.clone())
-      }
-    }
-    // Update cluster visibility based on camera distance to overall centroid
-    const distanceToCentroid = camera.position.distanceTo(overallCentroid)
-    const shouldShowClusters = clusterData ? distanceToCentroid > clusterThreshold : false
-    if (shouldShowClusters !== showClusters) {
-      setShowClusters(shouldShowClusters)
-    }
-  })
-  
+
   if (count === 0) return null
-  
-  // Render cluster nodes when zoomed out
-  if (showClusters && clusterNodes.length > 0) {
-    return (
-      <group>
-        {clusterNodes.map((node, idx) => (
-          <ClusterNode
-            key={idx}
-            position={node.position}
-            label={node.label}
-            color={node.color}
-            radius={node.radius}
-            onClick={onClusterClick ? () => onClusterClick(idx) : undefined}
-          />
-        ))}
-      </group>
-    )
-  }
-  
-  // Otherwise render chunked LOD points
+
+  // Always render instanced spheres — LOD disabled per thesis requirements
   return (
     <group>
       {chunks.map((chunk, idx) => (
-        <ChunkLOD
+        <HighDetailChunk
           key={idx}
           chunk={chunk}
-          lodDistances={lodDistances}
-          cameraPosition={cameraPosition}
           onPointClick={onPointClick}
+          opacity={opacity}
         />
       ))}
     </group>

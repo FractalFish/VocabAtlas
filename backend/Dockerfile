@@ -35,10 +35,11 @@ COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --link-mode=copy --system -r requirements.txt
 
-# Pre-install NLTK corpora required by the WordNet annotation provider
+# Pre-install NLTK corpora required by annotation providers
 RUN python - <<'EOF'
 import nltk, zipfile, os
 dl = '/usr/share/nltk_data'
+# WordNet — required by WordNetAnnotationProvider
 for pkg in ('wordnet', 'omw-1.4'):
     nltk.download(pkg, download_dir=dl)
     zip_path = f'{dl}/corpora/{pkg}.zip'
@@ -46,6 +47,12 @@ for pkg in ('wordnet', 'omw-1.4'):
     if os.path.exists(zip_path) and not os.path.exists(dir_path):
         with zipfile.ZipFile(zip_path) as zf:
             zf.extractall(f'{dl}/corpora/')
+# Averaged perceptron tagger — required by POSTagAnnotationProvider
+for pkg in ('averaged_perceptron_tagger', 'averaged_perceptron_tagger_eng'):
+    try:
+        nltk.download(pkg, download_dir=dl, quiet=True)
+    except Exception:
+        pass
 EOF
 
 # Copy application code

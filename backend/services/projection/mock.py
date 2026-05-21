@@ -15,7 +15,7 @@ class MockProjection(ProjectionProvider):
         self._cache_key: Optional[str] = None
 
     def fit(self, embeddings: np.ndarray, cache_key: str,
-            progress_callback = None) -> np.ndarray:
+            progress_callback = None, token_ids = None) -> np.ndarray:
         n_samples = embeddings.shape[0]
         base = np.arange(n_samples, dtype=np.float32)
         positions = np.stack([base, base * 0.5, -base], axis=1)

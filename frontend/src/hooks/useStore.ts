@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 import type { Embedding, LODConfig, TrajectoryState, TrajectoryStep, VocabularyPositions, VocabularyClusterResult, VocabularyValidationResult, VocabularyAnnotationResult } from '../types'
 
 interface VisualizationParams {
@@ -7,8 +8,11 @@ interface VisualizationParams {
   textOpacity: number
   labelFadeDistance: number
   lodDistances: [number, number, number, number]
-  nodeOverlapSpread: number
+  vocabSpread: number
   showTopKAlternatives: boolean
+  showTopKOnInteractionOnly: boolean
+  pointOpacity: number
+  connectionOpacity: number
 }
 
 interface GenerationParams {
@@ -110,16 +114,19 @@ interface AppState {
   setVocabularyPositions: (positions: VocabularyPositions | null) => void
   setVocabularyLoading: (loading: boolean) => void
   setVocabularyError: (error: string | null) => void
+  clearVocabularyPositions: () => void
 
   // Cluster actions
   setClusterResult: (result: VocabularyClusterResult | null) => void
   setClusterLoading: (loading: boolean) => void
   setClusterError: (error: string | null) => void
+  clearClusterResult: () => void
 
   // Annotation actions
   setAnnotationResult: (result: VocabularyAnnotationResult | null) => void
   setAnnotationLoading: (loading: boolean) => void
   setAnnotationError: (error: string | null) => void
+  clearAnnotationResult: () => void
 
   // Validation actions
   setValidationResult: (result: VocabularyValidationResult | null) => void
@@ -135,8 +142,11 @@ interface AppState {
   setTextOpacity: (textOpacity: number) => void
   setLabelFadeDistance: (labelFadeDistance: number) => void
   setLodDistances: (lodDistances: [number, number, number, number]) => void
-  setNodeOverlapSpread: (nodeOverlapSpread: number) => void
+  setVocabSpread: (vocabSpread: number) => void
   setShowTopKAlternatives: (show: boolean) => void
+  setShowTopKOnInteractionOnly: (show: boolean) => void
+  setPointOpacity: (opacity: number) => void
+  setConnectionOpacity: (opacity: number) => void
 
   // Generation parameters actions
   setGenerationParams: (params: Partial<GenerationParams>) => void
@@ -201,8 +211,11 @@ export const DEFAULT_VIS_PARAMS = {
   textOpacity: 1.0,
   labelFadeDistance: 30,
   lodDistances: [0, 10, 25, 50] as [number, number, number, number],
-  nodeOverlapSpread: 0.1,
+  vocabSpread: 1.0,
   showTopKAlternatives: true,
+  showTopKOnInteractionOnly: false,
+  pointOpacity: 1.0,
+  connectionOpacity: 1.0,
 }
 
 export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
@@ -227,7 +240,9 @@ export const DEFAULT_SCENE_PARAMS = {
   fov: 50,
 }
 
-export const useStore = create<AppState>((set) => ({
+export const useStore = create(
+  persist<AppState>(
+    (set) => ({
   embeddings: [],
   clusters: [],
   modelProvider: 'huggingface',
@@ -354,6 +369,14 @@ export const useStore = create<AppState>((set) => ({
   }),
   setVocabularyLoading: (vocabularyLoading) => set({ vocabularyLoading }),
   setVocabularyError: (vocabularyError) => set({ vocabularyError }),
+  clearVocabularyPositions: () => set({
+    vocabularyPositions: null,
+    clusterResult: null,
+    annotationResult: null,
+    validationResult: null,
+    selectedClusterIds: [],
+    selectedVocabTokenIds: [],
+  }),
 
   // Cluster actions — re-clustering clears stale annotation + validation + selection
   setClusterResult: (clusterResult) => set({
@@ -364,11 +387,23 @@ export const useStore = create<AppState>((set) => ({
   }),
   setClusterLoading: (clusterLoading) => set({ clusterLoading }),
   setClusterError: (clusterError) => set({ clusterError }),
+  clearClusterResult: () => set({
+    clusterResult: null,
+    annotationResult: null,
+    validationResult: null,
+    selectedClusterIds: [],
+  }),
 
   // Annotation actions
   setAnnotationResult: (annotationResult) => set({ annotationResult }),
   setAnnotationLoading: (annotationLoading) => set({ annotationLoading }),
   setAnnotationError: (annotationError) => set({ annotationError }),
+  clearAnnotationResult: () => set({
+    annotationResult: null,
+    validationResult: null,
+    annotationError: null,
+    validationError: null,
+  }),
 
   // Validation actions
   setValidationResult: (validationResult) => set({ validationResult }),
@@ -400,11 +435,20 @@ export const useStore = create<AppState>((set) => ({
   setLodDistances: (lodDistances) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, lodDistances }
   })),
-  setNodeOverlapSpread: (nodeOverlapSpread) => set((state) => ({
-    visualizationParams: { ...state.visualizationParams, nodeOverlapSpread }
+  setVocabSpread: (vocabSpread) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, vocabSpread }
   })),
   setShowTopKAlternatives: (showTopKAlternatives) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, showTopKAlternatives }
+  })),
+  setShowTopKOnInteractionOnly: (showTopKOnInteractionOnly) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, showTopKOnInteractionOnly }
+  })),
+  setPointOpacity: (pointOpacity) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, pointOpacity }
+  })),
+  setConnectionOpacity: (connectionOpacity) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, connectionOpacity }
   })),
 
   // Generation parameters actions
@@ -549,4 +593,12 @@ export const useStore = create<AppState>((set) => ({
         : [...s.selectedAltTokenPairs, { stepIndex, tokenId }],
     }
   }),
-}))
+}),  // close state object & arrow function
+{
+  name: 'latent-lens-store',
+  partialize: (state) => ({
+    visualizationParams: state.visualizationParams,
+    sceneParams: state.sceneParams,
+  }),
+}
+))

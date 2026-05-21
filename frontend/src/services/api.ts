@@ -303,17 +303,24 @@ export const api = {
     }
   },
 
-  annotateVocabulary: async (annotator: string = 'wordnet'): Promise<VocabularyAnnotationResult> => {
+  annotateVocabulary: async (annotator: string = 'wordnet', annotatorDepth?: number, includeStructural?: boolean, minDepth?: number, minPurity?: number): Promise<VocabularyAnnotationResult> => {
+    const params: Record<string, string | number | boolean> = { annotator }
+    if (annotatorDepth !== undefined) params.annotator_depth = annotatorDepth
+    if (minDepth !== undefined) params.min_depth = minDepth
+    if (minPurity !== undefined) params.min_purity = minPurity
+    if (includeStructural) params.include_structural = true
     const { data } = await client.get('/vocabulary/annotate', {
-      params: { annotator },
+      params,
       timeout: 120000,
     })
     const clusterAnnotations: ClusterAnnotation[] = data.cluster_annotations.map((a: {
-      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number;
+      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number; coverage: number; dominant_path: string[] | null;
     }) => ({
       clusterId: a.cluster_id,
       dominantSupersense: a.dominant_supersense,
       dominantSupersensePct: a.dominant_supersense_pct,
+      coverage: a.coverage ?? 0,
+      dominantPath: a.dominant_path ?? null,
     }))
     return {
       annotator: data.annotator,
@@ -323,12 +330,19 @@ export const api = {
     }
   },
 
-  validateVocabulary: async (): Promise<VocabularyValidationResult> => {
+  validateVocabulary: async (annotator: string = 'wordnet', annotatorDepth?: number, includeStructural?: boolean, minDepth?: number, minPurity?: number): Promise<VocabularyValidationResult> => {
+    const params: Record<string, string | number | boolean> = { annotator }
+    if (annotatorDepth !== undefined) params.annotator_depth = annotatorDepth
+    if (minDepth !== undefined) params.min_depth = minDepth
+    if (minPurity !== undefined) params.min_purity = minPurity
+    if (includeStructural) params.include_structural = true
     const { data } = await client.get('/vocabulary/validate', {
-      timeout: 120000, // WordNet lookup can take ~30s on large vocabs
+      params,
+      timeout: 120000,
     })
     const metrics: ClusterValidationMetrics = {
       nmi: data.metrics.nmi,
+      ami: data.metrics.ami,
       ari: data.metrics.ari,
       silhouette: data.metrics.silhouette,
       calinskiHarabasz: data.metrics.calinski_harabasz,
@@ -338,11 +352,13 @@ export const api = {
       wnEvaluatedTokens: data.metrics.wn_evaluated_tokens,
     }
     const clusterAnnotations: ClusterAnnotation[] = data.cluster_annotations.map((a: {
-      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number;
+      cluster_id: number; dominant_supersense: string | null; dominant_supersense_pct: number; coverage: number; dominant_path: string[] | null;
     }) => ({
       clusterId: a.cluster_id,
       dominantSupersense: a.dominant_supersense,
       dominantSupersensePct: a.dominant_supersense_pct,
+      coverage: a.coverage ?? 0,
+      dominantPath: a.dominant_path ?? null,
     }))
     return { metrics, clusterAnnotations }
   },
@@ -376,6 +392,7 @@ export const api = {
       })),
       isCached: data.is_cached,
       projectionMethod: data.projection_method,
+      embeddingSpace: data.embedding_space,
     }
   },
 

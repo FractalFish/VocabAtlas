@@ -189,6 +189,7 @@ def test_validate_returns_400_on_stale_cluster_state(injected_vocab, monkeypatch
         min_cluster_size=5,
         min_samples=2,
         embedding_space=None,
+        token_id_to_cluster={},
     ))
 
     response = client.get("/api/vocabulary/validate?annotator=mock")
@@ -273,6 +274,7 @@ def test_cluster_state_persists_to_disk():
         min_cluster_size=5,
         min_samples=2,
         embedding_space="umap",
+        token_id_to_cluster={0: 0, 1: 0, 2: 1},
     )
     set_cluster_state(state)
 
@@ -293,6 +295,7 @@ def test_cluster_state_loads_from_disk_when_memory_empty():
         min_cluster_size=5,
         min_samples=2,
         embedding_space="umap",
+        token_id_to_cluster={0: 0, 1: 0, 2: 1},
     )
     set_cluster_state(state)
 
@@ -320,6 +323,7 @@ def test_clear_cluster_state_removes_from_disk():
         min_cluster_size=5,
         min_samples=2,
         embedding_space=None,
+        token_id_to_cluster={0: 0, 1: 1},
     )
     set_cluster_state(state)
     assert _get_state_path().exists()
@@ -340,6 +344,7 @@ def test_cluster_state_round_trip_preserves_all_fields():
         min_cluster_size=10,
         min_samples=5,
         embedding_space="last_hidden_states",
+        token_id_to_cluster={0: 0, 1: 0, 2: 1, 3: 1, 4: 2},
     )
 
     set_cluster_state(original)

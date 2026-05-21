@@ -33,6 +33,7 @@ class GenerationStep:
     top_k_tokens: List[TokenInfo]
     embedding: Optional[List[float]] = None
     entropy: Optional[float] = None  # Shannon entropy of full probability distribution (pre-filter)
+    embedding_space: str = "input_embedding"  # "input_embedding" or "last_hidden_state"
 
 
 @dataclass
@@ -153,11 +154,31 @@ class ModelProvider(ABC):
         top_p: float = 0.9,
         stop_sequences: Optional[List[str]] = None,
         repetition_window: Optional[int] = None,
+        embedding_space: Optional[str] = None,
     ) -> List[GenerationStep]:
         """Generate text and return trajectory with top-k logits at each step.
 
         Uses a Top-p/k hybrid sampling approach for nucleus-aware generation.
-        
+
+        Embedding contract
+        ------------------
+        Each returned GenerationStep MUST populate `embedding` and `embedding_space`
+        with the richest representation the provider can produce at that step:
+
+        - "input_embedding"  (default): the static token embedding matrix row for the
+          generated token. All providers that expose an embedding matrix can do this.
+          The routing layer uses an exact token_id → vocabulary-index lookup, so no
+          UMAP approximation is introduced.
+
+        - "last_hidden_state": the contextual last hidden state of the generated token
+          computed over the full generation context (not a static matrix lookup).
+          Only providers with access to transformer hidden states should set this.
+          The routing layer will project these via transform() into the vocabulary
+          UMAP space when the vocabulary was also fitted on last_hidden_states.
+
+        Providers MUST NOT set embedding_space to a value they do not actually extract;
+        the routing layer trusts this tag to decide which code path to take.
+
         Args:
             stop_sequences: If the generated text ends with any of these strings,
                 stop generation early.

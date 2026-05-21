@@ -1,11 +1,5 @@
 import { useMemo, useRef } from 'react'
-import { Detailed } from '@react-three/drei'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { useStore } from '../hooks/useStore'
-
-// Throttle threshold to avoid constant re-renders
-const DISTANCE_UPDATE_THRESHOLD = 0.5
 
 interface VisualizationParams {
   nodeSize: number
@@ -13,6 +7,7 @@ interface VisualizationParams {
   textOpacity: number
   labelFadeDistance: number
   lodDistances: [number, number, number, number]
+  pointOpacity?: number
 }
 
 interface LODPointCloudProps {
@@ -23,8 +18,8 @@ interface LODPointCloudProps {
   visualizationParams?: VisualizationParams
 }
 
-// High detail: Individual spheres using InstancedMesh
-function HighDetailPoints({ positions, colors, count, onClick, nodeSize = 0.08, textOpacity = 1.0 }: { positions: Float32Array, colors: Float32Array, count: number, onClick?: (index: number) => void, nodeSize?: number, textOpacity?: number }) {
+// Always render instanced spheres — LOD disabled per thesis requirements
+function HighDetailPoints({ positions, colors, count, onClick, nodeSize = 0.08, pointOpacity = 1.0 }: { positions: Float32Array, colors: Float32Array, count: number, onClick?: (index: number) => void, nodeSize?: number, pointOpacity?: number }) {
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const tempObject = useMemo(() => new THREE.Object3D(), [])
   const tempColor = useMemo(() => new THREE.Color(), [])
@@ -43,9 +38,10 @@ function HighDetailPoints({ positions, colors, count, onClick, nodeSize = 0.08, 
   }, [positions, colors, count, tempObject, tempColor])
 
   return (
-    <instancedMesh 
-      ref={meshRef} 
+    <instancedMesh
+      ref={meshRef}
       args={[undefined, undefined, count]}
+      frustumCulled={false}
       onClick={(e) => {
         e.stopPropagation()
         if (e.instanceId !== undefined && onClick) onClick(e.instanceId)
@@ -54,81 +50,29 @@ function HighDetailPoints({ positions, colors, count, onClick, nodeSize = 0.08, 
       onPointerOut={() => document.body.style.cursor = 'auto'}
     >
       <sphereGeometry args={[nodeSize, 8, 8]} />
-      <meshStandardMaterial vertexColors transparent opacity={textOpacity} />
+      {/* White base color so instance colors (set via setColorAt) show correctly.
+          vertexColors=true is wrong here: sphereGeometry has no vertex colors,
+          and it conflicts with InstancedMesh instanceColor, causing black. */}
+      <meshBasicMaterial color="#ffffff" transparent opacity={pointOpacity} />
     </instancedMesh>
   )
 }
 
-// Medium/Low/Minimal detail: BufferGeometry points
-function DetailPoints({ positions, colors, size, onClick, textOpacity = 1.0 }: { positions: Float32Array, colors: Float32Array, size: number, onClick?: (index: number) => void, textOpacity?: number }) {
-  const pointsRef = useRef<THREE.Points>(null)
-  
-  const geometry = useMemo(() => {
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-    return geo
-  }, [positions, colors])
-
-  return (
-    <points 
-      ref={pointsRef} 
-      geometry={geometry}
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.index !== undefined && onClick) onClick(e.index)
-      }}
-      onPointerOver={() => document.body.style.cursor = 'pointer'}
-      onPointerOut={() => document.body.style.cursor = 'auto'}
-    >
-      <pointsMaterial size={size} vertexColors sizeAttenuation transparent opacity={textOpacity} />
-    </points>
-  )
-}
-
 export function LODPointCloud({ positions, colors, count, onPointClick, visualizationParams }: LODPointCloudProps) {
-  const { lodConfig, setCameraDistance, cameraDistance } = useStore()
-  const groupRef = useRef<THREE.Group>(null)
-  
-  // Track camera distance with throttling to avoid constant re-renders
-  useFrame(({ camera }) => {
-    if (groupRef.current) {
-      const newDistance = camera.position.length()
-      // Only update state if distance changed significantly
-      if (Math.abs(newDistance - cameraDistance) > DISTANCE_UPDATE_THRESHOLD) {
-        setCameraDistance(newDistance)
-      }
-    }
-  })
-  
-  // Use visualizationParams if provided, otherwise use defaults
   const nodeSize = visualizationParams?.nodeSize ?? 0.03
-  const textOpacity = visualizationParams?.textOpacity ?? 1.0
-  const distances = visualizationParams?.lodDistances ?? lodConfig?.distances ?? [0, 10, 25, 50]
-  
-  // Scale node sizes based on nodeSize parameter
-  const highDetailSize = nodeSize * 2.67 // 0.08 / 0.03 = 2.67
-  const mediumDetailSize = nodeSize * 3.33 // 0.1 / 0.03 = 3.33
-  const lowDetailSize = nodeSize * 1.67 // 0.05 / 0.03 = 1.67
-  const minimalDetailSize = nodeSize * 0.67 // 0.02 / 0.03 = 0.67
-  
+  const pointOpacity = visualizationParams?.pointOpacity ?? 1.0
+  const highDetailSize = nodeSize * 2.67
+
   if (count === 0) return null
 
   return (
-    <group ref={groupRef}>
-      <Detailed distances={distances}>
-        {/* Level 0: High detail - instanced spheres */}
-        <HighDetailPoints positions={positions} colors={colors} count={count} onClick={onPointClick} nodeSize={highDetailSize} textOpacity={textOpacity} />
-        
-        {/* Level 1: Medium detail - larger points */}
-        <DetailPoints positions={positions} colors={colors} size={mediumDetailSize} onClick={onPointClick} textOpacity={textOpacity} />
-        
-        {/* Level 2: Low detail - smaller points */}
-        <DetailPoints positions={positions} colors={colors} size={lowDetailSize} onClick={onPointClick} textOpacity={textOpacity} />
-        
-        {/* Level 3: Minimal detail - tiny points */}
-        <DetailPoints positions={positions} colors={colors} size={minimalDetailSize} onClick={onPointClick} textOpacity={textOpacity} />
-      </Detailed>
-    </group>
+    <HighDetailPoints
+      positions={positions}
+      colors={colors}
+      count={count}
+      onClick={onPointClick}
+      nodeSize={highDetailSize}
+      pointOpacity={pointOpacity}
+    />
   )
 }

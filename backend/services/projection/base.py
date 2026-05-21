@@ -11,13 +11,15 @@ class ProjectionProvider(ABC):
 
     @abstractmethod
     def fit(self, embeddings: np.ndarray, cache_key: str,
-            progress_callback: Optional[Callable[..., None]] = None) -> np.ndarray:
+            progress_callback: Optional[Callable[..., None]] = None,
+            token_ids: Optional[np.ndarray] = None) -> np.ndarray:
         """Fit on embeddings and return 3D positions.
         
         Args:
             embeddings: Input embeddings array
             cache_key: Cache key for this model+configuration
             progress_callback: Optional callback(epoch, total_epochs) for progress
+            token_ids: Optional token ID array for cache persistence
         """
 
     @abstractmethod
@@ -35,3 +37,7 @@ class ProjectionProvider(ABC):
     @abstractmethod
     def get_positions(self) -> Optional[np.ndarray]:
         """Return fitted positions if available."""
+
+    def get_token_ids(self) -> Optional[np.ndarray]:
+        """Return stored token IDs from cache, or None if unavailable."""
+        return None

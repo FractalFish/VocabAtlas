@@ -305,20 +305,27 @@ class VocabularyClusterResponse(BaseModel):
 class ClusterValidationMetrics(BaseModel):
     """Quantitative metrics from vocabulary cluster validation."""
     nmi: Optional[float] = Field(default=None, description="Normalized Mutual Information vs WordNet supersenses [0, 1]")
+    ami: Optional[float] = Field(default=None, description="Adjusted Mutual Information vs WordNet supersenses [0, 1] — corrects NMI upward bias from label count")
     ari: Optional[float] = Field(default=None, description="Adjusted Rand Index vs WordNet supersenses [-1, 1]")
     silhouette: Optional[float] = Field(default=None, description="Silhouette score on 3D UMAP positions [-1, 1]")
     calinski_harabasz: Optional[float] = Field(default=None, description="Calinski-Harabasz index (higher = better separated)")
     n_clusters: int = Field(..., description="Number of clusters found by HDBSCAN")
     noise_fraction: float = Field(..., description="Fraction of tokens assigned to noise (cluster -1)")
     wn_labelled_tokens: int = Field(..., description="Tokens that received a WordNet supersense label")
-    wn_evaluated_tokens: int = Field(..., description="Labelled tokens assigned to a cluster (used for NMI/ARI)")
+    wn_evaluated_tokens: int = Field(..., description="Labelled tokens assigned to a cluster (used for NMI/ARI/AMI)")
 
 
 class ClusterAnnotation(BaseModel):
-    """WordNet supersense annotation for a single cluster."""
+    """Annotation for a single cluster from any annotation provider."""
     cluster_id: int
     dominant_supersense: Optional[str] = None
     dominant_supersense_pct: float = 0.0
+    coverage: float = Field(default=0.0, description="Fraction of cluster tokens that received any label from the annotator (0-1).")
+    dominant_path: Optional[list[str]] = Field(
+        default=None,
+        description="Hypernym path from root to dominant label (WordNet labels only). "
+                    "E.g. ['entity.n.01', 'physical_entity.n.01', ..., 'artifact.n.01']"
+    )
 
 
 class VocabularyAnnotationResponse(BaseModel):
