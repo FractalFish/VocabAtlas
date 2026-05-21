@@ -24,6 +24,7 @@ const TrajectorySidebar: React.FC = () => {
     toggleSelectedStepIndex,
     selectedAltTokenPairs,
     toggleSelectedAltTokenPair,
+    visualizationParams,
   } = useStore()
 
   const { width: rightWidth, sidebarRef: rightSidebarRef, handleMouseDown: rightResizeDown } = useResizable('ll-right-sidebar', 0.18, 'right')
@@ -229,6 +230,38 @@ const TrajectorySidebar: React.FC = () => {
                         )
                       })()}
                     </div>
+                    <button
+                      className="trajectory-focus-btn"
+                      title="Focus camera on this node"
+                      onClick={e => {
+                        e.stopPropagation()
+                        const isInputEmbedding = vocabularyPositions?.embeddingSpace === 'input_embeddings'
+                        let targetPos: [number, number, number] | null = null
+                        if (isInputEmbedding && vocabularyPositions) {
+                          const spread = visualizationParams.vocabSpread
+                          const tokens = vocabularyPositions.tokens
+                          const c = tokens.reduce(
+                            (acc, t) => ({ x: acc.x + t.position[0], y: acc.y + t.position[1], z: acc.z + t.position[2] }),
+                            { x: 0, y: 0, z: 0 }
+                          )
+                          c.x /= tokens.length; c.y /= tokens.length; c.z /= tokens.length
+                          const token = tokens.find(t => t.id === step.token.id)
+                          if (token) {
+                            targetPos = [
+                              c.x + (token.position[0] - c.x) * spread,
+                              c.y + (token.position[1] - c.y) * spread,
+                              c.z + (token.position[2] - c.z) * spread,
+                            ]
+                          }
+                        }
+                        if (!targetPos && step.position3d && Array.isArray(step.position3d) && step.position3d.length === 3) {
+                          targetPos = step.position3d as [number, number, number]
+                        }
+                        if (targetPos) setCameraFocusTarget(targetPos)
+                      }}
+                    >
+                      ⊙
+                    </button>
                   </div>
                   <div>
                     <span className="trajectory-token">
@@ -302,17 +335,7 @@ const TrajectorySidebar: React.FC = () => {
                           </div>
                         )
                       })()}
-                      {position && (
-                        <button
-                          className="focus-node-btn"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setCameraFocusTarget(position)
-                          }}
-                        >
-                          Focus camera on this node
-                        </button>
-                      )}
+
                     </div>
                   )}
                 </div>
