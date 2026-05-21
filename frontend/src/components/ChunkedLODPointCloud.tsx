@@ -156,6 +156,7 @@ function HighDetailChunk({ chunk, onPointClick, opacity = 1.0 }: { chunk: Chunk;
     <instancedMesh
       ref={meshRef}
       args={[undefined, undefined, chunk.count]}
+      frustumCulled={false}
       onClick={(e) => {
         if (onPointClick && e.instanceId !== undefined) {
           e.stopPropagation()

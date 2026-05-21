@@ -41,6 +41,7 @@ function HighDetailPoints({ positions, colors, count, onClick, nodeSize = 0.08, 
     <instancedMesh
       ref={meshRef}
       args={[undefined, undefined, count]}
+      frustumCulled={false}
       onClick={(e) => {
         e.stopPropagation()
         if (e.instanceId !== undefined && onClick) onClick(e.instanceId)
