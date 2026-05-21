@@ -212,9 +212,10 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
       meshRef.current.setColorAt(i, tempColor)
     }
     meshRef.current.instanceMatrix.needsUpdate = true
-    if (meshRef.current.instanceColor) meshRef.current.instanceColor.needsUpdate = true
+    // instanceColor is guaranteed to exist after setColorAt calls above
+    meshRef.current.instanceColor!.needsUpdate = true
   }, [chunk, tempObject, tempColor])
-  
+
   return (
     <instancedMesh
       ref={meshRef}
@@ -226,8 +227,12 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
         }
       }}
     >
-      <sphereGeometry args={[0.04, 6, 6]} />
-      <meshBasicMaterial vertexColors />
+      {/* 8 segments → smoother sphere, less hexagonal. 6 was visibly low-poly. */}
+      <sphereGeometry args={[0.04, 8, 8]} />
+      {/* White base color so instance colors (set via setColorAt) show correctly.
+          vertexColors=true is wrong here: sphereGeometry has no vertex colors,
+          and it conflicts with InstancedMesh instanceColor, causing black. */}
+      <meshBasicMaterial color="#ffffff" />
     </instancedMesh>
   )
 }
