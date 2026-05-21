@@ -1,5 +1,5 @@
 """
-Central constants and defaults for the Latent Lens backend.
+Central constants and defaults for the VocabAtlas backend.
 
 All tunable default values live here so they have a single source of truth.
 Services and routes import from this module instead of hardcoding magic numbers.
@@ -63,4 +63,4 @@ DEFAULT_GENERATION_TOP_P: float = 0.9
 # Cache / Persistence
 # ---------------------------------------------------------------------------
 
-CACHE_APP_NAME: str = "latent_lens"
+CACHE_APP_NAME: str = "vocab_atlas"

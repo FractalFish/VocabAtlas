@@ -1,6 +1,6 @@
 # backend/scripts
 
-Evaluation and analysis scripts for the LatentLens thesis (KTH VT26).
+Evaluation and analysis scripts for the VocabAtlas thesis (KTH VT26).
 
 ---
 
@@ -24,7 +24,7 @@ generation) against GPT-2 small and writes two output files:
 ### Run
 
 ```bash
-docker exec latent-lens-backend python scripts/eval_chapter5.py
+docker exec vocab-atlas-backend python scripts/eval_chapter5.py
 ```
 
 Or via docker-compose service name:

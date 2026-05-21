@@ -50,7 +50,7 @@ def _get_default_cache_dir() -> Path:
         base = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData' / 'Local'))
     else:  # Unix-like
         base = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache'))
-    return base / 'latent_lens'
+    return base / 'vocab_atlas'
 
 
 class VocabularyUMAPService:
@@ -117,7 +117,7 @@ class VocabularyUMAPService:
             logger.warning("Failed to create cache directory %s: %s", self.cache_dir, e)
             # Fall back to temp directory
             import tempfile
-            self.cache_dir = Path(tempfile.gettempdir()) / 'latent_lens'
+            self.cache_dir = Path(tempfile.gettempdir()) / 'vocab_atlas'
             self.cache_dir.mkdir(parents=True, exist_ok=True)
         return (
             self.cache_dir / f"vocab_umap_{model_hash}.joblib",

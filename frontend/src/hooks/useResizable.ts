@@ -54,7 +54,17 @@ export function useResizable(
       isDragging.current = false
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
-      localStorage.setItem(storageKey, String(width))
+      // Persist the actual element width (not the possibly-stale `width` closure)
+      // Rationale: React state updates are asynchronous, so the `width` variable
+      // captured by this closure may not reflect the final size after dragging.
+      // Reading the element's offsetWidth ensures we store the true pixel width.
+      try {
+        const finalW = el.offsetWidth || width
+        localStorage.setItem(storageKey, String(Math.round(finalW)))
+      } catch (e) {
+        // Fallback to state value if element measurement fails
+        localStorage.setItem(storageKey, String(width))
+      }
       document.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseup', onUp)
     }

@@ -595,7 +595,7 @@ export const useStore = create(
   }),
 }),  // close state object & arrow function
 {
-  name: 'latent-lens-store',
+  name: 'vocab-atlas-store',
   partialize: (state) => ({
     visualizationParams: state.visualizationParams,
     sceneParams: state.sceneParams,
