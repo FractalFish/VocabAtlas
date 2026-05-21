@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { Html } from '@react-three/drei'
 
@@ -20,6 +20,7 @@ interface ChunkedLODPointCloudProps {
   clusterData?: ClusterData
   onPointClick?: (index: number) => void
   onClusterClick?: (clusterIndex: number) => void
+  opacity?: number
 }
 
 interface Chunk {
@@ -127,7 +128,7 @@ function createChunks(
 
 // Single chunk with LOD based on camera distance
 // High detail instanced spheres — always rendered, LOD disabled
-function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?: (index: number) => void }) {
+function HighDetailChunk({ chunk, onPointClick, opacity = 1.0 }: { chunk: Chunk; onPointClick?: (index: number) => void; opacity?: number }) {
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const tempObject = useMemo(() => new THREE.Object3D(), [])
   const tempColor = useMemo(() => new THREE.Color(), [])
@@ -167,7 +168,7 @@ function HighDetailChunk({ chunk, onPointClick }: { chunk: Chunk; onPointClick?:
       {/* White base color so instance colors (set via setColorAt) show correctly.
           vertexColors=true is wrong here: sphereGeometry has no vertex colors,
           and it conflicts with InstancedMesh instanceColor, causing black. */}
-      <meshBasicMaterial color="#ffffff" />
+      <meshBasicMaterial color="#ffffff" transparent opacity={opacity} />
     </instancedMesh>
   )
 }
@@ -227,6 +228,7 @@ export function ChunkedLODPointCloud({
   clusterData,
   onPointClick,
   onClusterClick,
+  opacity = 1.0,
 }: ChunkedLODPointCloudProps) {
   // Create chunks once when data changes
   const chunks = useMemo(() =>
@@ -244,6 +246,7 @@ export function ChunkedLODPointCloud({
           key={idx}
           chunk={chunk}
           onPointClick={onPointClick}
+          opacity={opacity}
         />
       ))}
     </group>

@@ -7,10 +7,11 @@ interface VisualizationParams {
   textOpacity: number
   labelFadeDistance: number
   lodDistances: [number, number, number, number]
-  nodeOverlapSpread: number
   vocabSpread: number
   showTopKAlternatives: boolean
   showTopKOnInteractionOnly: boolean
+  pointOpacity: number
+  connectionOpacity: number
 }
 
 interface GenerationParams {
@@ -140,10 +141,11 @@ interface AppState {
   setTextOpacity: (textOpacity: number) => void
   setLabelFadeDistance: (labelFadeDistance: number) => void
   setLodDistances: (lodDistances: [number, number, number, number]) => void
-  setNodeOverlapSpread: (nodeOverlapSpread: number) => void
   setVocabSpread: (vocabSpread: number) => void
   setShowTopKAlternatives: (show: boolean) => void
   setShowTopKOnInteractionOnly: (show: boolean) => void
+  setPointOpacity: (opacity: number) => void
+  setConnectionOpacity: (opacity: number) => void
 
   // Generation parameters actions
   setGenerationParams: (params: Partial<GenerationParams>) => void
@@ -208,10 +210,11 @@ export const DEFAULT_VIS_PARAMS = {
   textOpacity: 1.0,
   labelFadeDistance: 30,
   lodDistances: [0, 10, 25, 50] as [number, number, number, number],
-  nodeOverlapSpread: 0.1,
   vocabSpread: 1.0,
   showTopKAlternatives: true,
   showTopKOnInteractionOnly: false,
+  pointOpacity: 1.0,
+  connectionOpacity: 1.0,
 }
 
 export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
@@ -429,9 +432,6 @@ export const useStore = create<AppState>((set) => ({
   setLodDistances: (lodDistances) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, lodDistances }
   })),
-  setNodeOverlapSpread: (nodeOverlapSpread) => set((state) => ({
-    visualizationParams: { ...state.visualizationParams, nodeOverlapSpread }
-  })),
   setVocabSpread: (vocabSpread) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, vocabSpread }
   })),
@@ -440,6 +440,12 @@ export const useStore = create<AppState>((set) => ({
   })),
   setShowTopKOnInteractionOnly: (showTopKOnInteractionOnly) => set((state) => ({
     visualizationParams: { ...state.visualizationParams, showTopKOnInteractionOnly }
+  })),
+  setPointOpacity: (pointOpacity) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, pointOpacity }
+  })),
+  setConnectionOpacity: (connectionOpacity) => set((state) => ({
+    visualizationParams: { ...state.visualizationParams, connectionOpacity }
   })),
 
   // Generation parameters actions

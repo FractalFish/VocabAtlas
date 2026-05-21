@@ -119,7 +119,7 @@ function VocabularyCloud() {
     })
 
     return { positions: pos, colors: col }
-  }, [vocabularyPositions, validationClusterInfo, clusterResult, selectedClusterIds])
+  }, [vocabularyPositions, validationClusterInfo, clusterResult, selectedClusterIds, visualizationParams.vocabSpread])
 
   // Don't show loading message here - StatusOverlay handles it to avoid overlap
   if (vocabularyLoading) return null
@@ -135,6 +135,7 @@ function VocabularyCloud() {
         count={vocabularyPositions.tokens.length}
         chunkSize={500}
         lodDistances={visualizationParams.lodDistances}
+        opacity={visualizationParams.pointOpacity}
         onPointClick={(index) => {
           // Clicking a token in 3D selects its cluster (same behavior as sidebar)
           if (clusterResult) {

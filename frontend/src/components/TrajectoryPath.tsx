@@ -121,41 +121,6 @@ function buildVocabPositionMap(
   return map
 }
 
-// Spread trajectory nodes that are too close together to prevent interaction bleed.
-// Nodes within `threshold` world units get arranged in concentric rings.
-// Indices in `locked` are never moved — used for vocab-grounded steps that must
-// align exactly with the vocabulary cloud.
-function separateClosePositions(
-  rawPositions: [number, number, number][],
-  threshold: number,
-  locked?: Set<number>,
-): [number, number, number][] {
-  if (threshold <= 0) return rawPositions
-  const result = rawPositions.map(([x, y, z]) => [x, y, z] as [number, number, number])
-  const slotsPerRing = 8
-  const thresholdSq = threshold * threshold
-
-  for (let i = 1; i < result.length; i++) {
-    if (locked?.has(i)) continue
-    let conflicts = 0
-    for (let j = 0; j < i; j++) {
-      const dx = result[j][0] - result[i][0]
-      const dy = result[j][1] - result[i][1]
-      const dz = result[j][2] - result[i][2]
-      if (dx * dx + dy * dy + dz * dz < thresholdSq) conflicts++
-    }
-    if (conflicts > 0) {
-      const ring = Math.floor(conflicts / slotsPerRing) + 1
-      const slot = conflicts % slotsPerRing
-      const angle = (slot / slotsPerRing) * Math.PI * 2
-      const radius = ring * threshold * 1.2
-      result[i][0] += Math.cos(angle) * radius
-      result[i][2] += Math.sin(angle) * radius
-    }
-  }
-  return result
-}
-
 // Individual node component with hover/click handling
 function TrajectoryNode({
   step,
@@ -167,6 +132,7 @@ function TrajectoryNode({
   textOpacity = 1.0,
   visitCount = 1,
   originalIndices,
+  pointOpacity = 1.0,
 }: {
   step: TrajectoryStep
   position: [number, number, number]
@@ -177,6 +143,7 @@ function TrajectoryNode({
   textOpacity?: number
   visitCount?: number
   originalIndices: number[]
+  pointOpacity?: number
 }) {
   const [isLocalHovered, setIsLocalHovered] = useState(false)
 
@@ -235,7 +202,7 @@ function TrajectoryNode({
         <meshBasicMaterial
           color={nodeColor}
           transparent
-          opacity={isCurrentStep ? 1 : isHovered || isMultiSelected ? 0.95 : 0.75}
+          opacity={isCurrentStep ? pointOpacity : isHovered || isMultiSelected ? Math.min(pointOpacity * 1.2, 1) : pointOpacity * 0.75}
         />
       </mesh>
 
@@ -445,7 +412,6 @@ export function TrajectoryPath() {
   const selectedStepIndices = useStore((s) => s.selectedStepIndices)
   const hoveredStepIndex = useStore((s) => s.hoveredStepIndex)
   const selectedAltTokenPairs = useStore((s) => s.selectedAltTokenPairs)
-  const nodeOverlapSpread = useStore((s) => s.visualizationParams.nodeOverlapSpread)
   const showTopKAlternatives = useStore((s) => s.visualizationParams.showTopKAlternatives)
   const showTopKOnInteractionOnly = useStore((s) => s.visualizationParams.showTopKOnInteractionOnly)
   const vocabularyPositions = useStore((s) => s.vocabularyPositions)
@@ -461,7 +427,7 @@ export function TrajectoryPath() {
     // the vocabulary map directly. vocabPositionMap already has scaled positions.
     const isInputEmbedding = vocabularyPositions?.embeddingSpace === 'input_embeddings'
 
-    const raw = steps.map((step, idx) => {
+    return steps.map((step, idx) => {
       if (isInputEmbedding) {
         const vocabPos = vocabPositionMap.get(step.token.id)
         if (vocabPos) return vocabPos
@@ -477,13 +443,7 @@ export function TrajectoryPath() {
       const radius = 1 + t * 2
       return [Math.cos(angle) * radius, t * 3 - 1.5, Math.sin(angle) * radius] as [number, number, number]
     })
-
-    // Lock vocab-grounded positions so spreading never moves them off their canonical spot
-    const locked = isInputEmbedding
-      ? new Set(steps.reduce<number[]>((acc, s, i) => { if (vocabPositionMap.has(s.token.id)) acc.push(i); return acc }, []))
-      : undefined
-    return separateClosePositions(raw, nodeOverlapSpread, locked)
-  }, [steps, nodeOverlapSpread, vocabPositionMap, vocabularyPositions])
+  }, [steps, vocabPositionMap, vocabularyPositions])
   
   const linePoints = useMemo(() => positions.map(p => new THREE.Vector3(...p)), [positions])
 
@@ -561,6 +521,8 @@ export function TrajectoryPath() {
           color="#ff9500"
           lineWidth={visualizationParams.linkThickness}
           dashed={false}
+          transparent
+          opacity={visualizationParams.connectionOpacity}
         />
       )}
 
@@ -575,7 +537,7 @@ export function TrajectoryPath() {
             lineWidth={visualizationParams.linkThickness * 2.5}
             dashed={false}
             transparent
-            opacity={0.85}
+            opacity={visualizationParams.connectionOpacity}
           />
         )
       })}
@@ -593,6 +555,7 @@ export function TrajectoryPath() {
           textOpacity={visualizationParams.textOpacity}
           visitCount={count}
           originalIndices={indices}
+          pointOpacity={visualizationParams.pointOpacity}
         />
       ))}
 

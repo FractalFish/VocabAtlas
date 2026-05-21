@@ -7,6 +7,7 @@ interface VisualizationParams {
   textOpacity: number
   labelFadeDistance: number
   lodDistances: [number, number, number, number]
+  pointOpacity?: number
 }
 
 interface LODPointCloudProps {
@@ -18,7 +19,7 @@ interface LODPointCloudProps {
 }
 
 // Always render instanced spheres — LOD disabled per thesis requirements
-function HighDetailPoints({ positions, colors, count, onClick, nodeSize = 0.08, textOpacity = 1.0 }: { positions: Float32Array, colors: Float32Array, count: number, onClick?: (index: number) => void, nodeSize?: number, textOpacity?: number }) {
+function HighDetailPoints({ positions, colors, count, onClick, nodeSize = 0.08, pointOpacity = 1.0 }: { positions: Float32Array, colors: Float32Array, count: number, onClick?: (index: number) => void, nodeSize?: number, pointOpacity?: number }) {
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const tempObject = useMemo(() => new THREE.Object3D(), [])
   const tempColor = useMemo(() => new THREE.Color(), [])
@@ -48,14 +49,17 @@ function HighDetailPoints({ positions, colors, count, onClick, nodeSize = 0.08, 
       onPointerOut={() => document.body.style.cursor = 'auto'}
     >
       <sphereGeometry args={[nodeSize, 8, 8]} />
-      <meshStandardMaterial vertexColors transparent opacity={textOpacity} />
+      {/* White base color so instance colors (set via setColorAt) show correctly.
+          vertexColors=true is wrong here: sphereGeometry has no vertex colors,
+          and it conflicts with InstancedMesh instanceColor, causing black. */}
+      <meshBasicMaterial color="#ffffff" transparent opacity={pointOpacity} />
     </instancedMesh>
   )
 }
 
 export function LODPointCloud({ positions, colors, count, onPointClick, visualizationParams }: LODPointCloudProps) {
   const nodeSize = visualizationParams?.nodeSize ?? 0.03
-  const textOpacity = visualizationParams?.textOpacity ?? 1.0
+  const pointOpacity = visualizationParams?.pointOpacity ?? 1.0
   const highDetailSize = nodeSize * 2.67
 
   if (count === 0) return null
@@ -67,7 +71,7 @@ export function LODPointCloud({ positions, colors, count, onPointClick, visualiz
       count={count}
       onClick={onPointClick}
       nodeSize={highDetailSize}
-      textOpacity={textOpacity}
+      pointOpacity={pointOpacity}
     />
   )
 }
