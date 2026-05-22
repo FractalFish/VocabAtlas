@@ -50,8 +50,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from services.annotation_providers.registry import AnnotationRegistry
+from services.projection.umap import UMAPProjection
 from services.providers.huggingface import HuggingFaceProvider
-from services.vocabulary_umap import VocabularyUMAPService
 from sklearn.cluster import HDBSCAN as _SklearnHDBSCAN
 
 # Workaround for sklearn 1.8.0 Cython bug: cluster_selection_epsilon > 0 triggers
@@ -83,7 +83,7 @@ log = logging.getLogger(__name__)
 MODEL_ID          = "gpt2"
 UMAP_N_COMPONENTS = 3
 UMAP_N_NEIGHBORS  = 15
-UMAP_RANDOM_STATE = 55
+UMAP_RANDOM_STATE = 123   # matches DEFAULT_DIM_REDUCTION_RANDOM_STATE used by UMAPProjection/routes.py
 
 # Sweep grid — 2 × 2 × 26 × 3 × 16 × 2 = 9 984 cells (overnight run)
 # epsilon workaround: standalone hdbscan package used when epsilon > 0
@@ -445,27 +445,51 @@ def _fit_or_load_umap(
     umap_metric: str,
     umap_min_dist: float,
 ) -> tuple[np.ndarray, float]:
-    """Fit or load UMAP for a given metric/min_dist. Returns (positions_3d, elapsed_seconds)."""
-    svc = VocabularyUMAPService(
+    """Fit or load UMAP using UMAPProjection — same class and cache as the UI (routes.py).
+
+    Cache key is built to match routes.py exactly so existing UI-fitted projections
+    are reused without re-fitting.
+    """
+    token_texts, token_ids, embeddings = vocab_tuple
+
+    proj = UMAPProjection(
         n_components  = UMAP_N_COMPONENTS,
         n_neighbors   = UMAP_N_NEIGHBORS,
         min_dist      = umap_min_dist,
         metric        = umap_metric,
         random_state  = UMAP_RANDOM_STATE,
     )
-    cache = None
+
+    # Reproduce routes.py cache_key construction (sorted params, same format)
+    params = sorted([
+        ("metric",       umap_metric),
+        ("min_dist",     umap_min_dist),
+        ("n_components", UMAP_N_COMPONENTS),
+        ("n_neighbors",  UMAP_N_NEIGHBORS),
+        ("random_state", UMAP_RANDOM_STATE),
+    ])
+    cache_key = ":".join(
+        [model_id, str(vocab_size), "input_embeddings", "umap"]
+        + [f"{k}={v}" for k, v in params]
+    )
+
     label = f"{umap_metric}/min_dist={umap_min_dist}"
-    if svc.is_fitted(model_id, vocab_size):
-        log.info("  Loading UMAP from cache (%s)", label)
-        with _Timer(f"umap_load_{umap_metric}_{umap_min_dist}") as t:
-            cache = svc.load(model_id, vocab_size)
-        if cache is None:
-            log.warning("  Cache load returned None — refitting (%s)", label)
-    if cache is None:
-        log.info("  Fitting UMAP (%s) — this will take several minutes", label)
-        with _Timer(f"umap_fit_{umap_metric}_{umap_min_dist}") as t:
-            cache = svc.fit(vocab_tuple, model_name=model_id)
-    return cache.positions_3d, t.elapsed
+    with _Timer(f"umap_{umap_metric}_{umap_min_dist}") as t:
+        if proj.is_fitted(cache_key):
+            log.info("  Loading UMAP from cache (%s)", label)
+            proj.load(cache_key)
+        else:
+            log.info("  Fitting UMAP (%s) — this will take several minutes", label)
+            proj.fit(
+                embeddings,
+                cache_key,
+                token_ids=np.array(token_ids, dtype=np.int64),
+            )
+
+    positions_3d = proj.get_positions()
+    if positions_3d is None:
+        raise RuntimeError(f"UMAP positions are None after fit/load for {label}")
+    return positions_3d, t.elapsed
 
 
 # ============================================================
