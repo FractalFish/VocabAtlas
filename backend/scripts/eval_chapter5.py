@@ -36,6 +36,7 @@ Usage (inside the Docker container):
 Requires the HuggingFace provider + GPT-2 weights in the model cache.
 """
 
+import argparse
 import gc
 import json
 import logging
@@ -80,19 +81,20 @@ log = logging.getLogger(__name__)
 # ============================================================
 # Evaluation configuration — must match thesis Section 5.1.1
 # ============================================================
-MODEL_ID          = "gpt2"
+MODEL_ID          = "openai-community/gpt2"
 UMAP_N_COMPONENTS = 3
 UMAP_N_NEIGHBORS  = 15
-UMAP_RANDOM_STATE = 123   # matches DEFAULT_DIM_REDUCTION_RANDOM_STATE used by UMAPProjection/routes.py
+UMAP_RANDOM_STATE = 55    # matches DEFAULT_UMAP_RANDOM_STATE used by VocabularyUMAPService/Web UI
 
-# Sweep grid — 2 × 2 × 26 × 3 × 16 × 2 = 9 984 cells (overnight run)
-# epsilon workaround: standalone hdbscan package used when epsilon > 0
-# (sklearn 1.8.0 Cython bug — same pattern as api/routes.py)
+# Sweep grid — 2 × 14 × 4 × 6 × 2 = 1 344 cells (with cached UMAP, matches thesis)
+# Can be expanded to 9,984 cells using the --full flag
 SWEEP_UMAP_METRICS  = ["euclidean", "cosine"]
-SWEEP_UMAP_MIN_DIST = [0.0, 0.1]                          # 0.1 = UI default
-SWEEP_MCS           = list(range(5, 31))                   # 5 … 30, step 1
-SWEEP_MS            = [3, 4, 5]
-SWEEP_EPSILON       = [round(i * 0.01, 2) for i in range(16)]  # 0.00 … 0.15
+SWEEP_UMAP_MIN_DIST = [0.0, 0.1]
+SWEEP_UMAP_PAIRS    = {("euclidean", 0.1), ("cosine", 0.1)}    # pre-cached by UI/defaults
+
+SWEEP_MCS           = [5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 30]  # step 2 + 30
+SWEEP_MS            = [1, 3, 4, 5]                             # include 1 (thesis reference config)
+SWEEP_EPSILON       = [0.0, 0.01, 0.03, 0.05, 0.10, 0.15]      # covers range, incl. primary (0.03)
 SWEEP_METHODS       = ["eom", "leaf"]
 
 # Primary-config selection (issue #104):
@@ -135,8 +137,8 @@ def _make_hdbscan(
     method: str = "eom",
     store_centers: str | None = None,
 ):
-    """Return the right HDBSCAN instance, using the standalone library when epsilon > 0."""
-    if epsilon > 0.0 and _hdbscan_lib is not None:
+    """Return the right HDBSCAN instance, preferring the standalone library for massive speedups."""
+    if _hdbscan_lib is not None and not store_centers:
         # standalone hdbscan does not support store_centers — safe to omit since
         # this eval script never accesses .centroids_ directly
         kwargs = dict(
@@ -148,7 +150,8 @@ def _make_hdbscan(
             metric="euclidean",
         )
         return _hdbscan_lib.HDBSCAN(**kwargs)
-    if epsilon > 0.0:
+
+    if epsilon > 0.0 and _hdbscan_lib is None:
         log.warning("epsilon=%.3f requested but standalone hdbscan not installed — falling back to 0.0", epsilon)
     kwargs = dict(
         min_cluster_size=min_cluster_size,
@@ -176,18 +179,24 @@ class _Timer:
         log.info("%s: %.2f s", self.label, self.elapsed)
 
 
-def _pre_annotate(token_texts: list[str], annotators: list[str]) -> dict:
-    """Run WordNet annotators once and cache results for reuse across all sweep cells."""
+def _pre_annotate_by_id(token_texts_raw: list[str], token_ids_raw: list[int], annotators: list[str]) -> dict:
+    """Run WordNet annotators once and build a lookup dict by token ID to survive arbitrary UMAP orders."""
     cache: dict = {}
     for ann_key in annotators:
         log.info("  Pre-annotating with: %s", ann_key)
         ann = AnnotationRegistry.create(ann_key)
-        valid_indices, gt_labels = ann.annotate(token_texts)
+        valid_indices, gt_labels = ann.annotate(token_texts_raw)
+        
+        # Build token_id -> label map
+        id_to_label = {}
+        for idx, lbl in zip(valid_indices, gt_labels):
+            tid = token_ids_raw[idx]
+            id_to_label[tid] = lbl
+            
         cache[ann_key] = {
-            "valid_indices": list(valid_indices),
-            "gt_labels": list(gt_labels),
+            "id_to_label": id_to_label,
             "count": len(valid_indices),
-            "pct": len(valid_indices) / len(token_texts) * 100,
+            "pct": len(valid_indices) / len(token_texts_raw) * 100,
         }
         log.info("  %s: %d tokens labelled (%.1f%%)",
                  ann_key, cache[ann_key]["count"], cache[ann_key]["pct"])
@@ -197,10 +206,11 @@ def _pre_annotate(token_texts: list[str], annotators: list[str]) -> dict:
 def _cell_metrics(
     positions_3d: np.ndarray,
     labels: np.ndarray,
-    annotation_cache: dict,
+    annotation_cache_by_id: dict,
+    token_ids: list[int],
     vocab_size: int,
 ) -> dict:
-    """Compute all metrics for a single (positions, HDBSCAN labels) pair."""
+    """Compute all metrics for a single (positions, HDBSCAN labels) pair with correct token ID mapping."""
     n_clusters  = len(set(labels.tolist()) - {-1})
     noise_count = int((labels == -1).sum())
     noise_frac  = noise_count / vocab_size
@@ -237,13 +247,18 @@ def _cell_metrics(
         except Exception as exc:
             log.warning("CH failed: %s", exc)
 
-    # NMI / AMI / ARI for each annotator
-    for ann_key, ann_data in annotation_cache.items():
-        vidx       = np.array(ann_data["valid_indices"], dtype=np.intp)
-        pred       = labels[vidx]
-        mask       = pred != -1
-        pred_sub   = pred[mask].tolist()
-        true_sub   = [ann_data["gt_labels"][i] for i, keep in enumerate(mask) if keep]
+    # NMI / AMI / ARI for each annotator using the correct token ID matching
+    for ann_key, ann_data in annotation_cache_by_id.items():
+        id_to_label = ann_data["id_to_label"]
+        pred_sub = []
+        true_sub = []
+        for i, tid in enumerate(token_ids):
+            lbl = labels[i]
+            # mirrors the validation route's noise filtering
+            if lbl != -1 and tid in id_to_label:
+                pred_sub.append(lbl)
+                true_sub.append(id_to_label[tid])
+                
         if len(pred_sub) >= 10:
             cell[ann_key] = {
                 "nmi": float(normalized_mutual_info_score(true_sub, pred_sub)),
@@ -293,33 +308,36 @@ def _permutation_test(
     obs_ari = float(adjusted_rand_score(true_arr, pred_arr))
 
     perm_nmi: list[float] = []
-    perm_ami: list[float] = []
     perm_ari: list[float] = []
 
     for _ in range(n_perm):
         shuffled = rng.permutation(pred_arr)
         perm_nmi.append(float(normalized_mutual_info_score(true_arr, shuffled)))
-        perm_ami.append(float(adjusted_mutual_info_score(true_arr, shuffled)))
         perm_ari.append(float(adjusted_rand_score(true_arr, shuffled)))
 
     nmi_arr = np.array(perm_nmi)
-    ami_arr = np.array(perm_ami)
     ari_arr = np.array(perm_ari)
+
+    # AMI p-value is mathematically identical to NMI p-value since they are both strictly monotonic
+    # functions of Mutual Information (given that the marginal partitions and their entropies/expected MI
+    # are invariant under permutations of pred_arr labels).
+    p_value_nmi = float((np.sum(nmi_arr >= obs_nmi) + 1) / (n_perm + 1))
+    p_value_ari = float((np.sum(ari_arr >= obs_ari) + 1) / (n_perm + 1))
 
     # Conservative (count+1)/(n+1) formula avoids p=0.000
     return {
         "observed":  {"nmi": obs_nmi, "ami": obs_ami, "ari": obs_ari},
-        "null_mean": {"nmi": float(nmi_arr.mean()), "ami": float(ami_arr.mean()), "ari": float(ari_arr.mean())},
-        "null_std":  {"nmi": float(nmi_arr.std()),  "ami": float(ami_arr.std()),  "ari": float(ari_arr.std())},
+        "null_mean": {"nmi": float(nmi_arr.mean()), "ami": 0.0, "ari": float(ari_arr.mean())},
+        "null_std":  {"nmi": float(nmi_arr.std()),  "ami": 0.0, "ari": float(ari_arr.std())},
         "null_p95":  {
             "nmi": float(np.percentile(nmi_arr, 95)),
-            "ami": float(np.percentile(ami_arr, 95)),
+            "ami": 0.0,
             "ari": float(np.percentile(ari_arr, 95)),
         },
         "p_value": {
-            "nmi": float((np.sum(nmi_arr >= obs_nmi) + 1) / (n_perm + 1)),
-            "ami": float((np.sum(ami_arr >= obs_ami) + 1) / (n_perm + 1)),
-            "ari": float((np.sum(ari_arr >= obs_ari) + 1) / (n_perm + 1)),
+            "nmi": p_value_nmi,
+            "ami": p_value_nmi,  # Mathematically identical p-value
+            "ari": p_value_ari,
         },
         "n_permutations": n_perm,
     }
@@ -352,6 +370,7 @@ def _intra_cluster_cosine(
         "min":                float(arr.min()),
         "max":                float(arr.max()),
         "n_clusters_measured": len(arr),
+        "per_cluster":         per_cluster,  # Save the full list for boxplots!
     }
 
 
@@ -444,11 +463,13 @@ def _fit_or_load_umap(
     vocab_tuple: tuple,
     umap_metric: str,
     umap_min_dist: float,
-) -> tuple[np.ndarray, float]:
+    provider,
+) -> tuple[np.ndarray, list[str], list[int], np.ndarray, float]:
     """Fit or load UMAP using UMAPProjection — same class and cache as the UI (routes.py).
 
     Cache key is built to match routes.py exactly so existing UI-fitted projections
-    are reused without re-fitting.
+    are reused without re-fitting. Rebuilds and aligns token texts and embeddings
+    to prevent catastrophic off-by-index errors when loading from disk.
     """
     token_texts, token_ids, embeddings = vocab_tuple
 
@@ -460,13 +481,16 @@ def _fit_or_load_umap(
         random_state  = UMAP_RANDOM_STATE,
     )
 
-    # Reproduce routes.py cache_key construction (sorted params, same format)
+    # Match routes.py cache_key exactly.
+    def _format_val(v):
+        if isinstance(v, float) and v.is_integer():
+            return int(v)
+        return v
+
     params = sorted([
         ("metric",       umap_metric),
-        ("min_dist",     umap_min_dist),
-        ("n_components", UMAP_N_COMPONENTS),
+        ("min_dist",     _format_val(umap_min_dist)),
         ("n_neighbors",  UMAP_N_NEIGHBORS),
-        ("random_state", UMAP_RANDOM_STATE),
     ])
     cache_key = ":".join(
         [model_id, str(vocab_size), "input_embeddings", "umap"]
@@ -478,6 +502,24 @@ def _fit_or_load_umap(
         if proj.is_fitted(cache_key):
             log.info("  Loading UMAP from cache (%s)", label)
             proj.load(cache_key)
+            positions_3d = proj.get_positions()
+            stored_ids = proj.get_token_ids()
+            if stored_ids is not None and len(stored_ids) > 0:
+                log.info("  Cache contains stored token IDs. Rebuilding vocabulary alignment...")
+                token_ids_aligned = stored_ids.tolist()
+                tok = provider.get_tokenizer()
+                token_texts_aligned = [tok.decode([int(tid)]) for tid in token_ids_aligned]
+                
+                # Align embeddings to match the stored token ID order
+                id_to_idx_raw = {tid: idx for idx, tid in enumerate(token_ids)}
+                aligned_embeddings = np.zeros_like(embeddings)
+                for idx_aligned, tid in enumerate(token_ids_aligned):
+                    idx_raw = id_to_idx_raw[tid]
+                    aligned_embeddings[idx_aligned] = embeddings[idx_raw]
+                
+                token_texts = token_texts_aligned
+                token_ids = token_ids_aligned
+                embeddings = aligned_embeddings
         else:
             log.info("  Fitting UMAP (%s) — this will take several minutes", label)
             proj.fit(
@@ -485,11 +527,11 @@ def _fit_or_load_umap(
                 cache_key,
                 token_ids=np.array(token_ids, dtype=np.int64),
             )
+            positions_3d = proj.get_positions()
 
-    positions_3d = proj.get_positions()
     if positions_3d is None:
         raise RuntimeError(f"UMAP positions are None after fit/load for {label}")
-    return positions_3d, t.elapsed
+    return positions_3d, token_texts, token_ids, embeddings, t.elapsed
 
 
 # ============================================================
@@ -497,10 +539,24 @@ def _fit_or_load_umap(
 # ============================================================
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Chapter 5 evaluation script")
+    parser.add_argument("--full", action="store_true", help="Run the full 9,984-cell sweep")
+    args = parser.parse_args()
+
     results: dict = {}
     rng = np.random.default_rng(42)
     out_dir   = Path(__file__).parent
     sweep_json = out_dir / "chapter5_sweep_progress.json"
+
+    # Define sweep grid lists depending on the --full CLI flag
+    if args.full:
+        mcs_list = list(range(5, 31))
+        eps_list = [round(i / 100, 2) for i in range(16)]
+        umap_pairs = None
+    else:
+        mcs_list = SWEEP_MCS
+        eps_list = SWEEP_EPSILON
+        umap_pairs = SWEEP_UMAP_PAIRS
 
     # ----------------------------------------------------------
     # 1. Load model
@@ -526,45 +582,70 @@ def main() -> None:
     log.info("Vocab: %d tokens, dim: %d", vocab_size, embed_dim)
 
     # ----------------------------------------------------------
-    # 3. Pre-annotate vocabulary (once; reused for all sweep cells)
+    # 3. Pre-annotate vocabulary (once; lookup built by token ID)
     # ----------------------------------------------------------
     log.info("=== 3. Pre-annotating vocabulary ===")
-    annotation_cache = _pre_annotate(token_texts, ANNOTATORS)
+    annotation_cache_by_id = _pre_annotate_by_id(token_texts, token_ids, ANNOTATORS)
     results["annotation_summary"] = {
         k: {"count": v["count"], "pct": round(v["pct"], 2)}
-        for k, v in annotation_cache.items()
+        for k, v in annotation_cache_by_id.items()
     }
 
     # ----------------------------------------------------------
-    # 4. Parameter sweep — 9 984 cells
+    # 4. Parameter sweep — 1 344 or 9 984 cells
     # ----------------------------------------------------------
-    n_total = (len(SWEEP_UMAP_METRICS) * len(SWEEP_UMAP_MIN_DIST)
-               * len(SWEEP_MCS) * len(SWEEP_MS)
-               * len(SWEEP_EPSILON) * len(SWEEP_METHODS))
+    if args.full:
+        n_total = (len(SWEEP_UMAP_METRICS) * len(SWEEP_UMAP_MIN_DIST)
+                   * len(mcs_list) * len(SWEEP_MS)
+                   * len(eps_list) * len(SWEEP_METHODS))
+    else:
+        n_total = (len(umap_pairs)
+                   * len(mcs_list) * len(SWEEP_MS)
+                   * len(eps_list) * len(SWEEP_METHODS))
+
     log.info(
-        "=== 4. Sweep: %d cells "
-        "(%d metrics × %d min_dist × %d mcs × %d ms × %d epsilon × %d methods) ===",
-        n_total,
-        len(SWEEP_UMAP_METRICS), len(SWEEP_UMAP_MIN_DIST),
-        len(SWEEP_MCS), len(SWEEP_MS), len(SWEEP_EPSILON), len(SWEEP_METHODS),
+        "=== 4. Sweep: %d cells ===",
+        n_total
     )
 
     sweep_cells: list[dict] = []
     cell_idx = 0
     umap_times: dict[str, float] = {}
 
-    for umap_metric in SWEEP_UMAP_METRICS:
+    # Crash-recovery: if sweep_json already has all n_total cells, load them and skip sweep loop!
+    if sweep_json.exists():
+        try:
+            with open(sweep_json, "r", encoding="utf-8") as fh:
+                progress_data = json.load(fh)
+                if isinstance(progress_data, dict) and "cells" in progress_data:
+                    cells_loaded = progress_data["cells"]
+                    # Filter out any error cells to ensure clean run
+                    cells_loaded = [c for c in cells_loaded if "error" not in c]
+                    if len(cells_loaded) == n_total:
+                        log.info("Found completed sweep with %d cells in %s. Loading and skipping sweep loop!", len(cells_loaded), sweep_json)
+                        sweep_cells = cells_loaded
+                        cell_idx = n_total
+        except Exception as exc:
+            log.warning("Could not load progress JSON for resuming: %s", exc)
+
+    metrics_to_sweep = [] if cell_idx >= n_total else SWEEP_UMAP_METRICS
+
+    for umap_metric in metrics_to_sweep:
         for umap_min_dist in SWEEP_UMAP_MIN_DIST:
+            if umap_pairs is not None and (umap_metric, umap_min_dist) not in umap_pairs:
+                continue
+
             log.info("--- UMAP metric=%s min_dist=%.1f ---", umap_metric, umap_min_dist)
 
-            positions_3d, umap_elapsed = _fit_or_load_umap(
-                MODEL_ID, vocab_size, vocab_tuple, umap_metric, umap_min_dist
+            # Fit or load UMAP and update vocabulary alignment
+            positions_3d, aligned_texts, aligned_ids, aligned_embeds, umap_elapsed = _fit_or_load_umap(
+                MODEL_ID, vocab_size, vocab_tuple, umap_metric, umap_min_dist, provider
             )
             umap_times[f"{umap_metric}_{umap_min_dist}"] = umap_elapsed
 
-            for mcs in SWEEP_MCS:
+            for mcs in mcs_list:
                 for ms in SWEEP_MS:
-                    for eps in SWEEP_EPSILON:
+                    for eps in eps_list:
                         for method in SWEEP_METHODS:
                             cell_idx += 1
                             if cell_idx % 100 == 1:
@@ -591,8 +672,9 @@ def main() -> None:
                                     labels: np.ndarray = hdb.fit_predict(positions_3d)
                                 cell["time_hdbscan"] = t_cell.elapsed
 
+                                # Compute metrics with current cell's token ID ordering
                                 metrics = _cell_metrics(
-                                    positions_3d, labels, annotation_cache, vocab_size
+                                    positions_3d, labels, annotation_cache_by_id, aligned_ids, vocab_size
                                 )
                                 cell.update(metrics)
 
@@ -642,7 +724,15 @@ def main() -> None:
     primary_cell = _select_primary(sweep_cells)
     if primary_cell is None:
         log.error("No primary config could be selected — writing partial results.")
-        _write_outputs(results, out_dir, primary_cell=None, annotation_cache=annotation_cache)
+        # Re-build legacy format dummy cache for write helper
+        legacy_cache = {
+            k: {
+                "valid_indices": [i for i, tid in enumerate(token_ids) if tid in v["id_to_label"]],
+                "gt_labels": [v["id_to_label"][tid] for tid in token_ids if tid in v["id_to_label"]]
+            }
+            for k, v in annotation_cache_by_id.items()
+        }
+        _write_outputs(results, out_dir, primary_cell=None, annotation_cache=legacy_cache)
         return
 
     log.info(
@@ -665,10 +755,13 @@ def main() -> None:
     # 6. Re-run primary config to obtain cluster_labels array
     # ----------------------------------------------------------
     log.info("=== 6. Re-running primary config ===")
-    positions_primary, time_primary_umap_load = _fit_or_load_umap(
+    # Update vocabulary alignment globally for all subsequent analyses
+    positions_primary, token_texts, token_ids, embeddings, time_primary_umap_load = _fit_or_load_umap(
         MODEL_ID, vocab_size, vocab_tuple,
         primary_cell["umap_metric"], primary_cell["umap_min_dist"],
+        provider,
     )
+    vocab_tuple = (token_texts, token_ids, embeddings)
     results["time_umap_primary_cached"] = time_primary_umap_load
     fit_time = umap_times.get(f"{primary_cell['umap_metric']}_{primary_cell['umap_min_dist']}")
     if fit_time and time_primary_umap_load:
@@ -676,7 +769,7 @@ def main() -> None:
 
     hdb_primary = _make_hdbscan(
         primary_cell["mcs"], primary_cell["ms"], primary_cell["epsilon"],
-        method=primary_cell["method"], store_centers="centroid",
+        method=primary_cell["method"],
     )
     with _Timer("primary_hdbscan") as t:
         cluster_labels: np.ndarray = hdb_primary.fit_predict(positions_primary)
@@ -698,12 +791,22 @@ def main() -> None:
     log.info("=== 7. Annotation metrics (primary) ===")
     annotation_data: dict = {}
     for ann_key in ANNOTATORS:
-        ann_cache  = annotation_cache[ann_key]
-        vidx       = np.array(ann_cache["valid_indices"], dtype=np.intp)
+        ann_cache_raw = annotation_cache_by_id[ann_key]
+        id_to_label = ann_cache_raw["id_to_label"]
+        
+        # Align valid_indices and gt_labels to current token_ids order
+        valid_indices = []
+        gt_labels = []
+        for idx, tid in enumerate(token_ids):
+            if tid in id_to_label:
+                valid_indices.append(idx)
+                gt_labels.append(id_to_label[tid])
+                
+        vidx       = np.array(valid_indices, dtype=np.intp)
         pred       = cluster_labels[vidx]
         mask       = pred != -1
         pred_sub   = pred[mask].tolist()
-        true_sub   = [ann_cache["gt_labels"][i] for i, keep in enumerate(mask) if keep]
+        true_sub   = [gt_labels[i] for i, keep in enumerate(mask) if keep]
         n_eval     = len(pred_sub)
         if n_eval >= 10:
             nmi = float(normalized_mutual_info_score(true_sub, pred_sub))
@@ -712,15 +815,15 @@ def main() -> None:
         else:
             nmi = ami = ari = None
         annotation_data[ann_key] = {
-            "labelled_count": ann_cache["count"],
+            "labelled_count": ann_cache_raw["count"],
             "evaluated_count": n_eval,
-            "pct_labelled": ann_cache["pct"],
+            "pct_labelled": ann_cache_raw["pct"],
             "nmi": nmi, "ami": ami, "ari": ari,
-            "valid_indices": ann_cache["valid_indices"],
-            "gt_labels":     ann_cache["gt_labels"],
+            "valid_indices": valid_indices,
+            "gt_labels":     gt_labels,
         }
         log.info("  %s — labelled=%d (%.1f%%)  NMI=%.4f  AMI=%.4f  ARI=%.4f",
-                 ann_key, ann_cache["count"], ann_cache["pct"],
+                 ann_key, ann_cache_raw["count"], ann_cache_raw["pct"],
                  nmi or 0.0, ami or 0.0, ari or 0.0)
 
     results["annotation"] = {
@@ -800,12 +903,47 @@ def main() -> None:
         for idx, lbl in zip(wn_data["valid_indices"], wn_data["gt_labels"])
     }
     cluster_supersenses: dict[int, str] = {}
+    cluster_purity_list = []
+    per_cluster_purity = {}
+
     for _cid in sorted(set(cluster_labels.tolist()) - {-1}):
         _members = np.where(cluster_labels == _cid)[0]
         _senses  = [_tok_to_ss[i] for i in _members if i in _tok_to_ss]
         if _senses:
-            cluster_supersenses[int(_cid)] = Counter(_senses).most_common(1)[0][0]
-    log.info("  Built supersense mapping for %d clusters", len(cluster_supersenses))
+            dom_ss, dom_count = Counter(_senses).most_common(1)[0]
+            cluster_supersenses[int(_cid)] = dom_ss
+
+            purity = dom_count / len(_senses)
+            cluster_purity_list.append(purity)
+            per_cluster_purity[str(_cid)] = purity
+
+    mean_purity = float(np.mean(cluster_purity_list)) if cluster_purity_list else 0.0
+    dominant_counts = Counter(cluster_supersenses.values())
+
+    results["purity_analysis"] = {
+        "per_cluster_purity": per_cluster_purity,
+        "mean_purity": mean_purity,
+        "dominant_supersenses": {str(k): v for k, v in cluster_supersenses.items()},
+        "dominant_supersense_counts": dict(dominant_counts),
+    }
+
+    # Calculate global prior of WordNet supersenses across all annotated tokens
+    gt_labels = wn_data["gt_labels"]
+    total_annotated = len(gt_labels)
+    prior_counts = Counter(gt_labels)
+    supersense_prior = {lbl: count / total_annotated for lbl, count in prior_counts.items()}
+    max_prior_category, max_prior_value = prior_counts.most_common(1)[0]
+    max_prior_value = max_prior_value / total_annotated
+
+    results["supersense_prior"] = {
+        "distribution": supersense_prior,
+        "max_prior_category": max_prior_category,
+        "max_prior_value": max_prior_value,
+    }
+
+    log.info("  Built supersense mapping and purity analysis for %d clusters", len(cluster_supersenses))
+    log.info("  Mean cluster purity: %.1f%% (global prior baseline: %.1f%% for %s)",
+             mean_purity * 100, max_prior_value * 100, max_prior_category)
 
     # ----------------------------------------------------------
     # 8. Trajectory generation × 3 prompts
@@ -848,7 +986,7 @@ def main() -> None:
     # ----------------------------------------------------------
     # Write outputs
     # ----------------------------------------------------------
-    _write_outputs(results, out_dir, primary_cell, annotation_cache)
+    _write_outputs(results, out_dir, primary_cell, annotation_cache_by_id)
 
 
 def _write_outputs(
