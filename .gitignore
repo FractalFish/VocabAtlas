@@ -61,3 +61,7 @@ AGENTS.md
 /.sisyphus
 docs/examplethesis_mall.tex
 /localdocs
+backend/scripts/evaluation_results.json
+backend/scripts/evaluation_results.txt
+backend/scripts/evaluation_sweep_progress.json
+backend/scripts/figures/

@@ -4,16 +4,16 @@ Evaluation and analysis scripts for the VocabAtlas thesis (KTH VT26).
 
 ---
 
-## eval_chapter5.py
+## eval_sweep.py
 
-Reproduces all quantitative results reported in Chapter 5 of the thesis.
+Reproduces all quantitative results reported in the thesis evaluation.
 Runs the full pipeline (UMAP + HDBSCAN + WordNet annotation + trajectory
 generation) against GPT-2 small and writes two output files:
 
 | File | Purpose |
 |------|---------|
-| `chapter5_results.json` | Machine-readable results (all metrics, timings, cluster composition) |
-| `chapter5_results.txt`  | LaTeX-paste-ready values matching every placeholder in `ThesisWithTemplate.tex` |
+| `evaluation_results.json` | Machine-readable results (all metrics, timings, cluster composition) |
+| `evaluation_results.txt`  | LaTeX-paste-ready values matching every placeholder in `ThesisWithTemplate.tex` |
 
 ### Prerequisites
 
@@ -24,18 +24,21 @@ generation) against GPT-2 small and writes two output files:
 ### Run
 
 ```bash
-docker exec vocab-atlas-backend python scripts/eval_chapter5.py
+docker exec vocab-atlas-backend python scripts/eval_sweep.py
 ```
 
 Or via docker-compose service name:
 
 ```bash
-docker-compose exec -T backend-gpu python scripts/eval_chapter5.py
+docker-compose exec -T backend-gpu python scripts/eval_sweep.py
+
+# Add full per-cluster diagnostics (optional)
+docker-compose exec -T backend-gpu python scripts/eval_sweep.py --augment-primary
 ```
 
 ### Configuration
 
-All parameters are declared as constants at the top of `eval_chapter5.py`
+All parameters are declared as constants at the top of `eval_sweep.py`
 and match the experimental setup described in thesis Section 5.1.1:
 
 | Parameter | Value | Thesis section |
@@ -52,12 +55,10 @@ and match the experimental setup described in thesis Section 5.1.1:
 
 ### Committed results
 
-`chapter5_results.json` and `chapter5_results.txt` contain the values
-from the reference run used in the thesis (NVIDIA GeForce RTX 2080,
-`random_state=55`). Re-running should produce identical metric values
+`evaluation_results.json` and `evaluation_results.txt` contain the values
+from the reference run used in the thesis (`random_state=55`).
+Re-running should produce identical metric values
 (the random seed fixes UMAP layout); timing values will differ by hardware.
-
----
 
 ## evaluate_gpt2.py / evaluate_seed_difference.py
 

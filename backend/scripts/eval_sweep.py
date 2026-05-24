@@ -1,5 +1,5 @@
 """
-Chapter 5 evaluation data collector for VocabAtlas thesis.
+Evaluation data collector for the VocabAtlas thesis.
 
 Full issue #104 sweep: ~9 984 cells over UMAP + HDBSCAN parameter space,
 with noise-threshold + silhouette-based primary config selection.
@@ -27,11 +27,14 @@ mcs=30, ms=5, epsilon=0.0, method=eom) should reproduce UI numbers.
 Primary-only analyses (permutation tests, intra-cluster cosine,
 cluster composition, trajectory generation) run only for the winning config.
 
-Crash recovery: each cell is appended to chapter5_sweep_progress.json
+Use --augment-primary to add full cluster composition and purity diagnostics
+without a separate script.
+
+Crash recovery: each cell is appended to evaluation_sweep_progress.json
 immediately after it completes.
 
 Usage (inside the Docker container):
-    docker-compose exec -T backend-gpu python scripts/eval_chapter5.py
+    docker-compose exec -T backend-gpu python scripts/eval_sweep.py
 
 Requires the HuggingFace provider + GPT-2 weights in the model cache.
 """
@@ -50,6 +53,19 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from core.constants import (
+    DEFAULT_GENERATION_MAX_TOKENS,
+    DEFAULT_GENERATION_TEMPERATURE,
+    DEFAULT_GENERATION_TOP_K,
+    DEFAULT_GENERATION_TOP_P,
+    DEFAULT_UMAP_METRIC,
+    DEFAULT_UMAP_MIN_DIST,
+    DEFAULT_UMAP_N_COMPONENTS,
+    DEFAULT_UMAP_N_NEIGHBORS,
+    DEFAULT_UMAP_RANDOM_STATE,
+    DEFAULT_VOCAB_MIN_CLUSTER_SIZE,
+    DEFAULT_VOCAB_MIN_SAMPLES,
+)
 from services.annotation_providers.registry import AnnotationRegistry
 from services.projection.umap import UMAPProjection
 from services.providers.huggingface import HuggingFaceProvider
@@ -79,51 +95,63 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 # ============================================================
-# Evaluation configuration — must match thesis Section 5.1.1
+# Evaluation configuration
 # ============================================================
 MODEL_ID          = "openai-community/gpt2"
-UMAP_N_COMPONENTS = 3
-UMAP_N_NEIGHBORS  = 15
-UMAP_RANDOM_STATE = 55    # matches DEFAULT_UMAP_RANDOM_STATE used by VocabularyUMAPService/Web UI
+UMAP_N_COMPONENTS = DEFAULT_UMAP_N_COMPONENTS
+UMAP_N_NEIGHBORS  = DEFAULT_UMAP_N_NEIGHBORS
+UMAP_RANDOM_STATE = DEFAULT_UMAP_RANDOM_STATE
 
-# Sweep grid — 2 × 14 × 4 × 6 × 2 = 1 344 cells (with cached UMAP, matches thesis)
-# Can be expanded to 9,984 cells using the --full flag
-SWEEP_UMAP_METRICS  = ["euclidean", "cosine"]
-SWEEP_UMAP_MIN_DIST = [0.0, 0.1]
-SWEEP_UMAP_PAIRS    = {("euclidean", 0.1), ("cosine", 0.1)}    # pre-cached by UI/defaults
+# Stepped range defaults for sweep grid
+SWEEP_UMAP_METRICS   = ["euclidean", "cosine"]
+SWEEP_MIN_DIST_START = 0.0
+SWEEP_MIN_DIST_END   = 0.1
+SWEEP_MIN_DIST_STEP  = 0.1
 
-SWEEP_MCS           = [5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 30]  # step 2 + 30
-SWEEP_MS            = [1, 3, 4, 5]                             # include 1 (thesis reference config)
-SWEEP_EPSILON       = [0.0, 0.01, 0.03, 0.05, 0.10, 0.15]      # covers range, incl. primary (0.03)
-SWEEP_METHODS       = ["eom", "leaf"]
+SWEEP_MCS_START      = 5
+SWEEP_MCS_END        = 30
+SWEEP_MCS_STEP       = 2
 
-# Primary-config selection (issue #104):
-# require noise <= NOISE_THRESHOLD (HDBSCAN literature consensus), then max silhouette
+SWEEP_MS_START       = 1
+SWEEP_MS_END         = 5
+SWEEP_MS_STEP        = 1
+
+SWEEP_EPS_START      = 0.0
+SWEEP_EPS_END        = 0.15
+SWEEP_EPS_STEP       = 0.02
+
+SWEEP_METHODS        = ["eom", "leaf"]
+
+# Configuration selection constraints
 NOISE_THRESHOLD = 0.30
 MIN_CLUSTERS    = 3
 
-# UI defaults — discriminator cell to verify eval replicates UI
+# UI defaults — discriminator cell to verify evaluation replicates production defaults
 UI_DEFAULT_METRIC   = "euclidean"
-UI_DEFAULT_MIN_DIST = 0.1
-UI_DEFAULT_MCS      = 30
-UI_DEFAULT_MS       = 5
+UI_DEFAULT_MIN_DIST = DEFAULT_UMAP_MIN_DIST
+UI_DEFAULT_MCS      = DEFAULT_VOCAB_MIN_CLUSTER_SIZE
+UI_DEFAULT_MS       = DEFAULT_VOCAB_MIN_SAMPLES
 
 ANNOTATORS = ["wordnet", "wordnet_synset"]
 
 PROMPTS = {
-    "technical": "Implement a recursive function to calculate factorial",
-    "literary":  "The old lighthouse stood against the storm, its beam",
-    "factual":   "The capital of France is",
+    "technical":      "Implement a recursive function to calculate factorial",
+    "literary":       "The old lighthouse stood against the storm, its beam",
+    "factual":        "The capital of France is",
+    "conversational": "User: Hello! How can I help you today?\nAssistant:",
+    "reasoning":      "If all humans are mortal, and Socrates is a human, then",
 }
-GEN_STEPS = 50
-GEN_TEMP  = 1.0
-GEN_TOP_K = 50
-GEN_TOP_P = 1.0
+
+GEN_STEPS = DEFAULT_GENERATION_MAX_TOKENS
+GEN_TEMP  = DEFAULT_GENERATION_TEMPERATURE
+GEN_TOP_K = DEFAULT_GENERATION_TOP_K
+GEN_TOP_P = DEFAULT_GENERATION_TOP_P
 
 COSINE_SAMPLE_PER_CLUSTER = 40
 N_PERMUTATIONS    = 1000
 SILHOUETTE_SAMPLE = 5000
-SILHOUETTE_RS     = 55  # matches routes.py validation endpoint
+SILHOUETTE_RS     = DEFAULT_UMAP_RANDOM_STATE
+
 
 
 # ============================================================
@@ -387,25 +415,25 @@ def _cosine_null_baseline(
     return _intra_cluster_cosine(null_labels, embeddings, rng, sample_n)
 
 
-def _cluster_composition(
+def _build_cluster_info(
     cluster_labels: np.ndarray,
     token_texts: list[str],
     wn_valid_indices: list[int],
     wn_gt_labels: list[str],
-    top_n: int = 8,
-) -> dict:
-    """Top top_n clusters by annotated member count with dominant WN supersense."""
+) -> dict[int, dict]:
+    """Collect per-cluster supersense stats and example tokens."""
     tok_to_supersense: dict[int, str] = {
         idx: label for idx, label in zip(wn_valid_indices, wn_gt_labels)
     }
 
     cluster_info: dict[int, dict] = {}
     for cid in sorted(set(cluster_labels.tolist()) - {-1}):
-        members    = np.where(cluster_labels == cid)[0]
+        members = np.where(cluster_labels == cid)[0]
         supersenses = [tok_to_supersense[i] for i in members if i in tok_to_supersense]
         if not supersenses:
             continue
-        dominant_ss, dominant_count = Counter(supersenses).most_common(1)[0]
+        ss_counter = Counter(supersenses)
+        dominant_ss, dominant_count = ss_counter.most_common(1)[0]
         examples = [
             token_texts[i].lstrip("Ġ▁").lstrip("##").strip()
             for i in members[:100]
@@ -416,11 +444,82 @@ def _cluster_composition(
             "dominant_count":      int(dominant_count),
             "total_members":       int(len(members)),
             "annotated_members":   len(supersenses),
+            "purity":              round(dominant_count / len(supersenses), 4),
+            "supersense_counts":   {k: v for k, v in ss_counter.most_common()},
             "example_tokens":      examples,
         }
 
+    return cluster_info
+
+
+def _cluster_composition(
+    cluster_labels: np.ndarray,
+    token_texts: list[str],
+    wn_valid_indices: list[int],
+    wn_gt_labels: list[str],
+    top_n: int = 8,
+) -> dict:
+    """Top top_n clusters by annotated member count with dominant WN supersense."""
+    cluster_info = _build_cluster_info(
+        cluster_labels, token_texts, wn_valid_indices, wn_gt_labels
+    )
     top = sorted(cluster_info.items(), key=lambda x: x[1]["annotated_members"], reverse=True)[:top_n]
-    return {str(cid): info for cid, info in top}
+    return {
+        str(cid): {
+            k: v for k, v in info.items()
+            if k not in ("purity", "supersense_counts")
+        }
+        for cid, info in top
+    }
+
+
+def _cluster_composition_full(
+    cluster_labels: np.ndarray,
+    token_texts: list[str],
+    wn_valid_indices: list[int],
+    wn_gt_labels: list[str],
+) -> dict:
+    """Full cluster composition — all clusters sorted by total_members descending."""
+    cluster_info = _build_cluster_info(
+        cluster_labels, token_texts, wn_valid_indices, wn_gt_labels
+    )
+    sorted_items = sorted(cluster_info.items(), key=lambda x: x[1]["total_members"], reverse=True)
+    return {str(cid): info for cid, info in sorted_items}
+
+
+def _purity_analysis_full(
+    composition_full: dict,
+    supersense_counts: dict,
+    total_labeled: int,
+) -> dict:
+    """Aggregate purity statistics compared against global supersense prior."""
+    prior = {k: v / total_labeled for k, v in supersense_counts.items()}
+
+    purities: list[float] = []
+    above_prior: list[bool] = []
+
+    for info in composition_full.values():
+        dom_ss = info["dominant_supersense"]
+        purity = info["purity"]
+        chance = prior.get(dom_ss, 0.0)
+        purities.append(purity)
+        above_prior.append(purity > chance)
+
+    arr = np.array(purities)
+    n_above = int(sum(above_prior))
+    return {
+        "n_clusters_with_annotations":   len(purities),
+        "mean_purity":                   float(arr.mean()) if purities else 0.0,
+        "median_purity":                 float(np.median(arr)) if purities else 0.0,
+        "min_purity":                    float(arr.min()) if purities else 0.0,
+        "max_purity":                    float(arr.max()) if purities else 0.0,
+        "n_clusters_above_prior":        n_above,
+        "pct_clusters_above_prior":      round(n_above / len(purities) * 100, 1) if purities else 0.0,
+        "dominant_supersense_in_vocab":  Counter(
+            info["dominant_supersense"] for info in composition_full.values()
+        ).most_common(10),
+        "prior_top": {k: round(v, 4) for k, v in sorted(prior.items(), key=lambda x: -x[1])[:15]},
+    }
 
 
 def _analyze_trajectory(
@@ -534,29 +633,113 @@ def _fit_or_load_umap(
     return positions_3d, token_texts, token_ids, embeddings, t.elapsed
 
 
+def _build_int_range(
+    start: int | None,
+    end: int | None,
+    step: int | None,
+    default_values: list[int],
+) -> list[int]:
+    if start is None and end is None and step is None:
+        return default_values
+    start = default_values[0] if start is None else start
+    end = default_values[-1] if end is None else end
+    step = 1 if step is None else step
+    if step <= 0:
+        raise ValueError("step must be > 0")
+    if end < start:
+        raise ValueError("end must be >= start")
+    return list(range(start, end + 1, step))
+
+
+def _build_float_range(
+    start: float | None,
+    end: float | None,
+    step: float | None,
+    default_values: list[float],
+    decimals: int = 3,
+) -> list[float]:
+    if start is None and end is None and step is None:
+        return default_values
+    start = default_values[0] if start is None else start
+    end = default_values[-1] if end is None else end
+    step = 0.01 if step is None else step
+    if step <= 0:
+        raise ValueError("step must be > 0")
+    if end < start:
+        raise ValueError("end must be >= start")
+
+    values: list[float] = []
+    current = start
+    while current <= end + 1e-9:
+        values.append(round(current, decimals))
+        current += step
+    return values
+
+
 # ============================================================
 # Main pipeline
 # ============================================================
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Chapter 5 evaluation script")
-    parser.add_argument("--full", action="store_true", help="Run the full 9,984-cell sweep")
+    parser = argparse.ArgumentParser(description="Evaluation parameter sweep script")
+    parser.add_argument(
+        "--augment-primary",
+        action="store_true",
+        help="Add full cluster composition and purity diagnostics to the output",
+    )
+    parser.add_argument("--mcs-start", type=int, help="min_cluster_size range start")
+    parser.add_argument("--mcs-end", type=int, help="min_cluster_size range end")
+    parser.add_argument("--mcs-step", type=int, help="min_cluster_size range step")
+    parser.add_argument("--ms-start", type=int, help="min_samples range start")
+    parser.add_argument("--ms-end", type=int, help="min_samples range end")
+    parser.add_argument("--ms-step", type=int, help="min_samples range step")
+    parser.add_argument("--eps-start", type=float, help="epsilon range start")
+    parser.add_argument("--eps-end", type=float, help="epsilon range end")
+    parser.add_argument("--eps-step", type=float, help="epsilon range step")
+    parser.add_argument("--min-dist-start", type=float, help="UMAP min_dist range start")
+    parser.add_argument("--min-dist-end", type=float, help="UMAP min_dist range end")
+    parser.add_argument("--min-dist-step", type=float, help="UMAP min_dist range step")
+    parser.add_argument("--metrics", type=str, help="Comma-separated UMAP metrics (euclidean, cosine)")
+    parser.add_argument("--methods", type=str, help="Comma-separated HDBSCAN methods (eom, leaf)")
     args = parser.parse_args()
 
     results: dict = {}
     rng = np.random.default_rng(42)
     out_dir   = Path(__file__).parent
-    sweep_json = out_dir / "chapter5_sweep_progress.json"
+    sweep_json = out_dir / "evaluation_sweep_progress.json"
 
-    # Define sweep grid lists depending on the --full CLI flag
-    if args.full:
-        mcs_list = list(range(5, 31))
-        eps_list = [round(i / 100, 2) for i in range(16)]
-        umap_pairs = None
+    # Define sweep grid lists dynamically using range builders
+    mcs_defaults = list(range(SWEEP_MCS_START, SWEEP_MCS_END, SWEEP_MCS_STEP))
+    if SWEEP_MCS_END not in mcs_defaults:
+        mcs_defaults.append(SWEEP_MCS_END)
+
+    ms_defaults = [1, 3, 4, 5]
+
+    eps_defaults = _build_float_range(SWEEP_EPS_START, SWEEP_EPS_END, SWEEP_EPS_STEP, [], decimals=2)
+    for special_val in (0.01, 0.03):
+        if special_val not in eps_defaults:
+            eps_defaults.append(special_val)
+    eps_defaults.sort()
+
+    min_dist_defaults = _build_float_range(SWEEP_MIN_DIST_START, SWEEP_MIN_DIST_END, SWEEP_MIN_DIST_STEP, [], decimals=2)
+    umap_pairs = None
+
+    mcs_list = _build_int_range(args.mcs_start, args.mcs_end, args.mcs_step, mcs_defaults)
+    ms_list = _build_int_range(args.ms_start, args.ms_end, args.ms_step, ms_defaults)
+    eps_list = _build_float_range(args.eps_start, args.eps_end, args.eps_step, eps_defaults, decimals=2)
+    min_dist_list = _build_float_range(
+        args.min_dist_start, args.min_dist_end, args.min_dist_step, min_dist_defaults, decimals=2
+    )
+
+    if args.metrics:
+        metrics_list = [m.strip() for m in args.metrics.split(",") if m.strip()]
     else:
-        mcs_list = SWEEP_MCS
-        eps_list = SWEEP_EPSILON
-        umap_pairs = SWEEP_UMAP_PAIRS
+        metrics_list = SWEEP_UMAP_METRICS
+
+    if args.methods:
+        methods_list = [m.strip() for m in args.methods.split(",") if m.strip()]
+    else:
+        methods_list = SWEEP_METHODS
 
     # ----------------------------------------------------------
     # 1. Load model
@@ -592,16 +775,11 @@ def main() -> None:
     }
 
     # ----------------------------------------------------------
-    # 4. Parameter sweep — 1 344 or 9 984 cells
+    # 4. Parameter sweep cells
     # ----------------------------------------------------------
-    if args.full:
-        n_total = (len(SWEEP_UMAP_METRICS) * len(SWEEP_UMAP_MIN_DIST)
-                   * len(mcs_list) * len(SWEEP_MS)
-                   * len(eps_list) * len(SWEEP_METHODS))
-    else:
-        n_total = (len(umap_pairs)
-                   * len(mcs_list) * len(SWEEP_MS)
-                   * len(eps_list) * len(SWEEP_METHODS))
+    n_total = (len(metrics_list) * len(min_dist_list)
+               * len(mcs_list) * len(ms_list)
+               * len(eps_list) * len(methods_list))
 
     log.info(
         "=== 4. Sweep: %d cells ===",
@@ -628,10 +806,10 @@ def main() -> None:
         except Exception as exc:
             log.warning("Could not load progress JSON for resuming: %s", exc)
 
-    metrics_to_sweep = [] if cell_idx >= n_total else SWEEP_UMAP_METRICS
+    metrics_to_sweep = [] if cell_idx >= n_total else metrics_list
 
     for umap_metric in metrics_to_sweep:
-        for umap_min_dist in SWEEP_UMAP_MIN_DIST:
+        for umap_min_dist in min_dist_list:
             if umap_pairs is not None and (umap_metric, umap_min_dist) not in umap_pairs:
                 continue
 
@@ -644,9 +822,9 @@ def main() -> None:
             umap_times[f"{umap_metric}_{umap_min_dist}"] = umap_elapsed
 
             for mcs in mcs_list:
-                for ms in SWEEP_MS:
+                for ms in ms_list:
                     for eps in eps_list:
-                        for method in SWEEP_METHODS:
+                        for method in methods_list:
                             cell_idx += 1
                             if cell_idx % 100 == 1:
                                 log.info(
@@ -972,13 +1150,29 @@ def main() -> None:
     results["trajectories"] = trajectory_results
 
     # ----------------------------------------------------------
+    # 8b. Optional: augment primary diagnostics
+    # ----------------------------------------------------------
+    if args.augment_primary:
+        log.info("=== 8b. Augmenting primary diagnostics ===")
+        composition_full = _cluster_composition_full(
+            cluster_labels, token_texts,
+            wn_data["valid_indices"], wn_data["gt_labels"],
+        )
+        results["cluster_composition_full"] = composition_full
+
+        purity_full = _purity_analysis_full(composition_full, prior_counts, total_annotated)
+        results.setdefault("purity_analysis", {}).update(purity_full)
+
+        results.setdefault("supersense_prior", {})
+        results["supersense_prior"]["counts"] = dict(prior_counts)
+
+    # ----------------------------------------------------------
     # 9. Hardware context
     # ----------------------------------------------------------
     try:
         import torch
         results["hardware"] = {
-            "device":           "cuda" if torch.cuda.is_available() else "cpu",
-            "cuda_device_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+            "device": "cuda" if torch.cuda.is_available() else "cpu",
         }
     except Exception:
         results["hardware"] = {"device": "unknown"}
@@ -995,8 +1189,8 @@ def _write_outputs(
     primary_cell: dict | None,
     annotation_cache: dict,
 ) -> None:
-    json_path = out_dir / "chapter5_results.json"
-    txt_path  = out_dir / "chapter5_results.txt"
+    json_path = out_dir / "evaluation_results.json"
+    txt_path  = out_dir / "evaluation_results.txt"
 
     with open(json_path, "w", encoding="utf-8") as fh:
         json.dump(results, fh, indent=2)
@@ -1032,18 +1226,21 @@ def _write_latex_txt(r: dict, primary_cell: dict | None, path: Path) -> None:
     perm    = r.get("permutation_tests", {})
     pcfg    = r.get("primary_config", {})
     umap_t  = r.get("umap_times", {})
+    sweep   = r.get("sweep_cells", [])
 
     wn_sum  = ann_sum.get("wordnet", {})
     wns_sum = ann_sum.get("wordnet_synset", {})
+    
+    min_dists_swept = sorted(list(set(row.get("umap_min_dist", 0.1) for row in sweep if "error" not in row)))
 
     lines: list[str] = [
         "=" * 70,
-        "CHAPTER 5 PLACEHOLDER VALUES",
-        "Generated by eval_chapter5.py — paste directly into ThesisWithTemplate.tex",
+        "EVALUATION PLACEHOLDER VALUES",
+        "Generated by eval_sweep.py",
         "=" * 70,
         "",
         "--- Section 5.1.1: Experimental Setup ---",
-        f"UMAP min_dist swept:             {', '.join(str(v) for v in SWEEP_UMAP_MIN_DIST)} (0.1 = UI default)",
+        f"UMAP min_dist swept:             {', '.join(str(v) for v in min_dists_swept)} (0.1 = UI default)",
         f"UMAP n_neighbors:                {UMAP_N_NEIGHBORS}",
         f"UMAP random_state:               {UMAP_RANDOM_STATE}",
         f"WordNet annotated tokens:        {wn_sum.get('count', '?')} "
@@ -1216,9 +1413,8 @@ def _write_latex_txt(r: dict, primary_cell: dict | None, path: Path) -> None:
 
     hw = r.get("hardware", {})
     lines += [
-        "--- Hardware (for table caption) ---",
-        f"  Device: {hw.get('device', 'unknown')}",
-        f"  CUDA:   {hw.get('cuda_device_name', 'N/A')}",
+        "--- Execution Environment (for table caption) ---",
+        f"  Compute device class: {hw.get('device', 'unknown')}",
         "",
         "=" * 70,
     ]
