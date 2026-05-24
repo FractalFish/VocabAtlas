@@ -340,8 +340,8 @@ print("Saved fig_cosine_boxplot")
 # ─────────────────────────────────────────────────────────────────────────────
 print("Generating fig_trajectory...")
 trajs = data.get("trajectories", {})
-categories = ["Technical", "Literary", "Factual"]
-keys = ["technical", "literary", "factual"]
+categories = ["Technical", "Literary", "Factual", "Conversational", "Reasoning"]
+keys = ["technical", "literary", "factual", "conversational", "reasoning"]
 
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.5))
 
