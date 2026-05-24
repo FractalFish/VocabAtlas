@@ -1,5 +1,5 @@
 """
-Central constants and defaults for the Latent Lens backend.
+Central constants and defaults for the VocabAtlas backend.
 
 All tunable default values live here so they have a single source of truth.
 Services and routes import from this module instead of hardcoding magic numbers.
@@ -19,7 +19,7 @@ DEFAULT_MODEL_PATH: str = ""
 DEFAULT_UMAP_N_COMPONENTS: int = 3
 DEFAULT_UMAP_N_NEIGHBORS: int = 15
 DEFAULT_UMAP_MIN_DIST: float = 0.1
-DEFAULT_UMAP_METRIC: str = "euclidean"
+DEFAULT_UMAP_METRIC: str = "cosine"
 DEFAULT_UMAP_RANDOM_STATE: int = 55
 DEFAULT_DIM_REDUCTION_RANDOM_STATE: int = 123
 
@@ -63,4 +63,4 @@ DEFAULT_GENERATION_TOP_P: float = 0.9
 # Cache / Persistence
 # ---------------------------------------------------------------------------
 
-CACHE_APP_NAME: str = "latent_lens"
+CACHE_APP_NAME: str = "vocab_atlas"

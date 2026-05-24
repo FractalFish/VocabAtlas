@@ -1,3 +1,3 @@
 """
-Test package for Latent Lens backend.
+Test package for VocabAtlas backend.
 """

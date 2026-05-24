@@ -35,6 +35,21 @@ function App() {
   const statusWatchdogRef = useRef<number | null>(null)
   const lastStatusAtRef = useRef<number>(Date.now())
 
+  // Ensure any in-flight generation is aborted when the component unmounts
+  // Rationale: leaving an active fetch/stream running after unmount can lead
+  // to memory leaks or attempts to update state on an unmounted component.
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        try {
+          abortControllerRef.current.abort()
+        } catch (e) {
+          // ignore
+        }
+      }
+    }
+  }, [])
+
   // SSE for real-time status updates with polling fallback
   useEffect(() => {
     let cleanup: (() => void) | undefined
@@ -257,7 +272,7 @@ function App() {
     <div className="app">
       <Toaster position="top-right" />
       <header className="app-header">
-        <h1>Latent Lens</h1>
+        <h1>VocabAtlas</h1>
         <div className="status">
           <span
             className={`status-dot ${!statusStreamConnected

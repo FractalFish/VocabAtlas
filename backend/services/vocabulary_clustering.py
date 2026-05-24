@@ -33,7 +33,7 @@ def _get_default_cache_dir() -> Path:
         base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
     else:
         base = Path.home()
-    return base / "latent_lens"
+    return base / "vocab_atlas"
 
 
 @dataclass
@@ -95,7 +95,7 @@ def _get_state_path() -> Path:
     except (PermissionError, OSError) as e:
         logger.warning("Failed to create cache directory %s: %s", _cache_dir, e)
         import tempfile
-        fallback = Path(tempfile.gettempdir()) / "latent_lens"
+        fallback = Path(tempfile.gettempdir()) / "vocab_atlas"
         fallback.mkdir(parents=True, exist_ok=True)
         return fallback / "cluster_state.joblib"
     return _cache_dir / "cluster_state.joblib"

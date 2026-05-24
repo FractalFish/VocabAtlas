@@ -1,4 +1,4 @@
-"""Core utilities and constants for the Latent Lens backend."""
+"""Core utilities and constants for the VocabAtlas backend."""
 
 from .constants import (
     DEFAULT_PROVIDER_NAME,

@@ -7,14 +7,14 @@ services:
       dockerfile: Dockerfile
       args:
         CUDA: cpu
-    container_name: latent-lens-backend
+    container_name: vocab-atlas-backend
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
     volumes:
       - ./backend:/app
       - model-cache:/root/.cache/huggingface
-      - umap-cache:/root/.cache/latent_lens
+      - umap-cache:/root/.cache/vocab_atlas
     env_file:
       - path: .env
         required: false
@@ -28,7 +28,7 @@ services:
       timeout: 10s
       retries: 3
     networks:
-      - latent-lens-network
+      - vocab-atlas-network
 
   # GPU backend — set COMPOSE_PROFILES=gpu in .env to use instead of cpu
   # Requires NVIDIA Container Toolkit: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html
@@ -40,14 +40,14 @@ services:
       dockerfile: Dockerfile
       args:
         CUDA: ${TORCH_CUDA:-cu121}
-    container_name: latent-lens-backend
+    container_name: vocab-atlas-backend
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
     volumes:
       - ./backend:/app
       - model-cache:/root/.cache/huggingface
-      - umap-cache:/root/.cache/latent_lens
+      - umap-cache:/root/.cache/vocab_atlas
     env_file:
       - path: .env
         required: false
@@ -70,7 +70,7 @@ services:
       timeout: 10s
       retries: 3
     networks:
-      latent-lens-network:
+      vocab-atlas-network:
         aliases:
           - backend  # frontend always resolves http://backend:8000 regardless of profile
 
@@ -78,7 +78,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: latent-lens-frontend
+    container_name: vocab-atlas-frontend
     ports:
       - "5173:5173"
     volumes:
@@ -94,12 +94,12 @@ services:
         condition: service_healthy
         required: false
     networks:
-      - latent-lens-network
+      - vocab-atlas-network
 
 volumes:
   model-cache:
   umap-cache:
 
 networks:
-  latent-lens-network:
+  vocab-atlas-network:
     driver: bridge

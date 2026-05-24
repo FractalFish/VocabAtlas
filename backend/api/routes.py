@@ -187,9 +187,9 @@ async def _enforce_cache_limit(exclude_model: Optional[str] = None) -> list[dict
     # Compute total UMAP cache size
     umap_dir = Path(
         os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")
-    ) / "latent_lens" if os.name == "nt" else Path(
+    ) / "vocab_atlas" if os.name == "nt" else Path(
         os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
-    ) / "latent_lens"
+    ) / "vocab_atlas"
     umap_bytes = sum(
         f.stat().st_size for f in umap_dir.glob("projection_*")
         if f.is_file()
@@ -955,9 +955,9 @@ async def get_vocabulary_status(model_name: Optional[str] = None):
     if model_name:
         model_prefix = _re.sub(r'[<>:"/\\|?*]', '-', model_name)
         if os.name == "nt":
-            cache_dir = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "latent_lens"
+            cache_dir = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "vocab_atlas"
         else:
-            cache_dir = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "latent_lens"
+            cache_dir = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "vocab_atlas"
         for npz_path in cache_dir.glob("projection_positions_*.npz"):
             if model_prefix in npz_path.name:
                 return VocabularyPositionsStatus(
