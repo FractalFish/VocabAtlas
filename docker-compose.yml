@@ -2,6 +2,7 @@ services:
   # CPU backend — active by default (COMPOSE_PROFILES=cpu or unset)
   backend:
     profiles: [cpu]
+    image: vocab-atlas-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -35,6 +36,7 @@ services:
   # CUDA version is controlled by CUDA_VERSION in .env (default: cu121)
   backend-gpu:
     profiles: [gpu]
+    image: vocab-atlas-backend-gpu:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -75,6 +77,7 @@ services:
           - backend  # frontend always resolves http://backend:8000 regardless of profile
 
   frontend:
+    image: vocab-atlas-frontend:latest
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -98,7 +101,9 @@ services:
 
 volumes:
   model-cache:
+    name: vocab-atlas_model-cache
   umap-cache:
+    name: vocab-atlas_umap-cache
 
 networks:
   vocab-atlas-network:

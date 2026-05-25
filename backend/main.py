@@ -1,5 +1,5 @@
 """
-Latent_Lens Backend - Main Application Entry Point
+VocabAtlas Backend - Main Application Entry Point
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,14 +12,14 @@ from api.routes import router as api_router
 async def lifespan(app: FastAPI):
     """Application lifespan handler for startup/shutdown."""
     # Startup: Load model (if needed)
-    print("Starting Latent_Lens backend...")
+    print("Starting VocabAtlas backend...")
     yield
     # Shutdown: Cleanup
-    print("Shutting down Latent_Lens backend...")
+    print("Shutting down VocabAtlas backend...")
 
 
 app = FastAPI(
-    title="Latent_Lens API",
+    title="VocabAtlas API",
     description="Backend API for LLM Latent Space Visualization",
     version="0.1.0",
     lifespan=lifespan,
@@ -47,7 +47,7 @@ app.include_router(api_router, prefix="/api")
 async def root():
     """Root endpoint."""
     return {
-        "name": "Latent_Lens API",
+        "name": "VocabAtlas API",
         "version": "0.1.0",
         "docs": "/docs",
     }

@@ -22,6 +22,8 @@ from typing import Optional
 import joblib
 import numpy as np
 
+from core.constants import CACHE_APP_NAME
+
 logger = logging.getLogger(__name__)
 
 
@@ -33,7 +35,7 @@ def _get_default_cache_dir() -> Path:
         base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
     else:
         base = Path.home()
-    return base / "vocab_atlas"
+    return base / CACHE_APP_NAME
 
 
 @dataclass
@@ -95,7 +97,7 @@ def _get_state_path() -> Path:
     except (PermissionError, OSError) as e:
         logger.warning("Failed to create cache directory %s: %s", _cache_dir, e)
         import tempfile
-        fallback = Path(tempfile.gettempdir()) / "vocab_atlas"
+        fallback = Path(tempfile.gettempdir()) / CACHE_APP_NAME
         fallback.mkdir(parents=True, exist_ok=True)
         return fallback / "cluster_state.joblib"
     return _cache_dir / "cluster_state.joblib"
