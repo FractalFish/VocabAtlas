@@ -18,189 +18,157 @@ docker compose --profile gpu up --build
 
 ### Running Tests
 ```bash
-# Inside container
 docker exec vocab-atlas-backend pytest tests/ -v
 ```
+
+## Features
+
+- **3D vocabulary space** — full model vocabulary projected into 3D via UMAP, cached to disk for instant reload
+- **Generation trajectories** — token-by-token generation streamed as a live path through the vocabulary space
+- **Level-of-Detail rendering** — four LOD levels based on camera distance keep large vocabularies (50k+ tokens) interactive
+- **HDBSCAN clustering** — automatic semantic clustering of the vocabulary with WordNet-based annotation
+- **Multiple embedding spaces** — input embeddings or last hidden states; both visualized in the same stable coordinate space
+- **Pluggable projection backends** — UMAP or PCA, with configurable parameters exposed in the UI
+- **Top-p/k hybrid sampling** — nucleus + top-k filtering controls which candidate tokens are shown per generation step
+- **SSE streaming** — generation trajectory and model loading status streamed via Server-Sent Events
 
 ## Tech Stack
 
 | Layer | Technology |
 |-------|------------|
-| **Frontend** | React 18, TypeScript, Vite, React Three Fiber (R3F), Zustand |
-| **Backend** | Python 3.11, FastAPI, scikit-learn, UMAP-learn |
-| **ML Models** | Mock (testing), HuggingFace Transformers, llama.cpp (optional) |
-| **Container** | Docker, docker-compose |
-| **Testing** | pytest |
-
-## New Features
-
-### Visualization Controls
-Interactive controls for customizing the 3D visualization experience:
-- **Node Size**: Adjust the size of token nodes in the visualization
-- **Link Thickness**: Control the thickness of trajectory lines connecting tokens
-- **Text Opacity**: Modify the transparency of token labels
-- **Label Fade Distance**: Set how far labels remain visible before fading
-- **LOD Distances**: Configure Level-of-Detail thresholds for performance optimization
-
-### Top-p/k Hybrid Sampling
-The backend now supports a hybrid sampling methodology that combines nucleus sampling (Top-p) with Top-k filtering:
-- **Top-p (Nucleus Sampling)**: Selects the smallest set of tokens whose cumulative probability exceeds a threshold (default: 0.9)
-- **Top-k Filtering**: Caps the number of visible candidates to maintain interpretability
-- **Backward Compatible**: Existing generation endpoints support the new parameters with sensible defaults
-
-### Keyboard Shortcuts
-Quick access to visualization presets:
-- **1**: Overview preset (smaller nodes, wider view)
-- **2**: Detail preset (larger nodes, closer view)
-- **3**: Balanced preset (default settings)
+| **Frontend** | React 19, TypeScript, Vite, Three.js, React Three Fiber (R3F), Zustand |
+| **Backend** | Python 3.11, FastAPI, scikit-learn (HDBSCAN), UMAP-learn |
+| **ML Models** | HuggingFace Transformers, llama.cpp (GGUF), Mock (testing) |
+| **Container** | Docker, Docker Compose (cpu / gpu profiles) |
+| **Testing** | pytest (backend), vitest (frontend) |
 
 ## Project Structure
 
 ```
 VocabAtlas/
 ├── backend/
-│   ├── api/           # FastAPI routes & models
-│   ├── services/      # Business logic
-│   │   ├── providers/    # Model abstraction (mock, HF, llama.cpp)
-│   │   ├── clustering.py # HDBSCAN clustering
-│   │   └── dimensionality_reduction.py # UMAP
-│   ├── tests/         # pytest test suite
-│   ├── main.py        # Application entry
-│   └── requirements.txt
+│   ├── api/                    # FastAPI routes & Pydantic models
+│   ├── core/                   # Shared constants
+│   ├── services/
+│   │   ├── providers/          # Model providers (huggingface, llama-cpp, mock)
+│   │   ├── projection/         # Projection backends (UMAP, PCA) + registry
+│   │   ├── annotation_providers/ # Token annotation (WordNet, POS, token type)
+│   │   ├── vocabulary_umap.py  # Pre-fitted vocabulary UMAP service
+│   │   ├── vocabulary_clustering.py # HDBSCAN cluster state
+│   │   ├── clustering.py       # Clustering utilities
+│   │   └── status_tracker.py   # SSE loading stage tracker
+│   ├── scripts/                # Evaluation & figure generation scripts
+│   ├── tests/                  # pytest test suite
+│   └── main.py
 ├── frontend/
 │   ├── src/
-│   │   ├── components/   # React components
-│   │   ├── hooks/        # Zustand store
-│   │   ├── services/     # API client
-│   │   └── types/       # TypeScript types
-│   ├── package.json
-│   └── vite.config.ts
+│   │   ├── components/         # React components (pipeline, visualization)
+│   │   ├── constants/          # UI constants
+│   │   ├── hooks/              # Zustand store
+│   │   ├── services/           # Axios API client
+│   │   ├── types/              # TypeScript types
+│   │   └── utils/              # Helpers
+│   └── package.json
+├── docs/                       # Architecture decision records (ADRs)
 ├── docker-compose.yml
 └── README.md
 ```
 
-## Usage
+## API Reference
 
-### Visualization Controls
-The visualization controls panel allows you to customize the 3D view in real-time:
-
-1. **Access Controls**: Click the "Controls" button in the top-right corner of the visualization
-2. **Adjust Parameters**: Use sliders to modify node size, link thickness, text opacity, and label fade distance
-3. **LOD Settings**: Configure Level-of-Detail distances for optimal performance
-4. **Presets**: Click preset buttons or use keyboard shortcuts for quick configuration
-5. **Reset**: Click "Reset to Defaults" to restore original settings
-
-### Keyboard Shortcuts
-Use these shortcuts when not focused on an input field:
-- **1**: Apply Overview preset (optimized for seeing the full trajectory)
-- **2**: Apply Detail preset (optimized for examining individual tokens)
-- **3**: Apply Balanced preset (default settings)
-
-### Generation with Top-p/k Sampling
-When generating text, you can control the sampling behavior:
-
-```bash
-# Example API call with Top-p/k parameters
-curl -X POST "http://localhost:8000/api/generate" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "prompt": "The meaning of life is",
-    "max_tokens": 50,
-    "top_k": 40,
-    "top_p": 0.9
-  }'
-```
-
-**Parameters:**
-- `top_k` (int, default: 10): Number of highest probability tokens to consider
-- `top_p` (float, default: 0.9): Nucleus sampling threshold (0.0 to 1.0)
-
-## API Endpoints
+The full interactive API is available at `http://localhost:8000/docs`. Key endpoints:
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/health` | GET | Health check |
-| `/api/embed` | POST | Generate embedding for text |
-| `/api/embed/batch` | POST | Generate embeddings for multiple texts |
-| `/api/cluster` | POST | Cluster embeddings (DBSCAN) |
-| `/api/reduce` | POST | Reduce dimensions (UMAP) |
-| `/api/load-model` | POST | Load a model provider |
-| `/api/generate` | POST | Generate text with Top-p/k sampling |
+| `/api/models` | GET | Browse available models |
+| `/api/providers` | GET | List registered model providers |
+| `/api/projections` | GET | List projection methods with parameter schemas |
+| `/api/status` | GET | Current loading stage and progress |
+| `/api/status/stream` | GET | SSE stream of loading status updates |
+| `/api/vocabulary/positions` | GET | Fit/load vocabulary UMAP and return 3D token positions |
+| `/api/vocabulary/cluster` | GET | Run HDBSCAN on vocabulary positions |
+| `/api/vocabulary/annotate` | GET | Annotate clusters (WordNet, POS, token type) |
+| `/api/vocabulary/validate` | GET | Score cluster semantic coherence |
+| `/api/generate` | POST | Generate text and stream trajectory steps via SSE |
+| `/api/embed` | POST | Embed a single text |
+| `/api/cluster` | POST | Cluster arbitrary embeddings (HDBSCAN) |
+| `/api/reduce` | POST | Reduce dimensions (standalone UMAP/PCA) |
 
-### Generation Endpoint Parameters
+### Generation
 
-The `/api/generate` endpoint supports the following parameters:
+```bash
+curl -X POST "http://localhost:8000/api/generate" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "The meaning of life is",
+    "model_provider": "huggingface",
+    "max_tokens": 50,
+    "top_k": 10,
+    "top_p": 0.9,
+    "temperature": 0.7
+  }'
+```
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `prompt` | string | required | Input text to generate from |
-| `max_tokens` | int | 50 | Maximum number of tokens to generate |
-| `top_k` | int | 10 | Maximum number of candidate tokens to return per step |
-| `top_p` | float | 0.9 | Nucleus sampling threshold — candidates are drawn from the smallest set of tokens whose cumulative probability ≥ top_p |
-| `temperature` | float | 0.7 | Sampling temperature applied before softmax |
-
-### Generation Response Format
-
-Each `trajectory_step` SSE event contains a `TrajectoryStep` object:
+Each `trajectory_step` SSE event contains:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `step` | int | 0-indexed position in the generated sequence |
+| `step` | int | 0-indexed position in the sequence |
 | `token.id` | int | Vocabulary ID of the selected token |
-| `token.text` | string | Decoded text of the selected token |
-| `token.logit` | float | **Temperature-scaled** logit (`raw_logit / temperature`). Equals the raw logit when `temperature=1.0`. |
-| `token.probability` | float | Probability from the **full-vocabulary** softmax (before top-p/k filtering). Not re-normalised. |
-| `top_k_tokens` | array | `min(top_k, nucleus_size)` candidates ordered by probability (descending). Same logit/probability conventions as `token`. |
-| `entropy` | float | Shannon entropy H = −Σ p·log(p) computed on the **full** distribution before any filtering. Lower = more confident. |
-| `embedding` | float[] | Token embedding vector (null if unavailable) |
-| `position_3d` | float[3] | Stable 3D UMAP position in vocabulary space (null if UMAP not fitted) |
+| `token.text` | string | Decoded text |
+| `token.logit` | float | Temperature-scaled logit |
+| `token.probability` | float | Full-vocabulary softmax probability |
+| `top_k_tokens` | array | Top candidates ordered by probability |
+| `entropy` | float | Shannon entropy over the full distribution |
+| `position_3d` | float[3] | 3D UMAP position in vocabulary space |
 
-**Sampling behaviour:** Token selection is **greedy** — the highest-probability token
-in the filtered set is always chosen.  `top_k` and `top_p` only affect which
-*alternative candidates* (`top_k_tokens`) are shown, not which token is selected.
-See `docs/ADL.md` ADR-011 for the full pipeline specification.
+Token selection is greedy — `top_k` and `top_p` control which alternatives are shown, not which token is picked.
 
 ## Model Providers
 
-The backend supports multiple model providers via abstraction layer:
-
-1. **Mock** (default) - Random embeddings for testing
-2. **HuggingFace** - Uses transformers library (requires `pip install transformers torch`)
-3. **llama.cpp** - Local GGUF models (requires `pip install llama-cpp-python`)
+| Provider | Key | Notes |
+|----------|-----|-------|
+| HuggingFace Transformers | `huggingface` | Default. Supports input embeddings and last hidden states. |
+| llama.cpp | `llama-cpp` | Local GGUF models. Place files in the `/models` volume. |
+| Mock | `mock` | Deterministic random embeddings for testing. No model files needed. |
 
 ## Development
 
-### Adding New Model Provider
+### Adding a New Model Provider
 
-1. Create provider class in `backend/services/providers/`
-2. Inherit from `ModelProvider` abstract base class
-3. Implement required methods: `embed()`, `generate()`, `get_vocab_embeddings()`
-4. Register in `registry.py`
+1. Create `backend/services/providers/my_provider.py` inheriting from `ModelProvider`
+2. Set the `PROVIDER_LABEL` class attribute (display name shown in UI)
+3. Implement all abstract members:
+   - `load_model(model_path)` — load weights
+   - `embed(text)` — single-text embedding
+   - `generate(prompt, ...)` — token-by-token generation
+   - `get_vocab_embeddings()` — full vocabulary embeddings
+   - `get_tokenizer()` — `{token_id: token_text}` dict
+   - `vocab_size` property
+   - `model_name` property
+   - `list_models(offset, limit, search)` classmethod
+4. Register in `backend/services/providers/registry.py` under a canonical key
 
-### Adding New Features
+### Adding a New Projection Backend
 
-1. Add tests in `backend/tests/`
-2. Implement feature
-3. Ensure tests pass
-4. Update documentation
+1. Create `backend/services/projection/my_projection.py` inheriting from `ProjectionProvider`
+2. Set `PROJECTION_LABEL` and `PARAMETER_SCHEMA`
+3. Implement `fit()`, `transform()`, `load()`, `is_fitted()`, `get_positions()`
+4. Register in `backend/services/projection/registry.py`
 
 ## Testing
 
 ```bash
-# Run all tests
+# Run all backend tests
 docker exec vocab-atlas-backend pytest tests/ -v
 
-# Run specific test file
+# Run a specific file
 docker exec vocab-atlas-backend pytest tests/test_api.py -v
 
 # Run with coverage
 docker exec vocab-atlas-backend pytest tests/ --cov=services
 ```
-
-## Research Questions
-
-1. **Engineering**: Can a dynamic LOD architecture handle generation streaming while maintaining semantic fidelity?
-2. **Interpretability**: Do cluster-level visualizations reveal recognizable semantic structure?
 
 ## License
 
