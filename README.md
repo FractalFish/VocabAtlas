@@ -6,7 +6,11 @@ A KTH degree project (VT26) for visualizing LLM latent space and generation traj
 
 ### Docker (Recommended)
 ```bash
-docker-compose up --build
+# CPU (default)
+docker compose --profile cpu up --build
+
+# GPU (requires NVIDIA Container Toolkit)
+docker compose --profile gpu up --build
 ```
 - Frontend: http://localhost:5173
 - Backend API: http://localhost:8000
@@ -15,10 +19,7 @@ docker-compose up --build
 ### Running Tests
 ```bash
 # Inside container
-docker-compose exec backend pytest tests/ -v
-
-# Or locally
-cd backend && pip install -r requirements.txt && pytest tests/ -v
+docker exec vocab-atlas-backend pytest tests/ -v
 ```
 
 ## Tech Stack
@@ -61,7 +62,7 @@ VocabAtlas/
 │   ├── api/           # FastAPI routes & models
 │   ├── services/      # Business logic
 │   │   ├── providers/    # Model abstraction (mock, HF, llama.cpp)
-│   │   ├── clustering.py # DBSCAN clustering
+│   │   ├── clustering.py # HDBSCAN clustering
 │   │   └── dimensionality_reduction.py # UMAP
 │   ├── tests/         # pytest test suite
 │   ├── main.py        # Application entry
@@ -187,13 +188,13 @@ The backend supports multiple model providers via abstraction layer:
 
 ```bash
 # Run all tests
-pytest tests/ -v
+docker exec vocab-atlas-backend pytest tests/ -v
 
 # Run specific test file
-pytest tests/test_api.py -v
+docker exec vocab-atlas-backend pytest tests/test_api.py -v
 
 # Run with coverage
-pytest tests/ --cov=services
+docker exec vocab-atlas-backend pytest tests/ --cov=services
 ```
 
 ## Research Questions
