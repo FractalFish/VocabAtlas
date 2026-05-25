@@ -23,6 +23,7 @@ import joblib
 import umap
 from sklearn.preprocessing import StandardScaler
 from core.constants import (
+    CACHE_APP_NAME,
     DEFAULT_UMAP_METRIC,
     DEFAULT_UMAP_MIN_DIST,
     DEFAULT_UMAP_N_COMPONENTS,
@@ -50,7 +51,7 @@ def _get_default_cache_dir() -> Path:
         base = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData' / 'Local'))
     else:  # Unix-like
         base = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache'))
-    return base / 'vocab_atlas'
+    return base / CACHE_APP_NAME
 
 
 class VocabularyUMAPService:
@@ -117,7 +118,7 @@ class VocabularyUMAPService:
             logger.warning("Failed to create cache directory %s: %s", self.cache_dir, e)
             # Fall back to temp directory
             import tempfile
-            self.cache_dir = Path(tempfile.gettempdir()) / 'vocab_atlas'
+            self.cache_dir = Path(tempfile.gettempdir()) / CACHE_APP_NAME
             self.cache_dir.mkdir(parents=True, exist_ok=True)
         return (
             self.cache_dir / f"vocab_umap_{model_hash}.joblib",
@@ -417,8 +418,9 @@ def evict_vocabulary_cache(model_name: str, cache_dir: Optional[Path] = None) ->
     files_deleted = 0
     bytes_freed = 0
     
-    # Evict projection caches (model name embedded in filename as sanitized prefix)
-    model_prefix = model_name.replace("/", "--")
+    # Evict projection caches (model name embedded in filename as sanitized prefix).
+    # Filenames sanitize "/" → "-" (single dash) via re.sub in _get_cache_paths.
+    model_prefix = model_name.replace("/", "-")
     for pattern in ("projection_umap_*.joblib", "projection_scaler_*.joblib",
                      "projection_positions_*.npz", "projection_pca_*.joblib"):
         for path in sorted(cache_dir.glob(pattern)):

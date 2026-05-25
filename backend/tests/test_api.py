@@ -18,7 +18,7 @@ def test_root_endpoint():
     data = response.json()
     assert "name" in data
     assert "version" in data
-    assert data["name"] == "Latent_Lens API"
+    assert data["name"] == "VocabAtlas API"
 
 
 def test_health_endpoint():
