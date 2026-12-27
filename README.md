@@ -2,7 +2,7 @@
 
 By **Ante Abdullahi** and **Khalil Khalil**, KTH Royal Institute of Technology
 
-**Paper:** [Latent Space Visualisation of Language Models: A 3D Trajectory-Based Tool for Semantic Cluster Exploration](https://urn.kb.se/resolve?urn=urn:nbn:se:kth:diva-387801) (Bachelor's thesis, 2026) · [PDF](https://kth.diva-portal.org/smash/get/diva2:2096802/FULLTEXT01.pdf)
+**Paper:** [Latent Space Visualisation of Language Models: A 3D Trajectory-Based Tool for Semantic Cluster Exploration](https://urn.kb.se/resolve?urn=urn:nbn:se:kth:diva-387801) (Bachelor's thesis, 2026) · [PDF, authors' version](paper/Abdullahi_Khalil_2026_VocabAtlas_thesis.pdf)
 
 VocabAtlas is a web-based tool for exploring language models in three dimensions, built around the principle of progressive information disclosure. A model's full vocabulary is projected into an interactive 3D space, where tokens can be clustered and labelled — giving you a structured overview before zooming into individual tokens. This layered approach keeps the full scale of a model's vocabulary explorable rather than overwhelming. Generating text from a prompt plots each word choice as a path through that same space — every step inspectable: what was selected, what alternatives existed, and how confident the model was.
 
