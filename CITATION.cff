@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: If you use VocabAtlas, please cite the thesis below.
+type: software
+title: VocabAtlas
+abstract: A web-based tool for exploring language models in 3D, showing a model's full vocabulary and its text generation as trajectories.
+authors:
+  - family-names: Abdullahi
+    given-names: Ante
+    affiliation: KTH Royal Institute of Technology
+  - family-names: Khalil
+    given-names: Khalil
+    affiliation: KTH Royal Institute of Technology
+repository-code: https://github.com/FractalFish/VocabAtlas
+url: https://urn.kb.se/resolve?urn=urn:nbn:se:kth:diva-387801
+license: AGPL-3.0
+keywords:
+  - large language models
+  - interpretability
+  - latent space visualisation
+  - UMAP
+  - HDBSCAN
+preferred-citation:
+  type: thesis
+  thesis-type: Bachelor's thesis
+  title: "Latent Space Visualisation of Language Models: A 3D Trajectory-Based Tool for Semantic Cluster Exploration"
+  authors:
+    - family-names: Abdullahi
+      given-names: Ante
+      affiliation: KTH Royal Institute of Technology
+    - family-names: Khalil
+      given-names: Khalil
+      affiliation: KTH Royal Institute of Technology
+  institution:
+    name: KTH Royal Institute of Technology
+  year: 2026
+  number: TRITA-EECS-EX 2026:260
+  url: https://urn.kb.se/resolve?urn=urn:nbn:se:kth:diva-387801

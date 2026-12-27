@@ -1,6 +1,6 @@
 # backend/scripts
 
-Evaluation and figure-generation scripts for the VocabAtlas thesis.
+Evaluation and figure-generation scripts for the [VocabAtlas thesis](https://urn.kb.se/resolve?urn=urn:nbn:se:kth:diva-387801) by Ante Abdullahi and Khalil Khalil.
 
 ---
 
