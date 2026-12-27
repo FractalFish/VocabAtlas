@@ -1,5 +1,9 @@
 # VocabAtlas
 
+By **Ante Abdullahi** and **Khalil Khalil**, KTH Royal Institute of Technology
+
+**Paper:** [Latent Space Visualisation of Language Models: A 3D Trajectory-Based Tool for Semantic Cluster Exploration](https://urn.kb.se/resolve?urn=urn:nbn:se:kth:diva-387801) (Bachelor's thesis, 2026) · [PDF](https://kth.diva-portal.org/smash/get/diva2:2096802/FULLTEXT01.pdf)
+
 VocabAtlas is a web-based tool for exploring language models in three dimensions, built around the principle of progressive information disclosure. A model's full vocabulary is projected into an interactive 3D space, where tokens can be clustered and labelled — giving you a structured overview before zooming into individual tokens. This layered approach keeps the full scale of a model's vocabulary explorable rather than overwhelming. Generating text from a prompt plots each word choice as a path through that same space — every step inspectable: what was selected, what alternatives existed, and how confident the model was.
 
 ## Getting Started
@@ -55,6 +59,22 @@ Open **http://localhost:5173** in your browser. The backend API and interactive 
 | HuggingFace Transformers | `huggingface` | Default. Supports input embeddings and last hidden states. |
 | llama.cpp | `llama-cpp` | Local GGUF models. Place model files in the `/models` volume. |
 | Mock | `mock` | Deterministic random embeddings. No model files needed, useful for testing. |
+
+## Authors and Citation
+
+VocabAtlas was created by Ante Abdullahi and Khalil Khalil as part of their bachelor's thesis at KTH Royal Institute of Technology, Stockholm. If you use it in your work, please cite the [thesis](https://urn.kb.se/resolve?urn=urn:nbn:se:kth:diva-387801):
+
+```bibtex
+@thesis{abdullahi2026vocabatlas,
+  author      = {Abdullahi, Ante and Khalil, Khalil},
+  title       = {Latent Space Visualisation of Language Models: A {3D} Trajectory-Based Tool for Semantic Cluster Exploration},
+  type        = {Bachelor's thesis},
+  institution = {KTH Royal Institute of Technology},
+  year        = {2026},
+  number      = {TRITA-EECS-EX 2026:260},
+  url         = {https://urn.kb.se/resolve?urn=urn:nbn:se:kth:diva-387801}
+}
+```
 
 ## License
 
